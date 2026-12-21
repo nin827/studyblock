@@ -129,7 +129,7 @@ africa-europe,hard,Most of Russia's land area lies in which continent?,Asia,Asia
 asia-oceania,easy,Which is the largest continent by area?,Asia,Asia|Africa|North America|Europe,Asia covers about a third of the world's land.
 asia-oceania,medium,Which is the smallest continent by area?,Oceania,Oceania|Europe|Antarctica|South America,"Oceania, which includes Australia, is the smallest continent by land area."
 asia-oceania,medium,Which continent has the most people?,Asia,Asia|Africa|Europe|North America,More than half of the world's people live in Asia.
-asia-oceania,hard,Geographically (not politically), the US state of Hawaii is part of which continent?,Oceania,Oceania|North America|Asia|Africa,"The Hawaiian Islands are part of Polynesia in the Pacific Ocean, which belongs to Oceania."
+asia-oceania,hard,Which continent is the US state of Hawaii part of geographically (not politically)?,Oceania,Oceania|North America|Asia|Africa,"The Hawaiian Islands are part of Polynesia in the Pacific Ocean, which belongs to Oceania."
 asia-oceania,hard,Most of Kazakhstan's land lies in which continent?,Asia,Asia|Europe|Oceania|Africa,Kazakhstan is the largest landlocked country. Only a small western part lies west of the Ural River in Europe.
 asia-oceania,hard,"New Caledonia, a French overseas territory, lies in which continent?",Oceania,Oceania|Asia|Africa|Europe,"New Caledonia is an island group in the southwestern Pacific Ocean, in Melanesia."
 americas,medium,Which continent is the Bahamas in?,North America,North America|South America|Europe|Africa,"The Bahamas are islands in the Atlantic Ocean north of Cuba, counted as part of North America."
