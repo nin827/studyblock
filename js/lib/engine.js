@@ -1271,7 +1271,7 @@ function annotate(q, mod, st, difficulty) {
 // Quiz over several cells of one module: subtopic and/or difficulty is "all".
 // Per question: a subtopic uniformly from the allowed ones, then a difficulty uniformly from its
 // allowed list. Each question is drawn from its own cell's pool so `regenerate` works from the seed.
-async function buildAllQuiz(mod, subtopic, difficulty) {
+async function buildAllQuiz(mod, subtopic, difficulty, count = null) {
   const cells = allowedCells(mod, subtopic, difficulty);
   if (!cells.length) throw new Error('No subtopic supports this difficulty.');
   const rng = createRng(randomSeed());
@@ -1291,7 +1291,7 @@ async function buildAllQuiz(mod, subtopic, difficulty) {
     })).filter(c => c.diffs.length);
     if (!live.length) throw new Error('No questions available for this selection.');
     const unique = new Set(live.flatMap(c => c.diffs.flatMap(x => [...x.prompts]))).size;
-    const target = Math.min(Math.max(mod.questionsPerQuiz, CSV_ALL_TARGET), unique);
+    const target = Math.min(count ?? Math.max(mod.questionsPerQuiz, CSV_ALL_TARGET), unique);
     let tries = 0;
     while (questions.length < target && tries < target * 200 && live.length) {
       tries++;
@@ -1310,7 +1310,7 @@ async function buildAllQuiz(mod, subtopic, difficulty) {
   } else {
     const gen = await loadGenerator(mod.id);
     const langs = runLangs(mod);
-    const n = mod.questionsPerQuiz;
+    const n = count ?? mod.questionsPerQuiz;
     let failures = 0;
     let dupTries = 0;
     while (questions.length < n && failures < n) {
@@ -1328,13 +1328,28 @@ async function buildAllQuiz(mod, subtopic, difficulty) {
   return questions;
 }
 
-export async function buildQuiz(moduleId, subtopic, difficulty) {
+// Question count of a single-module quiz (#/q/…?n=, #/g/…?n=): 5-50.
+export const QUIZ_MIN_COUNT = 5;
+export const QUIZ_MAX_COUNT = 50;
+// An integer (or digit string) clamped to 5-50; anything else (missing, "abc", 7.5, NaN) = null,
+// which means the module's default count.
+export function sanitizeQuizCount(v) {
+  const n = typeof v === 'number' ? v : (typeof v === 'string' && /^\d{1,6}$/.test(v.trim()) ? Number(v.trim()) : NaN);
+  if (!Number.isInteger(n)) return null;
+  return Math.min(QUIZ_MAX_COUNT, Math.max(QUIZ_MIN_COUNT, n));
+}
+
+// `count` (optional, 5-50; see sanitizeQuizCount) replaces the module's questionsPerQuiz. CSV
+// quizzes still never repeat a prompt, so they may be shorter. Omitted = the module default, with
+// exactly the same questions per seed as before.
+export async function buildQuiz(moduleId, subtopic, difficulty, count = null) {
   const mod = await loadModule(moduleId);
-  if (subtopic === ALL || difficulty === ALL) return buildAllQuiz(mod, subtopic, difficulty);
+  count = sanitizeQuizCount(count);
+  if (subtopic === ALL || difficulty === ALL) return buildAllQuiz(mod, subtopic, difficulty, count);
   const st = mod.subtopics.find(s => s.id === subtopic);
   if (!st) throw new Error('Unknown subtopic.');
   if (Array.isArray(st.difficulties) && !st.difficulties.includes(difficulty)) throw new Error('Unknown difficulty.');
-  const n = mod.questionsPerQuiz;
+  const n = count ?? mod.questionsPerQuiz;
   const questions = [];
   const seen = new Set();
 
@@ -2067,6 +2082,81 @@ export async function buildRoleQuiz(roleId, subroleId, rawLevel, seed = randomSe
   }
   if (!questions.length) throw new Error('The role quiz could not generate any questions.');
   return questions;
+}
+
+// ---- mistakes review (#/mistakes) ----
+
+/*
+ * Rebuilds missed questions from storage.getMistakes() entries (or the same shape built from one
+ * attempt): [{ module, subtopic, difficulty, seed, lang?, weight?, role?, roleOnly? }].
+ * Each question is regenerated from its seed with `regenerate` (role-only modules load through
+ * loadRoleOnlyModule, which only needs the module to be the `exclusive` of a listed role), and
+ * carries its own origin like a mixed quiz: module, moduleTitle, domain/domainTitle (a role-only
+ * question: the role's title), subtopic, subtopicTitle, difficulty, seed, lang, calculator.
+ * Role-only questions keep `weight` = their part count and `scenario: true`.
+ * Items whose module is archived or gone, whose subtopic or difficulty no longer exists, or that
+ * fail to regenerate are skipped (one console.warn for the lot). Duplicates are dropped.
+ * Returns [] when nothing is left (the view shows its empty state).
+ */
+export async function buildReviewQuiz(items) {
+  const list = Array.isArray(items) ? items : [];
+  const domains = await loadDomains();
+  const domainOfId = new Map(domains.flatMap(d => d.modules.map(mid => [mid, d])));
+  const archived = await loadArchived();
+  const mods = new Map();   // module id -> module | null (unavailable)
+  let roleTitles = null;    // role-only module id -> role title (loaded on first need)
+  const roleTitleOf = async mid => {
+    if (!roleTitles) {
+      roleTitles = new Map();
+      for (const id of await roleIds()) {
+        try {
+          const r = await rawRole(id);
+          if (isValidId(r.exclusive) && !roleTitles.has(r.exclusive)) roleTitles.set(r.exclusive, strField(r.title, 80, id));
+        } catch { /* reported by loadRoles */ }
+      }
+    }
+    return roleTitles.get(mid) ?? null;
+  };
+  const modFor = async (mid, roleOnly) => {
+    if (!mods.has(mid)) {
+      let m = null;
+      try { m = roleOnly ? await loadRoleOnlyModule(mid) : await loadModule(mid); } catch { m = null; }
+      mods.set(mid, m);
+    }
+    return mods.get(mid);
+  };
+  const skipped = [];
+  const seen = new Set();
+  const out = [];
+  for (const it of list) {
+    if (!it || typeof it !== 'object') continue;
+    const { module: mid, subtopic: sid, difficulty: diff, seed } = it;
+    const where = `${mid}/${sid}/${diff}#${seed}`;
+    if (!isValidId(mid) || typeof sid !== 'string' || typeof diff !== 'string' || !Number.isFinite(seed)) { skipped.push(`${where} (bad entry)`); continue; }
+    const lang = isLang(it.lang) ? it.lang : null;
+    const key = `${mid}|${sid}|${diff}|${seed}|${lang ?? ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (archived.has(mid)) { skipped.push(`${where} (archived)`); continue; }
+    const roleOnly = !domainOfId.has(mid);
+    const mod = await modFor(mid, roleOnly);
+    if (!mod) { skipped.push(`${where} (module unavailable)`); continue; }
+    const st = mod.subtopics.find(s => s.id === sid);
+    if (!st) { skipped.push(`${where} (subtopic gone)`); continue; }
+    if (Array.isArray(st.difficulties) && !st.difficulties.includes(diff)) { skipped.push(`${where} (difficulty gone)`); continue; }
+    let q = null;
+    try { q = await regenerate(mid, sid, diff, seed, lang); } catch (e) { q = null; }
+    if (!q) { skipped.push(`${where} (could not regenerate)`); continue; }
+    const d = domainOfId.get(mid);
+    const roleTitle = roleOnly ? await roleTitleOf(mid) : null;
+    out.push({
+      ...annotate(q, mod, st, diff),
+      ...(d ? { domain: d.id, domainTitle: d.title } : roleTitle ? { domainTitle: roleTitle } : {}),
+      ...(roleOnly ? { weight: scenarioWeight(q), scenario: true } : {}),
+    });
+  }
+  if (skipped.length) console.warn(`StudyBlock: mistakes review skipped ${skipped.length} question(s): ${skipped.slice(0, 10).join(', ')}${skipped.length > 10 ? ', …' : ''}`);
+  return out;
 }
 
 // Spaces around ":" don't matter, so "2 : 7" matches the ratio "2:7".

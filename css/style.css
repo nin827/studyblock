@@ -2349,3 +2349,52 @@ sb-graph.static-graph { display: block; margin: 6px 0 4px; border: 1px solid var
 .code-used .icon { width: 14px; height: 14px; flex-shrink: 0; }
 .result-summary .code-used { justify-content: center; }
 .attempt summary .code-used { flex: 1 1 100%; margin: 0; }
+
+/* Domains search (ticket 032, WP-G) */
+.domains-search { margin: 0 0 12px; }
+.domains-results .section-title { margin: 16px 0 8px; }
+.domains-hits { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: 1fr; }
+@media (min-width: 640px) { .domains-hits { grid-template-columns: 1fr 1fr; } }
+.domains-hits .search-hit { min-height: 44px; width: 100%; text-align: left; }
+.domains-hits .search-hit span { display: flex; flex-direction: column; }
+/* Home weak spots, module stats, ready cue, count (ticket 032, WP-E) */
+.weak-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.weak-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.weak-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 200px; }
+.weak-title { font-weight: 700; }
+.weak-meta { font-size: 14px; color: var(--muted); }
+.weak-card h2 { display: flex; align-items: center; gap: 8px; }
+.stat-row { display: flex; gap: 24px; margin: 0 0 12px; }
+.stat-row dt { font-size: 13px; color: var(--muted); }
+.stat-row dd { margin: 0; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cell-ready { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: var(--accent-ink); }
+.module-count { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+/* Settings storage line (ticket 032, WP-H) */
+.storage-line .lucide { width: 1em; height: 1em; vertical-align: -.15em; }
+.backup-list { padding-left: 0; list-style: none; }
+/* History filters, paging, delete (ticket 032, WP-F) */
+.hist-filter { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-end; margin: 0 0 12px; }
+.hist-subject select { min-height: 44px; font-size: 16px; max-width: 100%; }
+.hist-more { margin: 12px 0; }
+.attempt-actions { margin: 8px 0; padding: 0 16px; }
+/* Quiz footer, next level, save warning, keyboard dialog (ticket 032, WP-C) */
+.quiz-footer { margin: 12px 0 0; text-align: center; }
+.quiz-footer .btn { min-height: 44px; }
+.next-level { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--accent-soft); }
+.next-level p { margin: 0; display: flex; align-items: center; gap: 8px; }
+.save-warning { margin: 12px 0; text-align: left; }
+.kbd-dialog { max-width: min(520px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink); }
+.kbd-dialog::backdrop { background: rgb(0 0 0 / 0.45); }
+.kbd-dialog h2 { display: flex; align-items: center; gap: 8px; margin-top: 0; }
+.kbd-dialog h3 { margin: 16px 0 6px; font-size: 14px; color: var(--muted); }
+.kbd-list { margin: 0; }
+.kbd-list > div { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+.kbd-list dt { flex: 0 0 150px; }
+.kbd-list dd { flex: 1 1 200px; margin: 0; }
+.kbd-list kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--sunken, var(--paper)); }
+/* Skip link, focus, mistakes empty state (ticket 032, WP-D) */
+.skip-link { position: absolute; left: 8px; top: calc(8px + env(safe-area-inset-top, 0px)); z-index: 100; display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; background: var(--surface); color: var(--ink); font-weight: 600; text-decoration: none; border: 2px solid var(--accent); border-radius: var(--r-control); transform: translateY(calc(-100% - 16px)); }
+.skip-link:focus { transform: none; }
+#app:focus, #app h1[tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
+.mistakes-empty-msg { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.mistakes-empty-msg .icon { color: var(--correct); flex: none; }

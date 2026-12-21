@@ -12,6 +12,7 @@
 import { sanitizeVisual, visualAxes, SHAPE_DIMS, SHAPE_LABELS } from '../lib/visual.js';
 import { formatTick } from '../lib/graph.js';
 import { esc } from './ui.js';
+import { getCookie } from '../lib/storage.js';
 
 const VB_W = 280; // narrow on purpose: 13-unit text stays ≥ 12px even in the review list on a 360px phone
 const F_TICK = 13;   // tick numbers, legend, categories
@@ -32,6 +33,11 @@ export function fmtValue(v) {
 const fmtTick = (v, step) => minus(formatTick(v, step));
 // Alt-text wording for a label: "?" is the asked value.
 const say = l => (l === '?' ? '? (asked)' : l);
+
+// Settings → "Describe chart values" (cookie sb_chartValues, "1" = on, default off). Read at render
+// time. When on, the alt text also lists values the picture hides, taken from the visual data only.
+export const chartValuesOn = () => getCookie('chartValues') === '1';
+const pt = (x, y) => `(${fmtValue(x)}, ${fmtValue(y)})`;
 
 // ---------- shared SVG bits ----------
 
@@ -172,7 +178,7 @@ function barSvg(v) {
   const parts = [`Bar chart with ${v.categories.length} ${v.categories.length === 1 ? 'category' : 'categories'}: ${v.categories.join(', ')}`,
     `Series: ${v.series.map(s => s.name).join(', ')}`,
     `${v.xLabel ? `x-axis: ${v.xLabel}. ` : ''}y-axis${v.yLabel ? `: ${v.yLabel},` : ''} from ${fmtTick(ax.lo, ax.step)} to ${fmtTick(ax.hi, ax.step)} in steps of ${fmtValue(ax.step)}`];
-  if (v.showValues) {
+  if (v.showValues || chartValuesOn()) {
     parts.push(v.series.map(s => `${nS > 1 ? `${s.name}: ` : 'Values: '}${v.categories.map((c, i) => `${c} ${s.values[i] === null ? 'no bar' : fmtValue(s.values[i])}`).join(', ')}`).join('. '));
   }
   return svgWrap(VB_W, H, `${parts.join('. ')}.`, body, nS > 1 ? seriesDefs(id) : '');
@@ -218,7 +224,7 @@ function lineSvg(v) {
   const range = (a, name, label) => `${name}${label ? `: ${label},` : ''} from ${fmtTick(a.lo, a.step)} to ${fmtTick(a.hi, a.step)} in steps of ${fmtValue(a.step)}`;
   const parts = [`Line chart with ${v.series.length === 1 ? '1 line' : `${v.series.length} lines`}: ${v.series.map(s => s.name).join(', ')}`,
     range(ax, 'x-axis', v.xLabel), range(ay, 'y-axis', v.yLabel)];
-  if (v.showValues) parts.push(v.series.map(s => `${s.name}: ${s.points.map(p => `(${fmtValue(p[0])}, ${fmtValue(p[1])})`).join(', ')}`).join('. '));
+  if (v.showValues || chartValuesOn()) parts.push(v.series.map(s => `${s.name}: ${s.points.map(p => `(${fmtValue(p[0])}, ${fmtValue(p[1])})`).join(', ')}`).join('. '));
   return svgWrap(VB_W, H, `${parts.join('. ')}.`, body);
 }
 
@@ -322,6 +328,10 @@ function triangleSvg(v) {
     parts.push(`${nm}: ${s.label ? say(s.label) : 'not labelled'}`);
   });
   v.angles.forEach((a, i) => { if (a.label) parts.push(`angle at ${names[i]}: ${say(a.label)}`); });
+  if (v.lengths && chartValuesOn()) {
+    const hidden = v.sides.map((sd, i) => (sd.label ? '' : `${v.vertices[(i + 1) % 3].label && v.vertices[(i + 2) % 3].label ? `side ${v.vertices[(i + 1) % 3].label}${v.vertices[(i + 2) % 3].label}` : `side opposite ${names[i]}`} is ${fmtValue(v.lengths[i])}`)).filter(Boolean);
+    if (hidden.length) parts.push(`Unlabelled lengths: ${hidden.join(', ')}`);
+  }
   parts.push(v.toScale ? 'Drawn to scale' : 'Not drawn to scale');
   return svgWrap(VB_W, f.H, `${parts.join('. ')}.`, body);
 }
@@ -432,7 +442,9 @@ function shapeSvg(v) {
   }
   const shown = SHAPE_LABELS[v.shape].filter(k => L[k]).map(k => `${DIM_WORDS[k]}: ${say(L[k])}`);
   const missing = SHAPE_DIMS[v.shape].filter(k => !L[k] && !(k === 'radius' && L.diameter)).map(k => `${DIM_WORDS[k]} not labelled`);
-  const label = [SHAPE_NAMES[v.shape], ...shown, ...missing, v.toScale ? 'Drawn to scale' : 'Not drawn to scale'].join('. ');
+  const hiddenDims = chartValuesOn() && v.dims
+    ? SHAPE_DIMS[v.shape].filter(k => !L[k] && !(k === 'radius' && L.diameter)).map(k => `${DIM_WORDS[k]} is ${fmtValue(v.dims[k])}${k === 'angle' ? ' degrees' : ''}`) : [];
+  const label = [SHAPE_NAMES[v.shape], ...shown, ...missing, ...(hiddenDims.length ? [`Unlabelled dimensions: ${hiddenDims.join(', ')}`] : []), v.toScale ? 'Drawn to scale' : 'Not drawn to scale'].join('. ');
   return svgWrap(VB_W, H, `${label}.`, body);
 }
 
@@ -516,6 +528,7 @@ function coordsSvg(v) {
   const nm = i => v.points[i].label || `point ${i + 1}`;
   const parts = [`Coordinate grid, x from ${fmtTick(v.xMin, sx)} to ${fmtTick(v.xMax, sx)}, y from ${fmtTick(v.yMin, sy)} to ${fmtTick(v.yMax, sy)}${v.showGrid ? ', gridlines every ' + fmtValue(sx) + (sx === sy ? '' : ` across and ${fmtValue(sy)} up`) : ''}`];
   if (v.points.length) parts.push(`${v.points.length} ${v.points.length === 1 ? 'point' : 'points'}${named.length ? `: ${named.join(', ')}` : ''}${named.length && named.length < v.points.length ? ` and ${v.points.length - named.length} unlabelled` : ''}`);
+  if (v.points.length && chartValuesOn()) parts.push(`Point coordinates: ${v.points.map(p => `${p.label ? p.label + ' ' : ''}${pt(p.x, p.y)}`).join(', ')}`);
   if (v.segments.length) parts.push(`segments ${v.segments.map(([i, j]) => `${nm(i)} to ${nm(j)}`).join(', ')}`);
   if (v.lines.length) parts.push(`${v.lines.length} ${v.lines.length === 1 ? 'line' : 'lines'}`);
   return svgWrap(VB_W, H, `${parts.join('. ')}.`, body);

@@ -1,10 +1,64 @@
 // #/domains: every domain with its groups and subjects (a sibling of the Roles list).
 
-import { loadDomains, loadModulesOf } from '../lib/engine.js';
+import { loadDomains, loadModulesOf, loadRoles } from '../lib/engine.js';
 import { getStatsForModules } from '../lib/storage.js';
-import { esc, icon, fmtPct, scoreClass, errorBox, hashPart, domClass, domStyle } from './ui.js';
+import { esc, icon, icons, fmtPct, scoreClass, errorBox, hashPart, domClass, domStyle } from './ui.js';
 import { crumbsHtml } from './quiz.js';
 import { groupLoaded } from './domain.js';
+
+const MAX_Q = 60;
+const MAX_RESULTS = 20;
+const fold = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+function readQ() {
+  const h = location.hash.replace(/^#/, '');
+  const i = h.indexOf('?');
+  if (i < 0) return '';
+  return (new URLSearchParams(h.slice(i + 1)).get('q') ?? '').slice(0, MAX_Q);
+}
+
+function syncUrl(q) {
+  const base = '#/domains' + (q.trim() ? `?q=${encodeURIComponent(q.trim())}` : '');
+  if (location.hash !== base) history.replaceState(null, '', base);
+}
+
+// Search index: one entry per subject, role and subrole, with folded text to match against.
+function buildIndex(domains, roles) {
+  const out = [];
+  for (const d of domains) {
+    for (const m of d.loaded) {
+      const subs = (m.subtopics ?? []).map(s => s.title ?? s.id);
+      out.push({ kind: 'subject', href: `#/m/${hashPart(m.id)}`, title: m.title ?? m.id, sub: d.title, icon: m.icon, domain: fold(d.title), subs: subs.map(t => [t, fold(t)]), own: fold(m.title ?? m.id) });
+    }
+  }
+  for (const r of roles) {
+    out.push({ kind: 'role', href: `#/roles/${hashPart(r.id)}`, title: r.title, sub: 'Role', icon: r.icon, own: fold(r.title), subs: [], domain: '' });
+    for (const s of r.subroles ?? []) {
+      out.push({ kind: 'subrole', href: `#/roles/${hashPart(r.id)}/${hashPart(s.id)}`, title: s.title, sub: r.title, icon: s.icon || r.icon, own: fold(s.title), subs: [], domain: fold(r.title) });
+    }
+  }
+  return out;
+}
+
+function search(index, q) {
+  const words = fold(q).split(/\s+/).filter(Boolean);
+  if (!words.length) return null;
+  const res = [];
+  for (const e of index) {
+    const hay = [e.own, e.domain, ...e.subs.map(s => s[1])];
+    if (!words.every(w => hay.some(h => h.includes(w)))) continue;
+    // Name the subtopic that matched when the title itself does not cover every word.
+    let hit = null;
+    if (e.kind === 'subject' && !words.every(w => e.own.includes(w))) {
+      hit = e.subs.find(s => words.some(w => s[1].includes(w)))?.[0] ?? null;
+    }
+    res.push({ ...e, hit });
+  }
+  return res;
+}
+
+const resultHtml = e => `<li><a class="chip chip-main search-hit" href="${e.href}">${icon(e.icon || 'book-open')}<span><strong>${esc(e.title)}</strong>
+  <span class="muted small">${esc(e.sub)}${e.hit ? ` · ${esc('Topic: ' + e.hit)}` : ''}</span></span></a></li>`;
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -60,5 +114,57 @@ export async function render(root, params, ctx) {
       </div>
       <p>${esc(`${plural(domains.length, 'domain')} · ${plural(total, 'subject')}.`)} Open a domain for its subjects and scores, or jump straight to a subject.</p>
     </section>
-    ${domains.length ? `<div class="role-list domain-list">${cards}</div>` : '<div class="card"><p class="muted">No domains yet.</p></div>'}`;
+    ${domains.length ? `<label class="mix-search domains-search">${icon('search')}<span class="sr-only">Find a subject or role</span>
+      <input type="search" id="domains-search" placeholder="Find a subject or role, e.g. Python" autocomplete="off" enterkeyhint="search" maxlength="${MAX_Q}"></label>
+      <div id="domains-results" class="domains-results" hidden></div>
+      <p class="sr-only" id="domains-live" role="status" aria-live="polite"></p>` : ''}
+    ${domains.length ? `<div class="role-list domain-list" id="domains-list">${cards}</div>` : '<div class="card"><p class="muted">No domains yet.</p></div>'}`;
+  icons();
+  const input = root.querySelector('#domains-search');
+  if (!input) return;
+  let index = null;
+  const box = root.querySelector('#domains-results');
+  const list = root.querySelector('#domains-list');
+  const live = root.querySelector('#domains-live');
+  const ensureIndex = async () => {
+    if (index) return index;
+    let roles = [];
+    try { roles = await loadRoles(); } catch (e) { console.warn('StudyBlock: roles unavailable for search', e); }
+    index = buildIndex(domains, roles);
+    return index;
+  };
+  let token = 0;
+  const run = async () => {
+    const q = input.value.slice(0, MAX_Q);
+    syncUrl(q);
+    const my = ++token;
+    if (!q.trim()) {
+      box.hidden = true; box.innerHTML = ''; list.hidden = false; live.textContent = '';
+      return;
+    }
+    const idx = await ensureIndex();
+    if (my !== token || !ctx.alive()) return;
+    const res = search(idx, q) ?? [];
+    list.hidden = true; box.hidden = false;
+    const shown = res.slice(0, MAX_RESULTS);
+    const sect = (kind, title) => {
+      const items = shown.filter(e => e.kind === kind);
+      return items.length ? `<h2 class="section-title">${esc(title)}</h2><ul class="domains-hits">${items.map(resultHtml).join('')}</ul>` : '';
+    };
+    box.innerHTML = res.length
+      ? sect('subject', 'Subjects') + sect('role', 'Roles') + sect('subrole', 'Subroles')
+        + (res.length > shown.length ? `<p class="muted small">${res.length - shown.length} more. Type more of the name to narrow it down.</p>` : '')
+      : `<p class="mix-noresults is-empty">No subjects or roles match “${esc(q.trim())}”.</p>`;
+    icons();
+    live.textContent = plural(res.length, 'result');
+  };
+  input.addEventListener('input', run);
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && input.value) { e.preventDefault(); input.value = ''; run(); input.focus(); }
+  });
+  box.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { input.value = ''; run(); input.focus(); }
+  });
+  const q0 = readQ();
+  if (q0) { input.value = q0; run(); }
 }

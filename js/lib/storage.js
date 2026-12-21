@@ -29,33 +29,141 @@ function notifySaved() {
   }
 }
 
-function load() {
+// ---- unreadable data: back it up before anything overwrites it ----
+//
+// When `studyblock:data` doesn't parse (or has the wrong shape, e.g. a newer version), load()
+// returns an empty store so the app keeps working, but the raw string is first copied to
+// `studyblock:data.bak-<ms>` (at most BACKUP_MAX kept, newest win; an identical backup is reused).
+// save() re-checks the stored string and refuses to overwrite it while no backup exists
+// (error "backup"), so a later save can never silently destroy unreadable history.
+
+const BACKUP_PREFIX = `${KEY}.bak-`;
+const BACKUP_MAX = 2;
+
+let knownGood = null;   // the last stored string we parsed fine or wrote ourselves
+let problem = null;     // { kind: "parse" | "shape", backupKey: string | null } (this page session)
+let problemRaw = null;  // the unreadable string `problem` describes
+
+// Backup keys, oldest first.
+function backupKeys() {
+  const keys = [];
   try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return empty();
-    const data = JSON.parse(raw);
-    if (!data || data.version !== VERSION || !Array.isArray(data.attempts)) throw new Error('Stored data has unexpected shape');
-    // Drop individual malformed attempts rather than losing the whole history.
-    data.attempts = data.attempts.filter((a, i) => {
-      try { validateAttempt(a, i); return true; } catch (e) { console.error('StudyBlock: skipping stored attempt', e); return false; }
-    });
-    for (const a of data.attempts) for (const q of a.questions) dropBadLang(q);
-    return data;
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(BACKUP_PREFIX) && /^\d+$/.test(k.slice(BACKUP_PREFIX.length))) keys.push(k);
+    }
+  } catch { /* ignore */ }
+  return keys.sort((a, b) => Number(a.slice(BACKUP_PREFIX.length)) - Number(b.slice(BACKUP_PREFIX.length)));
+}
+
+// Copies raw to a new backup key (or finds an identical one). Returns the key, or null on failure.
+function backupRaw(raw) {
+  try {
+    let keys = backupKeys();
+    for (const k of keys) if (localStorage.getItem(k) === raw) return k;
+    while (keys.length >= BACKUP_MAX) { localStorage.removeItem(keys.shift()); }
+    let ts = Date.now();
+    while (localStorage.getItem(BACKUP_PREFIX + ts) !== null) ts++;
+    localStorage.setItem(BACKUP_PREFIX + ts, raw);
+    return BACKUP_PREFIX + ts;
   } catch (e) {
-    console.error('StudyBlock: could not read stored data', e);
-    return empty();
+    console.error('StudyBlock: could not back up unreadable data', e);
+    return null;
   }
 }
 
+// Records an unreadable stored string and makes sure it has a backup.
+function noteProblem(raw, kind) {
+  if (problem && problemRaw === raw && problem.backupKey) return;
+  problemRaw = raw;
+  problem = { kind, backupKey: backupRaw(raw) };
+  console.error(`StudyBlock: stored data could not be read (${kind}); ` +
+    (problem.backupKey ? `a copy was kept in ${problem.backupKey}` : 'backing it up failed, so it will not be overwritten'));
+}
+
+// Parses a stored string: the data object, or null after noting the problem.
+function parseRaw(raw) {
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    noteProblem(raw, 'parse');
+    return null;
+  }
+  if (!data || data.version !== VERSION || !Array.isArray(data.attempts)) {
+    noteProblem(raw, 'shape');
+    return null;
+  }
+  knownGood = raw;
+  return data;
+}
+
+function load() {
+  let raw;
+  try { raw = localStorage.getItem(KEY); } catch (e) {
+    console.error('StudyBlock: could not read stored data', e);
+    return empty();
+  }
+  if (!raw) return empty();
+  const data = parseRaw(raw);
+  if (!data) return empty();
+  // Drop individual malformed attempts rather than losing the whole history.
+  data.attempts = data.attempts.filter((a, i) => {
+    try { validateAttempt(a, i); return true; } catch (e) { console.error('StudyBlock: skipping stored attempt', e); return false; }
+  });
+  for (const a of data.attempts) for (const q of a.questions) dropBadLang(q);
+  return data;
+}
+
+const isQuotaError = e => !!e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014);
+
+// Writes the store. Returns { ok: true } or { ok: false, error: "quota" | "backup" | "unknown" }.
 function save(data) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(data));
+    const current = localStorage.getItem(KEY);
+    // Unreadable data that isn't backed up yet must not be overwritten.
+    if (current && current !== knownGood && !parseRaw(current) && !(problemRaw === current && problem?.backupKey)) {
+      return { ok: false, error: 'backup' };
+    }
+  } catch { /* reading failed: fall through to the write, which reports its own error */ }
+  try {
+    const json = JSON.stringify(data);
+    localStorage.setItem(KEY, json);
+    knownGood = json;
     notifySaved();
-    return true;
+    return { ok: true };
   } catch (e) {
     console.error('StudyBlock: could not save data', e);
-    return false;
+    return { ok: false, error: isQuotaError(e) ? 'quota' : 'unknown' };
   }
+}
+
+/**
+ * A problem found while reading `studyblock:data` in this page session, or null.
+ * `kind`: "parse" (not valid JSON) or "shape" (JSON, but not a version-1 store).
+ * `backupKey`: the localStorage key holding a copy of the unreadable text, or null when the copy
+ * failed (then saves are refused with error "backup" until the data is cleared).
+ * Stays set for the rest of the session even after a later save writes good data.
+ * @returns {{ kind: 'parse' | 'shape', backupKey: string | null } | null}
+ */
+export function getLoadProblem() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw && raw !== knownGood && raw !== problemRaw) parseRaw(raw);
+  } catch { /* ignore */ }
+  return problem ? { ...problem } : null;
+}
+
+/**
+ * Backups of unreadable data (`studyblock:data.bak-<ms>`), newest first.
+ * @returns {{ key: string, ts: number, bytes: number }[]}
+ */
+export function getBackups() {
+  return backupKeys().reverse().map(key => {
+    let len = 0;
+    try { len = (localStorage.getItem(key) || '').length; } catch { /* ignore */ }
+    return { key, ts: Number(key.slice(BACKUP_PREFIX.length)), bytes: (key.length + len) * 2 };
+  });
 }
 
 export function uuid() {
@@ -299,13 +407,62 @@ export const roundScore = n => Math.round((Number(n) || 0) * 100) / 100;
 
 // ---- attempts ----
 
+/**
+ * Appends an attempt (an `id` and `ts` are added unless given) and writes the store.
+ * Returns the attempt as stored, with two extra NON-enumerable properties (so they never reach
+ * storage, JSON or spreads): `ok` (true when it was written) and `error` (null, or "quota" when
+ * the browser storage is full, "backup" when unreadable old data couldn't be backed up and so
+ * wasn't overwritten, "unknown" otherwise). When `ok` is false the attempt was NOT saved.
+ * @param {object} attempt
+ * @returns {object & { readonly ok: boolean, readonly error: null | 'quota' | 'backup' | 'unknown' }}
+ */
 export function saveAttempt(attempt) {
   const data = load();
   const a = { id: uuid(), ts: Date.now(), ...attempt };
   if (Array.isArray(a.questions)) a.questions = a.questions.map(q => dropBadLang({ ...q }));
   data.attempts.push(a);
-  save(data);
+  const res = save(data);
+  Object.defineProperties(a, {
+    ok: { value: res.ok, enumerable: false, configurable: true },
+    error: { value: res.ok ? null : res.error, enumerable: false, configurable: true },
+  });
   return a;
+}
+
+/**
+ * Deletes one attempt by id. A successful delete notifies onSaved listeners, so the data folder
+ * (js/lib/folder.js) rewrites studyblock-data.json just as it does after a save.
+ * @param {string} id
+ * @returns {boolean} true when an attempt was removed and the store was written.
+ */
+export function deleteAttempt(id) {
+  if (!isStr(id) || !id) return false;
+  const data = load();
+  const before = data.attempts.length;
+  data.attempts = data.attempts.filter(a => a.id !== id);
+  if (data.attempts.length === before) return false;
+  return save(data).ok;
+}
+
+/**
+ * Approximate localStorage use of StudyBlock's own keys (`studyblock:*`, backups included),
+ * as UTF-16 bytes ((key + value length) × 2). `dataBytes` is the attempts store alone.
+ * `approxLimit` is a typical per-origin quota (5 MB); browsers differ.
+ * @returns {{ bytes: number, dataBytes: number, attempts: number, approxLimit: number }}
+ */
+export function storageUsage() {
+  let bytes = 0;
+  let dataBytes = 0;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith('studyblock:')) continue;
+      const n = (k.length + (localStorage.getItem(k) || '').length) * 2;
+      bytes += n;
+      if (k === KEY) dataBytes = n;
+    }
+  } catch { /* storage blocked: report 0 */ }
+  return { bytes, dataBytes, attempts: load().attempts.length, approxLimit: 5_000_000 };
 }
 
 export function getAttempts() {
@@ -450,6 +607,142 @@ export function getModuleCellStats(module) {
 }
 
 export function percent(a) { return pct(a); }
+
+// ---- cross-module stats, readiness, mistakes (derived from attempts; nothing stored) ----
+
+// Difficulty order for "next level" (mirrors DIFFICULTY_ORDER in engine.js, which imports this file).
+const LEVEL_ORDER = ['easy', 'medium', 'hard', 'expert'];
+// Readiness: this many latest runs of the cell, each at or above READY_RATIO.
+export const READY_RUNS = 2;
+export const READY_RATIO = 0.8;
+
+/**
+ * True for a role-only module id (modules/role-*, `"roleOnly": true`). Their questions appear only
+ * inside role attempts and load with engine.loadRoleOnlyModule, never loadModule.
+ * @param {string} id
+ */
+export const isRoleOnlyModuleId = id => typeof id === 'string' && id.startsWith('role-');
+
+/**
+ * Practice stats for every cell of every module, keyed "module/subtopic/difficulty".
+ * Guided runs never count. Attribution is the same as getModuleCellStats: a single-module attempt
+ * counts whole for its own cell; a whole-module ("all") attempt counts whole for its own key
+ * (e.g. "arithmetic/all/easy") and is also sliced by question origin into the real cells; mixed
+ * and role attempts are sliced by question origin (one slice per attempt per cell, unweighted).
+ * Questions of role-only modules count only under their role, so their cells are left out unless
+ * `includeRoleOnly` is true. Slices with no subtopic/difficulty (very old data) are skipped.
+ * - `attempts`: runs/slices counted; `avgPct`: Σ credit ÷ Σ questions × 100 (rounded);
+ *   `bestPct` / `lastPct`: best and latest run %; `lastTs`: latest run time (ms);
+ *   `score` / `total`: Σ credit and Σ questions.
+ * @param {{ includeRoleOnly?: boolean }} [opts]
+ * @returns {Record<string, { attempts: number, avgPct: number|null, bestPct: number|null, lastPct: number|null, lastTs: number|null, score: number, total: number }>}
+ */
+export function getCellStats({ includeRoleOnly = false } = {}) {
+  const groups = new Map();
+  const add = (m, s, d, rec) => {
+    if (!isStr(m) || !isStr(s) || !isStr(d)) return;
+    if (!includeRoleOnly && isRoleOnlyModuleId(m)) return;
+    const k = `${m}/${s}/${d}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(rec);
+  };
+  for (const a of scoredOnly(load().attempts)) {
+    if (isComposite(a)) {
+      for (const s of slicesOf(a, () => true)) add(s.module, s.subtopic, s.difficulty, s);
+      continue;
+    }
+    add(a.module, a.subtopic, a.difficulty, a);
+    if (isAllAttempt(a)) {
+      for (const s of slicesOf(a, q => q.module === a.module && q.subtopic !== ALL_ID && q.difficulty !== ALL_ID)) {
+        add(s.module, s.subtopic, s.difficulty, s);
+      }
+    }
+  }
+  const out = {};
+  for (const [k, list] of groups) {
+    const s = summarize(list);
+    out[k] = {
+      attempts: s.attempts, avgPct: s.overall, bestPct: s.best, lastPct: s.last,
+      lastTs: s.lastTs ?? null, score: roundScore(s.correct), total: s.total,
+    };
+  }
+  return out;
+}
+
+/**
+ * Is the learner ready for the next level of one cell? Looks only at practice attempts of exactly
+ * that cell (single-module runs with this module, subtopic and difficulty; not "all" quizzes,
+ * mixes, roles or guided runs). Ready when the latest READY_RUNS (2) runs each scored ≥ 80%
+ * (score ÷ total, unrounded).
+ * `nextLevel` is the next level after `difficulty` in easy → medium → hard → expert that appears
+ * in `levels` (pass the subtopic's own difficulty list); null when there is none, when `levels`
+ * isn't given, or when `difficulty` isn't one of those four. It is filled whether or not `ready`.
+ * @param {string} module
+ * @param {string} subtopic
+ * @param {string} difficulty
+ * @param {string[]} [levels] the subtopic's difficulties, e.g. ["easy", "medium", "hard"]
+ * @returns {{ ready: boolean, runs: number, nextLevel: string | null, lastPcts: number[] }}
+ */
+export function cellReadiness(module, subtopic, difficulty, levels) {
+  const runs = scoredOnly(load().attempts)
+    .filter(a => !isComposite(a) && a.module === module && a.subtopic === subtopic && a.difficulty === difficulty)
+    .sort((a, b) => b.ts - a.ts);
+  const latest = runs.slice(0, READY_RUNS);
+  const ready = latest.length === READY_RUNS && latest.every(a => a.total > 0 && a.score / a.total >= READY_RATIO - 1e-9);
+  let nextLevel = null;
+  const i = LEVEL_ORDER.indexOf(difficulty);
+  if (i >= 0 && Array.isArray(levels)) nextLevel = LEVEL_ORDER.slice(i + 1).find(l => levels.includes(l)) ?? null;
+  return { ready, runs: runs.length, nextLevel, lastPcts: latest.map(pct) };
+}
+
+/**
+ * Wrong or partly right practice questions (credit < 1; guided runs ignored), newest attempt
+ * first and in question order within an attempt. Each carries its own origin (mixes, roles and
+ * "all" quizzes store it per question), so it can be rebuilt with
+ * engine.regenerate(module, subtopic, difficulty, seed, lang) — or loadRoleOnlyModule when
+ * `roleOnly` is true. Questions without a numeric seed or a full origin are skipped.
+ * Deduped by module + subtopic + difficulty + seed + lang: only the newest practice answer to a
+ * question counts, so one answered fully right in a newer attempt is no longer a mistake.
+ * - `role`: the role key ("<role>" or "<role>~<subrole>") when the question came from a role run.
+ * - `roleOnly`: true for a role-only module's scenario question (difficulty is a role tier).
+ * - `weight`: the question's score weight, only when > 1. `lang`: only when stored.
+ * @param {{ limit?: number, module?: string }} [opts] `limit` (default 20; Infinity for all);
+ *   `module` keeps only questions from that module.
+ * @returns {{ attemptId: string, ts: number, module: string, subtopic: string, difficulty: string, seed: number, credit: number, lang?: string, weight?: number, role?: string, roleOnly?: true }[]}
+ */
+export function getMistakes({ limit = 20, module } = {}) {
+  const max = Number(limit);
+  if (!(max > 0)) return [];
+  const attempts = scoredOnly(load().attempts).sort((a, b) => b.ts - a.ts);
+  const seen = new Set();
+  const out = [];
+  for (const a of attempts) {
+    const composite = isComposite(a);
+    for (const q of a.questions) {
+      const mod = isStr(q.module) ? q.module : composite ? null : a.module;
+      const sub = isStr(q.subtopic) ? q.subtopic : composite ? null : a.subtopic;
+      const diff = isStr(q.difficulty) ? q.difficulty : composite ? null : a.difficulty;
+      if (!mod || !sub || !diff || sub === ALL_ID || diff === ALL_ID || isCompositeId(mod)) continue;
+      if (!isNum(q.seed)) continue;
+      const lang = isLang(q.lang) ? q.lang : null;
+      const key = `${mod}|${sub}|${diff}|${q.seed}|${lang ?? ''}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const credit = creditOf(q);
+      if (credit >= 1) continue;
+      if (module !== undefined && mod !== module) continue;
+      out.push({
+        attemptId: a.id, ts: a.ts, module: mod, subtopic: sub, difficulty: diff, seed: q.seed, credit,
+        ...(lang ? { lang } : {}),
+        ...(weightOf(q) > 1 ? { weight: weightOf(q) } : {}),
+        ...(a.module === ROLE_MODULE && isStr(a.subtopic) ? { role: a.subtopic } : {}),
+        ...(isRoleOnlyModuleId(mod) ? { roleOnly: true } : {}),
+      });
+      if (out.length >= max) return out;
+    }
+  }
+  return out;
+}
 
 // ---- mix draft + presets (localStorage only; configs are normalised by engine.normalizeMixConfig) ----
 
@@ -877,7 +1170,12 @@ function importObject(incoming, mode) {
       }
     }
   }
-  if (!save(data)) throw new Error('Could not write to local storage (full or blocked?).');
+  const res = save(data);
+  if (!res.ok) {
+    throw new Error(res.error === 'backup'
+      ? 'Your saved progress could not be read, and keeping a backup copy of it failed, so it was not overwritten. Clear your data first, or free some browser storage.'
+      : 'Could not write to local storage (full or blocked?).');
+  }
   if (presets) savePresets(presets);
   // Draft: replace takes the file's draft; merge only fills in when there is no local draft.
   if (inDraft && (mode === 'replace' || !loadMixDraft())) saveMixDraft(inDraft);

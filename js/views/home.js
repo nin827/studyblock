@@ -1,8 +1,8 @@
 import { loadDomains, loadModulesOf, loadOfficialPresets, normalizeMixConfig, mixShares, loadArchived, titleLookup, loadRoles, loadRoleIndustries, parseRoleKey, normalizeRoleLevel } from '../lib/engine.js';
-import { getStatsForModules, getCookie, loadMixDraft, getPresets, getAttempts, isGuided, MIX_MODULE, ROLE_MODULE } from '../lib/storage.js';
+import { getStatsForModules, getCookie, loadMixDraft, getPresets, getAttempts, getCellStats, getMistakes, isGuided, MIX_MODULE, ROLE_MODULE } from '../lib/storage.js';
 import * as pwa from '../lib/pwa.js';
 import { gameOn, gameContext, summary, seenForNotice, progressCardHtml } from './game.js';
-import { esc, icon, icons, cap, fmtDate, errorBox, hashPart, domClass, domVars, domStyle, tag, fmtScore, difficultyLabel, subtopicLabel } from './ui.js';
+import { esc, icon, icons, cap, fmtDate, errorBox, hashPart, domClass, domVars, domStyle, tag, fmtScore, difficultyLabel, difficultyHtml, subtopicLabel } from './ui.js';
 
 const RECENT_COUNT = 4;
 const INSTALL_DISMISS_KEY = 'studyblock:installCardDismissed';
@@ -207,6 +207,32 @@ export async function render(root, params, ctx) {
     gameCard = progressCardHtml(sum, sum.newlyEarned(seenForNotice(sum.badges)));
   }
 
+  // ---- weak spots: the 3 lowest-average cells with 2+ attempts (known, active modules only) ----
+  const weak = Object.entries(getCellStats()).map(([key, c]) => {
+    const [mid, sid, did] = key.split('/');
+    const st = modById.get(mid)?.subtopics.find(x => x.id === sid);
+    return { mid, sid, did, c, st };
+  }).filter(w => w.st && w.sid !== 'all' && w.did !== 'all' && w.c.attempts >= 2 && w.c.avgPct != null
+    && (w.st.difficulties || []).includes(w.did))
+    .sort((a, b) => a.c.avgPct - b.c.avgPct || b.c.lastTs - a.c.lastTs).slice(0, 3);
+  const weakCard = weak.length ? `<section class="card weak-card" aria-labelledby="weak-h">
+      <h2 id="weak-h">${icon('target')} Weak spots</h2>
+      <ul class="weak-list">${weak.map(w => `<li>
+        <span class="weak-text"><span class="weak-title">${esc(modTitle(w.mid))} › ${esc(subTitle(w.mid, w.sid))}</span>
+          <span class="weak-meta">${difficultyHtml(w.did)} · <strong>${w.c.avgPct}%</strong> average over ${w.c.attempts} quizzes</span></span>
+        <a class="btn btn-small" href="#/q/${hashPart(w.mid)}/${hashPart(w.sid)}/${hashPart(w.did)}" aria-label="${esc(`Practise ${modTitle(w.mid)}, ${subTitle(w.mid, w.sid)}, ${difficultyLabel(w.did)}`)}">${icon('play')} Practise</a>
+      </li>`).join('')}</ul>
+    </section>` : '';
+  const mistakeN = getMistakes({ limit: Infinity }).length;
+  const mistakeCard = mistakeN ? `<a class="tool-card" href="#/mistakes">
+      <span class="icon-tile">${icon('rotate-ccw')}</span>
+      <span class="tool-card-text">
+        <span class="tool-card-title">Practise mistakes (${mistakeN > 50 ? '50+' : mistakeN})</span>
+        <span class="tool-card-sub">A short quiz from questions you got wrong</span>
+      </span>
+      <span class="tool-card-go" aria-hidden="true">${icon('chevron-right')}</span>
+    </a>` : '';
+
   root.innerHTML = `<div class="stack">
     <section class="hero">
       <div class="hero-text">
@@ -217,6 +243,8 @@ export async function render(root, params, ctx) {
       ${continueCard}
     </section>
     ${gameCard}
+    ${mistakeCard}
+    ${weakCard}
     <section class="card" id="home-install" aria-label="Install app" hidden></section>
     <section aria-labelledby="domains-h">
       <div class="section-head">

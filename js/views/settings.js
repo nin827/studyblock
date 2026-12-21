@@ -1,4 +1,4 @@
-import { exportData, importData, clearData, getAttempts, getCookie, setCookie } from '../lib/storage.js';
+import { exportData, importData, clearData, getAttempts, getCookie, setCookie, storageUsage, getLoadProblem, getBackups } from '../lib/storage.js';
 import { LANG_IDS } from '../lib/languages.js';
 import { codeLangsHtml, bindCodeLangs } from './codelangs.js';
 import { loadModule } from '../lib/source.js';
@@ -6,6 +6,7 @@ import * as folder from '../lib/folder.js';
 import * as pwa from '../lib/pwa.js';
 import { soundOn, setSoundOn } from './playbtn.js';
 import { gameOn, setGameOn } from '../lib/gamify.js';
+import { chartValuesOn } from './visual.js';
 import { canPlay, stopPlayback } from '../lib/audio.js';
 import { icon, icons, esc, fmtDate } from './ui.js';
 
@@ -72,6 +73,31 @@ function folderHtml(f) {
     <div class="btn-row">${buttons}</div>${msg}`;
 }
 
+function dataHealthHtml() {
+  let html = '';
+  try {
+    const u = storageUsage();
+    const mb = x => (x > 0 && x < 1e4 ? '0.01' : (x / 1e6).toFixed(2).replace(/\.?0+$/, ''));
+    const pct = u.approxLimit > 0 ? u.bytes / u.approxLimit : 0;
+    const warn = pct > 0.8;
+    html += `<p class="${warn ? 'msg bad storage-line is-warn' : 'muted storage-line'}" id="storage-used">${icon(warn ? 'triangle-alert' : 'hard-drive')}
+      Storage used: ${esc(mb(u.bytes) || '0')} MB of about ${esc(mb(u.approxLimit))} MB (${u.attempts} attempt${u.attempts === 1 ? '' : 's'})${warn ? '. Nearly full: export your data and clear old attempts.' : '.'}</p>`;
+  } catch { /* ignore */ }
+  try {
+    const prob = getLoadProblem();
+    if (prob) {
+      const backups = getBackups();
+      html += `<div class="callout callout-warning load-problem" role="alert">
+        <p>${icon('triangle-alert')} Your saved progress couldn't be read. A copy was kept in this browser (${prob.backupKey ? `<code>${esc(prob.backupKey)}</code>` : 'no copy could be made'}).</p>
+        ${backups.length ? `<ul class="backup-list">${backups.map(b => `<li><code>${esc(b.key)}</code> · ${esc(fmtDate(b.ts))} · ${esc(mb2(b.bytes))}
+          <button type="button" class="btn" data-backup="${esc(b.key)}">${icon('download')} Download</button></li>`).join('')}</ul>` : ''}
+      </div>`;
+    }
+  } catch { /* ignore */ }
+  return html;
+}
+const mb2 = b => (b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1000))} kB`);
+
 export async function render(root, params = {}, ctx = {}) {
   const theme = ['light', 'dark'].includes(getCookie('theme')) ? getCookie('theme') : 'system';
   const count = getAttempts().length;
@@ -115,6 +141,13 @@ export async function render(root, params = {}, ctx = {}) {
       <p class="muted" id="game-help">XP, levels, streaks and badges. Worked out from your history, so hiding them loses nothing.</p>
     </section>
 
+    <section class="card" id="access-settings">
+      <h2>${icon('accessibility')} Accessibility</h2>
+      <label class="check-row"><input type="checkbox" role="switch" id="chartvalues-toggle" aria-describedby="chartvalues-help" ${chartValuesOn() ? 'checked' : ''}>
+        <span>Describe chart values</span></label>
+      <p class="muted" id="chartvalues-help">For screen readers: chart questions that ask you to read values off the picture will have those values read out. Questions become easier.</p>
+    </section>
+
     <section class="card" id="install-card" hidden></section>
 
     <section class="card">
@@ -128,6 +161,7 @@ export async function render(root, params = {}, ctx = {}) {
     <section class="card">
       <h2>${icon('database')} Your data</h2>
       <p class="muted" id="data-count">${count} attempt${count === 1 ? '' : 's'} stored in this browser.</p>
+      <div id="data-health">${dataHealthHtml()}</div>
       <div class="btn-row">
         <button type="button" class="btn" id="export">${icon('download')} Export JSON</button>
       </div>
@@ -160,7 +194,28 @@ export async function render(root, params = {}, ctx = {}) {
 
   root.querySelector('#game-toggle')?.addEventListener('change', (e) => setGameOn(e.target.checked));
 
+  root.querySelector('#chartvalues-toggle')?.addEventListener('change', (e) => setCookie('chartValues', e.target.checked ? '1' : '0'));
+
+  const refreshHealth = () => { const h = root.querySelector('#data-health'); if (h) { h.innerHTML = dataHealthHtml(); icons(); } };
+  root.querySelector('#data-health')?.addEventListener('click', e => {
+    const b = e.target.closest('[data-backup]');
+    if (!b) return;
+    const key = b.dataset.backup;
+    if (!getBackups().some(x => x.key === key)) return;
+    let text = '';
+    try { text = localStorage.getItem(key) || ''; } catch { /* ignore */ }
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${key.replace(/[^A-Za-z0-9._-]/g, '_')}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
   const updateCount = () => {
+    refreshHealth();
     const n = getAttempts().length;
     const dc = root.querySelector('#data-count');
     if (dc) dc.textContent = `${n} attempt${n === 1 ? '' : 's'} stored in this browser.`;
@@ -252,6 +307,7 @@ export async function render(root, params = {}, ctx = {}) {
         ? `Merged: ${added} new attempt(s) added, ${total} total.`
         : `Replaced: ${total} attempt(s) now stored.`) + presetNote;
       root.querySelector('#data-count').textContent = `${total} attempt${total === 1 ? '' : 's'} stored in this browser.`;
+      refreshHealth();
     } catch (e) {
       msg.className = 'msg bad';
       msg.textContent = `Import failed: ${e.message || e}`;
@@ -268,6 +324,7 @@ export async function render(root, params = {}, ctx = {}) {
     m.className = 'msg good';
     m.textContent = 'All data cleared.';
     root.querySelector('#data-count').textContent = '0 attempts stored in this browser.';
+    refreshHealth();
   });
   icons();
 }

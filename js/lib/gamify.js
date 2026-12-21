@@ -162,7 +162,7 @@ export function badges(attempts, ctx = {}) {
     if (perfect) earn('perfect', a.ts);
     if (expert) { earn('first-expert', a.ts); if (perfect) earn('expert-perfect', a.ts); }
     if (a.module === 'role') earn('first-role', a.ts);
-    if (a.module === 'mix') earn('first-mix', a.ts);
+    if (a.module === 'mix' && a.subtopic !== 'mistakes') earn('first-mix', a.ts);
 
     for (const q of a.questions) {
       if (!isObj(q)) continue;

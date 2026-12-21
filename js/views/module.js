@@ -1,12 +1,29 @@
 import { loadModule, loadIntro, domainOf, ALL, isLangModule, DIFFICULTY_ORDER } from '../lib/engine.js';
 import { crumbsHtml } from './quiz.js';
-import { getModuleCellStats, getCookie, setCookie } from '../lib/storage.js';
+import { getModuleCellStats, getStatsForModules, cellReadiness, getMistakes, getCookie, setCookie } from '../lib/storage.js';
 import { renderMarkdown } from '../lib/markdown.js';
 import { codeLangsHtml, bindCodeLangs } from './codelangs.js';
 import { esc, icon, cap, fmtPct, scoreClass, errorBox, hashPart, domClass, domStyle, difficultyLabel, difficultyHtml } from './ui.js';
 import { getQuizMode, setQuizMode, GUIDED, PRACTICE } from './guided.js';
 
 const ORDER = DIFFICULTY_ORDER;
+const COUNT_KEY = 'studyblock:moduleCount';
+const COUNT_MIN = 5, COUNT_MAX = 50;
+
+const clampCount = (n, dflt) => {
+  n = Math.round(Number(n));
+  return Number.isFinite(n) ? Math.min(COUNT_MAX, Math.max(COUNT_MIN, n)) : dflt;
+};
+function readCount(id, dflt) {
+  try { const m = JSON.parse(sessionStorage.getItem(COUNT_KEY) || '{}'); return id in m ? clampCount(m[id], dflt) : dflt; } catch { return dflt; }
+}
+function writeCount(id, n) {
+  try {
+    const m = JSON.parse(sessionStorage.getItem(COUNT_KEY) || '{}');
+    m[id] = n;
+    sessionStorage.setItem(COUNT_KEY, JSON.stringify(m));
+  } catch { /* ignore */ }
+}
 
 function difficultyColumns(subtopics) {
   const all = [];
@@ -43,17 +60,27 @@ export async function render(root, { moduleId }, ctx) {
 
   // Practice | Guided switch (per tab). Guided cells link to #/g/… and show no best score.
   let mode = getQuizMode();
-  const cellHref = (stId, d, m = mode) => `#/${m === GUIDED ? 'g' : 'q'}/${hashPart(mod.id)}/${hashPart(stId)}/${hashPart(d)}`;
+  const defCount = clampCount(mod.questionsPerQuiz, 10);
+  let count = readCount(mod.id, defCount);
+  const cellHref = (stId, d, m = mode) => `#/${m === GUIDED ? 'g' : 'q'}/${hashPart(mod.id)}/${hashPart(stId)}/${hashPart(d)}${count !== defCount ? `?n=${count}` : ''}`;
+  const sum = getStatsForModules([mod.id]);
+  const mistakeCount = getMistakes({ limit: Infinity, module: mod.id }).length;
   const cellLabel = (stTitle, d, m = mode) => `Start ${m === GUIDED ? 'guided ' : ''}${stTitle}, ${difficultyLabel(d).toLowerCase()}`;
 
-  const cell = (stId, stTitle, d) => {
+  const cell = (stId, stTitle, d, levels) => {
     const s = stats[`${stId}|${d}`];
     const best = s ? s.best : null;
+    let ready = '';
+    if (stId !== ALL && d !== ALL) {
+      const r = cellReadiness(mod.id, stId, d, levels);
+      if (r.ready && r.nextLevel) ready = `<div class="cell-ready practice-only" title="Your last ${r.runs >= 2 ? 'runs were' : 'run was'} all 80% or better">${icon('trending-up')}<span>Ready for ${esc(difficultyLabel(r.nextLevel))}</span></div>`;
+    }
     return `<td class="${d === preferred ? 'preferred' : ''} ${d === ALL ? 'all-col' : ''}">
         <a class="btn btn-small ${d === preferred ? 'btn-primary' : ''}" href="${cellHref(stId, d)}" data-diff="${esc(d)}"
            data-st="${esc(stId)}" data-st-title="${esc(stTitle)}"
            aria-label="${esc(cellLabel(stTitle, d))}">${icon('play')} Start</a>
         <div class="cell-score score ${scoreClass(best)} practice-only" title="${s ? `${s.attempts} attempt(s)` : 'Not attempted'}">Best ${fmtPct(best)}</div>
+        ${ready}
         <div class="cell-score cell-guided guided-only">Guided</div>
       </td>`;
   };
@@ -62,11 +89,11 @@ export async function render(root, { moduleId }, ctx) {
     const title = String(st.title ?? st.id);
     const cells = cols.map(d => {
       if (d !== ALL && !(st.difficulties || []).includes(d)) return '<td class="na">–</td>';
-      return cell(st.id, title, d);
+      return cell(st.id, title, d, st.difficulties);
     }).join('');
     return `<tr><th scope="row">${esc(title)}</th>${cells}</tr>`;
   }).join('') + (withAllRow
-    ? `<tr class="all-row"><th scope="row">${icon('layers')}All topics</th>${cols.map(d => cell(ALL, 'all topics', d)).join('')}</tr>`
+    ? `<tr class="all-row"><th scope="row">${icon('layers')}All topics</th>${cols.map(d => cell(ALL, 'all topics', d, [])).join('')}</tr>`
     : '');
 
   root.innerHTML = `
@@ -86,6 +113,15 @@ export async function render(root, { moduleId }, ctx) {
       ${mod.description ? `<p>${esc(mod.description)}</p>` : ''}
     </section>
     ${intro ? `<article class="card prose">${renderMarkdown(intro)}</article>` : ''}
+    <section class="card module-stats" aria-labelledby="mstats-h">
+      <h2 id="mstats-h">Your stats</h2>
+      ${sum.attempts ? `<dl class="stat-row">
+        <div><dt>Attempts</dt><dd>${sum.attempts}</dd></div>
+        <div><dt>Average</dt><dd>${fmtPct(sum.overall)}</dd></div>
+        <div><dt>Best</dt><dd>${fmtPct(sum.best)}</dd></div>
+      </dl>` : '<p class="muted">No scored attempts yet. Start one below.</p>'}
+      ${mistakeCount ? `<a class="btn btn-small" href="#/mistakes?module=${encodeURIComponent(mod.id)}">${icon('rotate-ccw')} Practise mistakes in this subject (${mistakeCount})</a>` : ''}
+    </section>
     <section class="card practice ${mode === GUIDED ? 'is-guided' : ''}" id="practice-card">
       <div class="section-head">
         <h2 id="practice-title">${mode === GUIDED ? 'Guided practice' : 'Practice'}</h2>
@@ -99,6 +135,15 @@ export async function render(root, { moduleId }, ctx) {
           <label class="seg"><input type="radio" name="quiz-mode" value="${GUIDED}" ${mode === GUIDED ? 'checked' : ''}><span>${icon('compass')}Guided</span></label>
         </div>
         <p class="muted small mode-note guided-only">${icon('lightbulb')}Guided: hints, unlimited tries, not scored (saved in History).</p>
+      </div>
+      <div class="field-row module-count">
+        <label class="field-label" for="module-count">Questions</label>
+        <span class="stepper count-stepper" role="group" aria-label="Question count">
+          <button type="button" class="step" data-count-step="-1" aria-label="Fewer questions">−</button>
+          <input type="number" id="module-count" class="count-input" min="${COUNT_MIN}" max="${COUNT_MAX}" step="1"
+            inputmode="numeric" enterkeyhint="go" value="${count}">
+          <button type="button" class="step" data-count-step="1" aria-label="More questions">+</button>
+        </span>
       </div>
       ${isLangModule(mod) ? codeLangsHtml({ ids: mod.languages, ctx: 'module', id: 'code-langs', label: 'Code languages',
         hint: 'Each question shows its code in one of the languages that are on. Shared with Settings and role pages.' }) : ''}
@@ -126,6 +171,19 @@ export async function render(root, { moduleId }, ctx) {
     a.addEventListener('click', () => setCookie('lastDifficulty', a.dataset.diff)));
   // The next quiz started from this page uses the languages that are on (one shared preference).
   bindCodeLangs(root);
+
+  // Question count: updates the grid links in place; only differs-from-default is put in the URL.
+  const refreshLinks = () => root.querySelectorAll('.matrix a[data-diff]').forEach(a => { a.href = cellHref(a.dataset.st, a.dataset.diff); });
+  const countInput = root.querySelector('#module-count');
+  const setCount = v => {
+    count = clampCount(v, count);
+    if (countInput) countInput.value = count;
+    writeCount(mod.id, count);
+    refreshLinks();
+  };
+  countInput?.addEventListener('change', () => setCount(countInput.value));
+  root.querySelectorAll('[data-count-step]').forEach(b =>
+    b.addEventListener('click', () => setCount(count + Number(b.dataset.countStep))));
 
   // Practice | Guided: swap the cell links in place (no re-render, so the select/highlight stay).
   const card = root.querySelector('#practice-card');

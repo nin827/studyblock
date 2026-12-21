@@ -11,13 +11,17 @@ import * as calcPage from './views/calcpage.js';
 import * as roles from './views/roles.js';
 import * as domainsView from './views/domains.js';
 import * as badges from './views/badges.js';
+import * as mistakes from './views/mistakes.js';
 import { applyTheme } from './views/settings.js';
 import { getCookie } from './lib/storage.js';
 import { icons, errorBox, esc, icon } from './views/ui.js';
 import * as folder from './lib/folder.js';
 import { registerPWA } from './lib/pwa.js';
+import { sanitizeQuizCount } from './lib/engine.js';
 
 const ID_RE = /^[a-z0-9-]+$/;
+// Stored attempt ids (uuids, or ids from an imported file); only ever compared, never used in a path.
+const ATTEMPT_ID_RE = /^[A-Za-z0-9_.:-]{1,120}$/;
 const guidedView = { render: quiz.renderGuided };
 
 function decode(s) {
@@ -49,12 +53,23 @@ function match(hash) {
   if (parts[0] === 'm' && parts.length === 2 && ID_RE.test(parts[1])) {
     return { view: moduleView, nav: 'home', params: { moduleId: parts[1] } };
   }
-  if (parts[0] === 'q' && parts.length === 4 && ID_RE.test(parts[1])) {
-    return { view: quiz, nav: 'home', params: { moduleId: parts[1], subtopic: parts[2], difficulty: parts[3] } };
+  // Single-module quizzes: #/q/<module>/<subtopic>/<difficulty>[?n=<count>] (practice) and #/g/… (guided).
+  // `count` = question count clamped to 5-50, or null (absent or invalid) = the module's default.
+  if ((parts[0] === 'q' || parts[0] === 'g') && parts.length === 4 && ID_RE.test(parts[1])) {
+    return {
+      view: parts[0] === 'g' ? guidedView : quiz,
+      nav: 'home',
+      params: { moduleId: parts[1], subtopic: parts[2], difficulty: parts[3], count: sanitizeQuizCount(query.get('n')) },
+    };
   }
-  // Guided practice: same params and validation as #/q/…
-  if (parts[0] === 'g' && parts.length === 4 && ID_RE.test(parts[1])) {
-    return { view: guidedView, nav: 'home', params: { moduleId: parts[1], subtopic: parts[2], difficulty: parts[3] } };
+  // Practise mistakes: #/mistakes[?module=<id> | ?attempt=<attempt id>].
+  if (parts[0] === 'mistakes' && parts.length === 1) {
+    const mod = query.get('module');
+    const att = query.get('attempt');
+    const params = att !== null ? (ATTEMPT_ID_RE.test(att) ? { attempt: att } : null)
+      : mod !== null ? (ID_RE.test(mod) ? { module: mod } : null)
+      : {};
+    return params ? { view: mistakes, nav: 'home', params } : null;
   }
   if (parts[0] === 'domains' && parts.length === 1) return { view: domainsView, nav: 'domains', params: {} };
   // Roles: #/roles, #/roles/<role>, #/roles/<role>/<subrole>.
@@ -89,8 +104,26 @@ const main = document.getElementById('app');
 const pageTitle = document.getElementById('page-title');
 let token = 0;
 let cleanups = [];
+// Focus moves to the new page's heading on every route change except the first load.
+let firstRoute = true;
 
-async function route() {
+// After a navigation: focus the page's main heading (h1, made focusable with tabindex=-1), else
+// #app, so keyboard and screen-reader users start at the new content. Skipped when the view set
+// ctx.scrollTarget or ctx.focusSet, or already focused something inside #app itself (e.g. the
+// quiz answer field).
+function focusPage(ctx) {
+  if (ctx.scrollTarget?.isConnected || ctx.focusSet) return;
+  const active = document.activeElement;
+  if (active && active !== main && main.contains(active)) return;
+  const h1 = main.querySelector('h1');
+  const target = h1 || main;
+  if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+  target.focus({ preventScroll: true });
+}
+
+// `opts.refresh`: a re-render of the same page (data folder merge), which never moves focus.
+async function route(opts) {
+  const refresh = !!opts && opts.refresh === true;
   cleanups.forEach(fn => { try { fn(); } catch (e) { console.error(e); } });
   cleanups = [];
   const my = ++token;
@@ -125,7 +158,17 @@ async function route() {
   // A view may set ctx.scrollTarget (an element) to open scrolled to it instead of the top.
   if (ctx.scrollTarget?.isConnected) ctx.scrollTarget.scrollIntoView({ block: 'start' });
   else window.scrollTo(0, 0);
+  if (firstRoute) firstRoute = false;
+  else if (!refresh) focusPage(ctx);
 }
+
+// "Skip to content" (first element in <body>): focus #app without touching the hash, which the
+// router owns (href="#app" would otherwise navigate to an unknown route).
+document.querySelector('.skip-link')?.addEventListener('click', e => {
+  e.preventDefault();
+  main.focus();
+  main.scrollIntoView({ block: 'start' });
+});
 
 // ---- data folder banner (outside #app, so routing never wipes it) ----
 
@@ -209,7 +252,7 @@ folder.subscribe(f => {
   renderBanner(f);
   if (f.merged) {
     const r = match(location.hash);
-    if (r && REFRESH_ON_MERGE.has(r.nav) && r.view !== quiz && r.view !== guidedView && r.view !== mix && !/^#\/r[qg]\//.test(location.hash)) route();
+    if (r && REFRESH_ON_MERGE.has(r.nav) && r.view !== quiz && r.view !== guidedView && r.view !== mix && r.view !== mistakes && !/^#\/r[qg]\//.test(location.hash)) route({ refresh: true });
   }
 });
 
@@ -229,7 +272,7 @@ function showUpdateToast(applyUpdate) {
     if (!b) return;
     if (b.dataset.act === 'reload') {
       // A quiz in progress would be lost on reload: ask first.
-      const inQuiz = /^#\/(q\/|g\/|rq\/|rg\/|mix\/(play|guided))/.test(location.hash);
+      const inQuiz = /^#\/(q\/|g\/|rq\/|rg\/|mix\/(play|guided)|mistakes)/.test(location.hash);
       if (inQuiz && !confirm('Reload now? The quiz in progress will be lost.')) return;
       applyUpdate();
     } else el.remove();
@@ -241,7 +284,14 @@ function showUpdateToast(applyUpdate) {
 registerPWA({ onUpdate: showUpdateToast }).catch(e => console.warn('StudyBlock: PWA setup failed', e));
 
 applyTheme(getCookie('theme'));
-window.addEventListener('hashchange', route);
+// Leaving an unfinished quiz asks first (quiz.isRunInProgress); a cancel restores the old hash.
+let lastHash = location.hash, reverting = false;
+window.addEventListener('hashchange', () => {
+  if (reverting) { reverting = false; return; }
+  if (quiz.isRunInProgress() && !confirm(quiz.LEAVE_MESSAGE)) { reverting = true; location.hash = lastHash; return; }
+  lastHash = location.hash;
+  route();
+});
 route();
 // init() sets its instant guess (from the sb_folder marker) synchronously, before the banner draws.
 folder.init().catch(e => console.error('StudyBlock: data folder init failed', e));

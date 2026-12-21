@@ -1,6 +1,6 @@
 import { loadModule, loadGuide, domainOf, checkAnswer, gradeAnswer, unsimplifiedFraction, runAnswer, serialiseTree, SLOT_DEPTH_MAX, buildQuiz, allowedCells, ALL } from '../lib/engine.js';
 import { hintsFor, parseGuide, guideHtml, setQuizMode, OUTCOMES, GUIDED, PRACTICE } from './guided.js';
-import { saveAttempt, getAttempts, setCookie, getCookie, cleanWork, cleanGraph, creditOf, weightOf, roundScore, cleanChoiceCols, cleanPartCols, splitSegs, SEG_SEP } from '../lib/storage.js';
+import { saveAttempt, cellReadiness, getAttempts, setCookie, getCookie, cleanWork, cleanGraph, creditOf, weightOf, roundScore, cleanChoiceCols, cleanPartCols, splitSegs, SEG_SEP } from '../lib/storage.js';
 import { renderMarkdown, renderInline } from '../lib/markdown.js';
 import { formatValue } from '../lib/calc.js';
 import { esc, icon, icons, cap, errorBox, hashPart, scoreClass, domClass, tag, fmtScore, difficultyLabel, difficultyHtml, difficultyTag, subtopicLabel, isFlameLevel } from './ui.js';
@@ -179,6 +179,39 @@ function originTags(domainId, domainTitle, moduleTitle, subtopicTitle, difficult
  *   guided           optional { guideFor(q) -> HTML } — guided mode: hints, unlimited tries, never
  *                    saved (toAttempt is not called). `practiceHref` links the end screen to #/q/….
  */
+// ---- leaving a run (ticket 032) ----
+// app.js asks before it changes view: while a run has at least one answered question (and isn't on
+// its end screen) `isRunInProgress()` is true and the user is asked to confirm with LEAVE_MESSAGE.
+export const LEAVE_MESSAGE = "Leave this quiz? Your answers so far won't be saved.";
+let activeRun = null;
+export function isRunInProgress() { return !!activeRun?.inProgress(); }
+
+// Keys listed in the "Keyboard shortcuts" dialog (opened with ? or the footer button).
+const SHORTCUTS = [
+  ['Answering', [
+    [['Enter'], 'Check your answer, or go to the next question once checked'],
+    [['1', '…', '9'], 'Select that option on a multiple-choice question (Enter or Check submits)'],
+    [['Ctrl/⌘', 'Enter'], 'Run your answer, on questions with a Run button'],
+    [['H'], 'Show the next hint (guided mode)'],
+  ]],
+  ['Blocks', [
+    [['Enter'], 'Place or return the focused block (Space works too)'],
+    [['←', '→', '↑', '↓'], 'Move focus between blocks'],
+    [['Alt/Shift', '←', '→'], 'Move a placed block earlier or later'],
+    [['Delete'], 'Return a placed block to the bank'],
+    [['Esc'], 'Make the answer row the place new blocks go'],
+  ]],
+  ['Anywhere', [
+    [['Ctrl/⌘', 'K'], 'Focus the calculator'],
+    [['Esc'], 'Back from the calculator to your answer'],
+    [['?'], 'Show this list'],
+  ]],
+];
+function shortcutsHtml() {
+  return SHORTCUTS.map(([h, rows]) => `<h3>${esc(h)}</h3><dl class="kbd-list">${rows.map(([keys, what]) =>
+    `<div><dt>${keys.map(k => (k === '…' ? '…' : `<kbd>${esc(k)}</kbd>`)).join(' ')}</dt><dd>${esc(what)}</dd></div>`).join('')}</dl>`).join('');
+}
+
 export async function runQuiz(root, ctx, opts) {
   let questions = [];
   let idx = 0;
@@ -189,6 +222,39 @@ export async function runQuiz(root, ctx, opts) {
   let gs = null;          // current question: { tries, hintsShown, partHints, hints, source, lastValue }
   let gResults = [];      // [{ q, outcome: 'first'|'after'|'solution', tries, hints, userAnswer }]
   let guideOpen = false;  // "How to solve" card stays open/closed across questions
+  // ---- leave guard + keyboard help ----
+  const run = { inProgress: () => phase !== 'done' && (guided ? gResults.length : results.length) > 0 };
+  activeRun = run;
+  const onBeforeUnload = e => { if (run.inProgress()) { e.preventDefault(); e.returnValue = ''; } };
+  window.addEventListener('beforeunload', onBeforeUnload);
+  ctx.onCleanup(() => {
+    window.removeEventListener('beforeunload', onBeforeUnload);
+    if (activeRun === run) activeRun = null;
+    closeHelp();
+  });
+  let helpDlg = null;
+  function closeHelp() { if (helpDlg) { const d = helpDlg; helpDlg = null; if (d.open) d.close(); d.remove(); } }
+  function openHelp() {
+    if (helpDlg) return;
+    const opener = document.activeElement;
+    const d = document.createElement('dialog');
+    d.className = 'kbd-dialog';
+    d.setAttribute('aria-labelledby', 'kbd-title');
+    d.innerHTML = `<h2 id="kbd-title">${icon('keyboard')} Keyboard shortcuts</h2>${shortcutsHtml()}
+      <div class="btn-row"><button type="button" class="btn btn-primary" id="kbd-close">Close</button></div>`;
+    d.querySelector('#kbd-close').addEventListener('click', () => d.close());
+    d.addEventListener('click', e => { if (e.target === d) d.close(); }); // backdrop
+    d.addEventListener('close', () => {
+      if (helpDlg === d) helpDlg = null;
+      d.remove();
+      if (opener && opener.isConnected && opener.focus) opener.focus({ preventScroll: true });
+    });
+    document.body.appendChild(d);
+    helpDlg = d;
+    icons();
+    d.showModal();
+    d.querySelector('#kbd-close').focus();
+  }
 
   // ---- calculator panel (desktop side panel ≥900px, bottom sheet below) ----
   let calc = null;
@@ -1803,8 +1869,11 @@ export async function runQuiz(root, ctx, opts) {
         ${q.runnable ? '<div class="run-output" id="run-output" aria-live="polite"></div>' : ''}
         ${guided ? '<div id="guided-tools-slot"></div>' : ''}
         <div id="feedback"${guided ? ' aria-live="polite"' : ''}></div>
+        ${guided ? '' : '<p class="sr-only" id="sr-verdict" aria-live="polite"></p>'}
         <div class="action-bar" id="action-bar">${actionBar(q)}</div>
-      </section>`;
+      </section>
+      <p class="quiz-footer"><button type="button" class="btn btn-small" id="kbd-help" aria-haspopup="dialog">${icon('keyboard')} Keyboard shortcuts</button></p>`;
+    root.querySelector('#kbd-help')?.addEventListener('click', openHelp);
     if (isMulti(q)) lastPart = q.parts?.[0]?.id ?? null;
     cancelDrag();
     ts = null;
@@ -2256,6 +2325,14 @@ export async function runQuiz(root, ctx, opts) {
         ${q.explanation ? `<div class="prose explanation">${renderMarkdown(q.explanation)}</div>` : ''}
       </div>`;
     bindPlay(root.querySelector('#feedback'), [q]);
+    // Practice: announce the verdict (and the right answer, when wrong) politely; focus moves to Next.
+    const verdict = root.querySelector('#sr-verdict');
+    if (verdict) {
+      const fb = root.querySelector('#feedback');
+      const title = fb.querySelector('.feedback-title')?.textContent.replace(/\s+/g, ' ').trim() || '';
+      const right = [...fb.querySelectorAll(':scope > .feedback > p')].find(p => /^Correct answer/.test(p.textContent.trim()));
+      verdict.textContent = [title, right ? right.textContent.replace(/\s+/g, ' ').trim() : ''].filter(Boolean).join('. ');
+    }
     root.querySelector('#action-bar').innerHTML =
       `<p class="action-hint desktop-only"><span class="action-hint-key">Press <kbd>Enter</kbd> to continue</span></p>
       ${calcButton(q)}<button type="button" class="btn btn-primary" id="next">${last ? `${icon('flag')} Finish` : `Next question ${icon('arrow-right')}`}</button>`;
@@ -2331,6 +2408,24 @@ export async function runQuiz(root, ctx, opts) {
     const before = getAttempts();
     const saved = saveAttempt({ ...opts.toAttempt(results), score, total });
     const pct = total ? Math.round((score / total) * 100) : 0;
+    const missed = results.filter(r => (r.credit ?? (r.correct ? 1 : 0)) < 1).length;
+    // Save failure notice (storage full, or the old data couldn't be read or backed up).
+    const saveNote = saved.ok === false ? `<aside class="callout callout-warning save-warning" role="alert">
+        <p class="callout-head">${icon('triangle-alert')}<span>Not saved</span></p>
+        <div class="callout-body"><p>${saved.error === 'backup'
+          ? "Couldn't save: your old progress couldn't be read, and keeping a copy of it failed."
+          : `Couldn't save this result: browser storage is full. Export your progress now. <a href="#/settings">Open Settings</a>`}</p></div>
+      </aside>` : '';
+    // Next level: a single exact cell where the last two runs both scored 80%+.
+    let nextHtml = '';
+    const cell = opts.cell;
+    if (cell && saved.ok !== false) {
+      const rd = cellReadiness(cell.module, cell.subtopic, cell.difficulty, cell.levels);
+      if (rd.ready && rd.nextLevel) {
+        nextHtml = `<div class="next-level"><p>${icon('trending-up')} <span>Ready for ${difficultyHtml(rd.nextLevel)}? You scored 80%+ twice at ${difficultyHtml(cell.difficulty)}.</span></p>
+          <a class="btn btn-primary" href="#/q/${hashPart(cell.module)}/${hashPart(cell.subtopic)}/${hashPart(rd.nextLevel)}">${icon('arrow-up-right')} Try ${esc(difficultyLabel(rd.nextLevel))}</a></div>`;
+      }
+    }
     const game = gameOn();
     root.innerHTML = `<div class="page-narrow">
       ${opts.crumbs}
@@ -2340,9 +2435,12 @@ export async function runQuiz(root, ctx, opts) {
         <p class="big-score score ${scoreClass(pct)}">${fmtScore(score)} / ${total} <span>(${pct}%)</span></p>
         <div class="result-meter" aria-hidden="true">${results.map(r => `<span class="${SEG_CLASS[resultState(r)]}"></span>`).join('')}</div>
         ${codeLangsUsedHtml(results.map(r => r.q))}
+        ${saveNote}
         ${game ? '<div class="game-result" id="game-result" aria-live="polite"></div>' : ''}
+        ${nextHtml}
         <div class="btn-row">
           <button type="button" class="btn btn-primary" id="retry">${icon('rotate-ccw')} Retry</button>
+          ${missed && saved.ok !== false && saved.id ? `<a class="btn" href="#/mistakes?attempt=${hashPart(saved.id)}">${icon('target')} Practise the ${missed} you missed</a>` : ''}
           <a class="btn" href="${opts.backHref}">${icon(opts.backIcon || 'layout-grid')} ${esc(opts.backLabel)}</a>
           <a class="btn" href="#/results">${icon('history')} History</a>
         </div>
@@ -2383,6 +2481,12 @@ export async function runQuiz(root, ctx, opts) {
   }
 
   function onKey(e) {
+    if (helpDlg?.open) return; // the dialog owns the keyboard (Esc closes it natively)
+    // ? (Shift+/) opens the shortcut list, unless the user is typing.
+    if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {
+      const t = e.target;
+      if (!(t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || '')))) { e.preventDefault(); openHelp(); return; }
+    }
     // Ctrl/Cmd+Enter runs the answer of a runnable question (also from inside the answer field).
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !e.repeat && phase === 'answer' && questions[idx]?.runnable
       && !(e.target && e.target.closest && e.target.closest('.calc-panel'))) {
@@ -2738,7 +2842,7 @@ export function renderGuided(root, params, ctx) {
   return renderCell(root, params, ctx, true);
 }
 
-async function renderCell(root, { moduleId, subtopic, difficulty }, ctx, guidedMode) {
+async function renderCell(root, { moduleId, subtopic, difficulty, count = null }, ctx, guidedMode) {
   let mod, st, domain;
   // "all" in either position = a whole-module quiz; its questions carry their own subtopic/difficulty.
   const whole = subtopic === ALL || difficulty === ALL;
@@ -2775,7 +2879,7 @@ async function renderCell(root, { moduleId, subtopic, difficulty }, ctx, guidedM
 
   const stTitle = subtopicLabel(st.id, st.title);
   await runQuiz(root, ctx, {
-    build: () => buildQuiz(mod.id, st.id, difficulty),
+    build: () => buildQuiz(mod.id, st.id, difficulty, count),
     title: `${esc(modTitle)} · ${esc(stTitle)} · ${difficultyHtml(difficulty)}`,
     cardTags: originTags(domain?.id, domain?.title, modTitle, stTitle, difficulty === ALL ? null : difficulty),
     // Whole-module quizzes tag each question with the subtopic/difficulty it came from.
@@ -2788,10 +2892,12 @@ async function renderCell(root, { moduleId, subtopic, difficulty }, ctx, guidedM
     calculator: mod.calculator !== false,
     moduleId: mod.id,
     difficulty,
+    // One exact cell (not "all"): lets the end screen suggest the next level.
+    ...(whole ? {} : { cell: { module: mod.id, subtopic: st.id, difficulty, levels: Array.isArray(st.difficulties) && st.difficulties.length ? st.difficulties : ['medium'] } }),
     ...(guidedMode ? {
       // Per-question subtopic (whole-module quizzes) or the route's own one.
       guided: { guideFor: q => guideHtml(guide, q.subtopicTitle ?? stTitle, q.subtopic ?? st.id) },
-      practiceHref: `#/q/${hashPart(mod.id)}/${hashPart(st.id)}/${hashPart(difficulty)}`,
+      practiceHref: `#/q/${hashPart(mod.id)}/${hashPart(st.id)}/${hashPart(difficulty)}${count ? `?n=${count}` : ''}`,
     } : {}),
     toAttempt: results => ({
       module: mod.id, subtopic: st.id, difficulty,
