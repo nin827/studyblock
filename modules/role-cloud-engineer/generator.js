@@ -7,7 +7,7 @@
 // backup cycle) is an exercise rule stated in each prompt, not a provider's price list.
 //
 // Subtopics (tiers medium / hard / expert / expert-plus = 2 / 3 / 4 / 4 parts):
-//   error-budget   SLO -> allowed downtime -> burned % -> release freeze; expert-plus: series/parallel availability
+//   error-budget   SLO -> allowed downtime -> burned % -> projection -> minutes of room before a freeze; expert-plus: series/parallel availability
 //   autoscaling    usable capacity -> instances (round up) -> monthly cost; expert: peak/off-peak fleet;
 //                  expert-plus: fleet spread over 3 zones that survives losing one
 //   cloud-bill     on-demand bill -> reserved break-even -> mixed fleet; expert-plus: storage (MB->GB), tiered
@@ -120,10 +120,14 @@ function genBudget(rng, tier) {
       ["Allowance first, then the share burned so far.", "Scale the burn up from the days elapsed to the whole month."]);
     const freeze = proj > 100;
     if (freeze !== wantFreeze || Math.abs(proj - 100) < 6) continue;
-    const parts = [pA, pBk, pP, yesNo("freeze", "Release freeze?", `Is a release freeze in force? The rule is: freeze releases if the projected burn for the month is **more than 100%** of the error budget.`, freeze, "Compare the projected share for the month with the limit in the rule.")];
-    return finish(`${base} Rule for this exercise: freeze releases if the burn projected for the whole month would use **more than 100%** of the month's error budget.`, parts, `${exA}\n\n${exT}\n\n${exB}\n\n${exP}\n\n**Decision:** ${f(roundTo(proj, 1))}% is ${freeze ? "more than" : "not more than"} 100%: **${YN(freeze)}**.`,
+    const lim = (allowed * kd) / 30; // downtime so far at which the projection reaches exactly 100%
+    if (nearHalf(lim, 0, 0.1) || Math.abs(lim - D) < 2) continue;
+    const left = lim - D;
+    const pL = numPart("left", "Room before a freeze", `Minutes of downtime still left in these ${kd} days before the projection passes 100% and a freeze starts (negative if it already has)`, left, 0, "The projection is exactly 100% when the downtime so far is the allowance × days elapsed ÷ 30; subtract the downtime already used.", true);
+    const parts = [pA, pBk, pP, pL];
+    return finish(`${base} Rule for this exercise: freeze releases if the burn projected for the whole month would use **more than 100%** of the month's error budget. Count the room in whole minutes, as the allowance for ${kd} days at the 100% pace minus the downtime so far.`, parts, `${exA}\n\n${exT}\n\n${exB}\n\n${exP}\n\n**Pace limit:** the projection is exactly 100% when the downtime so far is ${f(allowed)} × ${kd} ÷ 30 = ${f(roundTo(lim, 2))} min.\n\n**Room left:** ${f(roundTo(lim, 2))} − ${D} = ${f(roundTo(left, 2))}, so **${Math.round(left)} min**${left < 0 ? " (negative: the projection is already over 100%, a freeze applies)" : ""}.`,
       "ce-eb3", { tier, slo, inc, kd }, givenK,
-      ["Allowance, share burned, then the projection for the whole month.", "A freeze applies only when the projection is above 100%."]);
+      ["Allowance, share burned, then the projection for the whole month.", "Find the downtime so far that would make the projection exactly 100%: the allowance scaled by days elapsed ÷ 30."]);
   }
   return tooMany();
 }
@@ -382,12 +386,14 @@ const fleetFor = (R, per) => { let k = 1; while (k * per < R - 1e-9) k++; return
 const egress = (E, a, b) => { let left = E, cost = 0; for (const [size, rate] of [[100, 0], [900, a], [Infinity, b]]) { const t = Math.min(left, size); cost += t * rate; left -= t; } return cost; };
 // Projection by stepping through the month one day at a time at the daily rate seen so far.
 const projectedBurn = (D, allowed, kd) => { const perDay = D / kd; let used = 0; for (let d = 0; d < 30; d++) used += perDay; return (used * 100) / allowed; };
+// Downtime so far at which stepping through the month at that daily rate reaches exactly the allowance.
+const allowed100 = (al, kd) => { let d = 0; const step = al / 30; for (let k = 0; k < kd; k++) d += step; return d; };
 const weeksTo = (S, gw, Q) => { let w = 0, s = S; while (s < Q - 1e-9) { s += gw; w++; } return w; };
 
 const ALT = {
   "ce-eb1": (p) => { const al = allowedMin(p.slo), D = sum(p.inc); return { allowed: al, burned: (D * 100) / al }; },
   "ce-eb2": (p) => { const al = allowedMin(p.slo), D = sum(p.inc); return { allowed: al, burned: (D * 100) / al, projected: projectedBurn(D, al, p.kd) }; },
-  "ce-eb3": (p) => { const al = allowedMin(p.slo), D = sum(p.inc), pr = projectedBurn(D, al, p.kd); return { allowed: al, burned: (D * 100) / al, projected: pr, freeze: YN(pr > 100) }; },
+  "ce-eb3": (p) => { const al = allowedMin(p.slo), D = sum(p.inc), pr = projectedBurn(D, al, p.kd); return { allowed: al, burned: (D * 100) / al, projected: pr, left: (allowed100(al, p.kd)) - D }; },
   "ce-eb4": (p) => {
     const uApp = ((100 - p.s) / 100) ** 2, A = (p.lb / 100) * (1 - uApp) * (p.db / 100), sys = A * 100;
     return { app: (1 - uApp) * 100, sys, down: MONTH * (1 - A), meet: YN(sys >= p.T) };

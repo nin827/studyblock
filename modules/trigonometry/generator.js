@@ -9,7 +9,7 @@
 
 // Round half away from zero (the 1e-9 nudge absorbs binary error, e.g. 2.525*100 = 252.4999...), the
 // half-step test and the 2-dp answer string come from mathutil.
-import { fmtAnswer, isHalfStep, round2 } from "../../js/lib/mathutil.js";
+import { fmtAnswer, isHalfStep, round2, moreDigits } from "../../js/lib/mathutil.js";
 import { sanitizeVisual } from "../../js/lib/visual.js";
 
 // Strip binary noise (0.1 * 3 = 0.30000000000000004) without changing a real value; never "-0".
@@ -79,7 +79,7 @@ function attachGiven(q) {
   return keep.length ? { ...q, given: keep } : q;
 }
 const row = (label, expr, shown) => `- \`${label} = ${expr}\` → ${shown}`;
-const mid = (n) => show(Math.round(n * 10000) / 10000); // intermediate value, up to 4 decimals
+const mid = (n) => moreDigits(n, 4, show(Math.round(n * 10000) / 10000)); // intermediate value, up to 4 decimals
 
 // ---- Question visuals (ticket 026): data only, built from values already drawn (no rng). ----
 const ulab = (v, unit) => `${show(v)}${unit ? ` ${unit}` : ""}`;

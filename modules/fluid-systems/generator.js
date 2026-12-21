@@ -7,9 +7,9 @@
 // water 1000 kg/m³, 1 m³ = 1000 L, 1 bar = 100 000 Pa = 0.1 N/mm². verify() re-derives each answer
 // by a different route (back-substitution into the inverse relation) from the numbers in `params`.
 
-import { fmtNum, roundTo, isHalfStep } from "../../js/lib/mathutil.js";
+import { fmtNum, roundTo, isHalfStep, moreDigits } from "../../js/lib/mathutil.js";
 
-const num = (n) => fmtNum(n, 4);
+const num = (n) => moreDigits(n, 4, fmtNum(n, 4));
 const rk = (x, k) => roundTo(x, k);
 const isTie = (x, k) => isHalfStep(x, k, 1e-4);
 const EXACT = { fuzzyNumber: 0 };

@@ -8,7 +8,7 @@
 // Number helpers
 
 // Round half away from zero (the 1e-9 nudge absorbs binary error, e.g. 2.525*100 = 252.4999...): mathutil.
-import { roundTo } from "../../js/lib/mathutil.js";
+import { roundTo, moreDigits } from "../../js/lib/mathutil.js";
 
 // True when n sits within 2% of a unit of a rounding tie at dp decimals (…5 boundary).
 function nearTie(n, dp) {
@@ -23,7 +23,7 @@ function isClean(n, dp) {
 }
 
 // Given values and intermediate steps: shortest form (up to 6 decimals); never "-0".
-const num = (n) => String(roundTo(n, 6));
+const num = (n) => moreDigits(n, 6, String(roundTo(n, 6)));
 const num4 = (n) => String(roundTo(n, 4));
 const decimals = (s) => (String(s).split(".")[1] || "").length;
 
@@ -842,7 +842,7 @@ function xr(n, dp) {
   return Object.is(r, -0) ? 0 : r;
 }
 // Display form for stated values and working: up to 4 decimals.
-const xs = (n) => String(xr(n, 4));
+const xs = (n) => moreDigits(n, 4, String(xr(n, 4)));
 // True when n sits within 2% of a unit of a rounding tie at dp decimals.
 function xTie(n, dp) {
   const f = Math.abs(n) * 10 ** dp;

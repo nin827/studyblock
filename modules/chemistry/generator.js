@@ -12,7 +12,7 @@ import {
 // Number helpers
 
 // Round half away from zero (the 1e-9 nudge absorbs binary error, e.g. 2.525*100 = 252.4999...): mathutil.
-import { roundTo } from "../../js/lib/mathutil.js";
+import { roundTo, moreDigits } from "../../js/lib/mathutil.js";
 
 // True when n sits within 2% of a unit of a rounding tie at dp decimals (…5 boundary).
 function nearTie(n, dp) {
@@ -27,10 +27,11 @@ function isClean(n, dp) {
 }
 
 // Given values and intermediate steps: shortest form (up to 6 decimals); never "-0".
-const num = (n) => String(roundTo(n, 6));
+const num = (n) => moreDigits(n, 6, String(roundTo(n, 6)));
 
 // Intermediate values in explanations: up to 4 decimals.
-const num4 = (n) => String(roundTo(n, 4));
+const num4 = (n) => moreDigits(n, 4, String(roundTo(n, 4)));
+const num4Plain = (n) => String(roundTo(n, 4)); // hints keep the plain form
 
 const decimals = (s) => (String(s).split(".")[1] || "").length;
 
@@ -1228,8 +1229,8 @@ function genComposition(d, rng) {
     askNumber: (el) => `What is the subscript of ${el} in the empirical formula? (Write 1 if ${el} has no subscript.)`,
     hints: [
       `${useMass ? "" : "Treat the percentages as grams in a 100 g sample. "}Divide each mass by its atomic mass to get moles, then divide every result by the smallest.`,
-      `Moles: ${order.map((el) => `${el} \`${num(data[el])} / ${ar(el)}\` ≈ ${num4(data[el] / ar(el))}`).join("; ")}.`,
-      `Divide each by the smallest (${minEl}, ≈ ${num4(data[minEl] / ar(minEl))} mol). If a ratio comes out near .5, .33 or .25, multiply them all by 2, 3 or 4 to get whole numbers.`,
+      `Moles: ${order.map((el) => `${el} \`${num(data[el])} / ${ar(el)}\` ≈ ${num4Plain(data[el] / ar(el))}`).join("; ")}.`,
+      `Divide each by the smallest (${minEl}, ≈ ${num4Plain(data[minEl] / ar(minEl))} mol). If a ratio comes out near .5, .33 or .25, multiply them all by 2, 3 or 4 to get whole numbers.`,
     ],
   };
   const swapped = Object.fromEntries(order.map((el, i) => [el, ce[order[order.length - 1 - i]]]));
@@ -1260,7 +1261,7 @@ function xr(n, dp) {
   return Object.is(r, -0) ? 0 : r;
 }
 // Display form for stated values and working: up to 4 decimals (6 for small numbers).
-const xs = (n) => String(Math.abs(n) < 0.1 ? xr(n, 6) : xr(n, 4));
+const xs = (n) => (Math.abs(n) < 0.1 ? moreDigits(n, 6, String(xr(n, 6))) : moreDigits(n, 4, String(xr(n, 4))));
 // True when n sits within 2% of a unit of a rounding tie at dp decimals.
 function xTie(n, dp) {
   const f = Math.abs(n) * 10 ** dp;

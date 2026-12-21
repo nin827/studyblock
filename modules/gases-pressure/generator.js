@@ -3,6 +3,7 @@
 // that uses them. Medium questions state some values in cm², mm², cm, kPa or °C, so a conversion is part
 // of the work. Easy/medium answers are whole numbers; hard answers are rounded to 2 decimal places
 // (tolerance 0.005), matching Kinematics and Forces & Energy.
+import { moreDigits, sig7 } from "../../js/lib/mathutil.js";
 
 const G = 9.8;
 
@@ -19,7 +20,7 @@ function fmtAns(n, rounded, dp = 2) {
 }
 function num(n) {
   const r = Math.round(n * 1e6) / 1e6;
-  return String(Object.is(r, -0) ? 0 : r);
+  return moreDigits(n, 6, String(Object.is(r, -0) ? 0 : r));
 }
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const an = (w) => (/^[aeiou]/i.test(w) || /^8/.test(w) || /^1[18](\D|$)/.test(w) ? `an ${w}` : `a ${w}`);
@@ -1173,7 +1174,7 @@ function xRes(exact, dp, unit) {
   const u = unit ? (unit.startsWith("°") ? unit : ` ${unit}`) : "";
   const shown = xFix(exact, dp);
   if (Math.abs(exact - Number(shown)) < 1e-9) return `= **${shown}${u}**`;
-  return `≈ ${Number(exact.toPrecision(7))}${u}, which rounds to **${shown}${u}**`;
+  return `≈ ${sig7(exact)}${u}, which rounds to **${shown}${u}**`;
 }
 function xRun(make, rng) {
   for (let i = 0; i < 60; i++) {

@@ -51,8 +51,8 @@ function segOk(q, answer, isRight, want, build = true) {
 }
 
 
-import { fmtAnswer as fmtAns, fmtNum, round2 } from "../../js/lib/mathutil.js";
-const num = (n) => fmtNum(n);
+import { fmtAnswer as fmtAns, fmtNum, round2, moreDigits } from "../../js/lib/mathutil.js";
+const num = (n) => moreDigits(n, 4, fmtNum(n));
 
 // Dollar amounts: "$240", "$12.50", "-$3.75".
 function cash(n) {

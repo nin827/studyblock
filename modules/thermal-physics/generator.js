@@ -3,6 +3,7 @@
 // is stated in the prompt. Medium questions sometimes state a value in g, kJ, kJ/kg, kW or minutes,
 // so a conversion is part of the work. Easy/medium answers are whole numbers; hard answers are rounded
 // to 2 decimal places (tolerance 0.005), matching Kinematics and Forces & Energy.
+import { moreDigits, sig7 } from "../../js/lib/mathutil.js";
 
 // Round half away from zero; the 1e-9 nudge absorbs binary error (e.g. 2.525*100 = 252.4999...).
 const round2 = (n) => (Math.sign(n) * Math.round(Math.abs(n) * 100 + 1e-9)) / 100;
@@ -19,7 +20,7 @@ function fmtAns(n, rounded) {
 }
 function num(n) {
   const r = Math.round(n * 10000) / 10000;
-  return String(Object.is(r, -0) ? 0 : r);
+  return moreDigits(n, 4, String(Object.is(r, -0) ? 0 : r));
 }
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const an = (w) => (/^[aeiou]/i.test(w) || /^8/.test(w) || /^1[18](\D|$)/.test(w) ? `an ${w}` : `a ${w}`);
@@ -1468,7 +1469,7 @@ function xRes(exact, dp, unit) {
   const u = unit ? (unit.startsWith("°") ? unit : ` ${unit}`) : "";
   const shown = xFix(exact, dp);
   if (Math.abs(exact - Number(shown)) < 1e-9) return `= **${shown}${u}**`;
-  return `≈ ${Number(exact.toPrecision(7))}${u}, which rounds to **${shown}${u}**`;
+  return `≈ ${sig7(exact)}${u}, which rounds to **${shown}${u}**`;
 }
 function xRun(make, rng) {
   for (let i = 0; i < 60; i++) {

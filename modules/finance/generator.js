@@ -14,10 +14,16 @@ const round2 = (n) => (Math.sign(n) * Math.round(Math.abs(n) * 100 + 1e-9)) / 10
 
 // Answer/choice formatter (whole numbers as-is, rounded answers with 2 decimals) and intermediate values
 // (shortest form, up to `dp` decimals; never "-0") come from mathutil.
-import { fmtAnswer as fmtAns, fmtNum } from "../../js/lib/mathutil.js";
+import { fmtAnswer as fmtAns, fmtNum, moreDigits } from "../../js/lib/mathutil.js";
 import { visualFor } from "./visuals.js";
 import { sanitizeVisual, visualAxes } from "../../js/lib/visual.js";
-const num = (n, dp = 4) => fmtNum(n, dp);
+// Explanation rows may show 3 more digits (moreDigits); EXT maps each back to the plain text so hints stay as they were.
+const EXT = new Map();
+const num = (n, dp = 4) => {
+  const o = fmtNum(n, dp), s = moreDigits(n, dp, o);
+  if (s !== o) EXT.set(s, o);
+  return s;
+};
 
 // Money inside calculator rows: "3300" for whole dollars, "4.50" otherwise.
 function mv(n) {
@@ -1240,6 +1246,7 @@ function rowHints(explanation, tip, finishNote, answer, tol) {
   if (givens.length) out.push(`Put the values from the question into calculator rows:\n\n${givens.map((r) => `- ${r.text}`).join("\n")}`);
   // An intermediate value that matches the answer (e.g. charge = book value when the salvage is $0
   // and one year is left) is listed without its value.
+  for (const r of mids) r.shown = EXT.get(r.shown) ?? r.shown;
   const leaks = (s) => Number.isFinite(answer) && (String(s).match(/-?\d+(?:\.\d+)?/g) || []).some((x) => Math.abs(Number(x) - answer) <= tol + 1e-9);
   if (mids.length) out.push(`Then work out:\n\n${mids.map((r) => `- \`${r.label} = ${r.expr}\`${leaks(r.shown) ? "" : ` → ${r.shown}`}`).join("\n")}`);
   out.push(`Finally work out \`${last.label} = ${last.expr}\`.${finishNote}`);

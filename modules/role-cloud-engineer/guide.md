@@ -11,7 +11,7 @@ Cloud scenarios chain simple steps, so work in order and keep the units straight
 
 Allowed downtime = (100 − target %) ÷ 100 × the minutes in the month (43,200 for 30 days). Total downtime = the outages added up in one unit (turn hours into minutes). Budget burned % = downtime used ÷ allowed downtime × 100.
 
-Projected burn for the month = share burned so far ÷ days elapsed × 30 (the daily rate stays the same). A release freeze applies when the share burned (or the projection, when the rule says so) is above the stated limit.
+Projected burn for the month = share burned so far ÷ days elapsed × 30 (the daily rate stays the same). A release freeze applies when the share burned (or the projection, when the rule says so) is above the stated limit. To find the room left before a freeze, work backwards: the projection is exactly 100% when the downtime so far = allowed downtime × days elapsed ÷ 30, so room = that − downtime used (negative means already over).
 
 For layers in series, all must be up, so multiply the availabilities as fractions. A redundant pair is down only when both are down: its availability = 1 − (chance of one being down)². Expected downtime = (1 − availability) × the minutes in the month. Compare availability with the target: at or above meets it.
 

@@ -5,6 +5,7 @@
 //   1 year = 3.16 × 10⁷ s, 1 day = 86 400 s, Sun diameter = 1 390 000 km.
 // params: { kind, dp, rounded, ...stated values }. verify() substitutes the candidate answer back
 // into the forward relation (distance = speed × time, T²·M = a³, θ·d = D, …) and checks the residual.
+import { moreDigits, sig7 } from "../../js/lib/mathutil.js";
 
 const C = 3e5; // km/s
 const AU = 1.5e8; // km
@@ -28,7 +29,7 @@ const fix = (n, dp) => round(n, dp).toFixed(dp);
 // Shortest form, up to 6 decimals; never "-0". Used in calculator-style expressions.
 function num(n) {
   const r = Math.round(n * 1e6) / 1e6;
-  return String(Object.is(r, -0) ? 0 : r);
+  return moreDigits(n, 6, String(Object.is(r, -0) ? 0 : r));
 }
 
 // Prose numbers with thousands grouped by (non-breaking) spaces: 150 000 000.
@@ -61,7 +62,7 @@ function resultLine(exact, dp, rounded, unit) {
   if (!rounded) return `= **${num(exact)}${u}**`;
   const shown = fix(exact, dp);
   if (Math.abs(exact - Number(shown)) < 1e-9) return `= **${shown}${u}**`;
-  return `≈ ${Number(exact.toPrecision(7))}${u}, which rounds to **${shown}${u}**`;
+  return `≈ ${sig7(exact)}${u}, which rounds to **${shown}${u}**`;
 }
 
 // 4 unique numeric choices: the answer plus 3 plausible slips (candidates), topped up with
@@ -1143,7 +1144,7 @@ function xRes(exact, dp, unit) {
   const u = unit ? (unit.startsWith("°") ? unit : ` ${unit}`) : "";
   const shown = xFix(exact, dp);
   if (Math.abs(exact - Number(shown)) < 1e-9) return `= **${shown}${u}**`;
-  return `≈ ${Number(exact.toPrecision(7))}${u}, which rounds to **${shown}${u}**`;
+  return `≈ ${sig7(exact)}${u}, which rounds to **${shown}${u}**`;
 }
 function xRun(make, rng) {
   for (let i = 0; i < 60; i++) {

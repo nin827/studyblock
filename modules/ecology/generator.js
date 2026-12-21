@@ -3,6 +3,7 @@
 // Generation uses the textbook formulas; verify() checks by a different route:
 // energy by working back up the chain, Lincoln–Petersen by cross-multiplying, quadrats via density,
 // growth by year-by-year simulation, and Simpson's index by enumerating every pair of individuals.
+import { moreDigits, sig7 } from "../../js/lib/mathutil.js";
 
 // ---------- shared helpers ----------
 
@@ -15,7 +16,7 @@ const roundTo = (n, d) => {
   const r = (Math.sign(n) * Math.round(Math.abs(n) * f + 1e-9)) / f;
   return Object.is(r, -0) ? 0 : r;
 };
-const num = (n) => String(clean(n));
+const num = (n) => moreDigits(n, 4, String(clean(n)));
 const tolFor = (d) => (d > 0 ? 0.5 * 10 ** -d : 0);
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
@@ -55,7 +56,7 @@ function finish(base, exact, d, cands, rng, opt = {}) {
 function resultTxt(exact, d, unit = "") {
   const shown = roundTo(exact, d);
   if (Math.abs(shown - exact) < 1e-9) return `= **${num(shown)}${unit}**`;
-  return `≈ ${num(roundTo(exact, 4))}${unit}, which rounds to **${num(shown)}${unit}**`;
+  return `≈ ${moreDigits(exact, 4, num(roundTo(exact, 4)))}${unit}, which rounds to **${num(shown)}${unit}**`;
 }
 
 const PCT = " Type the number without the % sign.";
@@ -1020,7 +1021,7 @@ function xRes(exact, dp, unit) {
   const u = unit ? (unit.startsWith("°") ? unit : ` ${unit}`) : "";
   const shown = xFix(exact, dp);
   if (Math.abs(exact - Number(shown)) < 1e-9) return `= **${shown}${u}**`;
-  return `≈ ${Number(exact.toPrecision(7))}${u}, which rounds to **${shown}${u}**`;
+  return `≈ ${sig7(exact)}${u}, which rounds to **${shown}${u}**`;
 }
 function xRun(make, rng) {
   for (let i = 0; i < 60; i++) {

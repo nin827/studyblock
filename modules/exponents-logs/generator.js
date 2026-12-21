@@ -7,6 +7,7 @@
 // verify() never reuses generate()'s algebra: it substitutes the answer back (raising the base to
 // the answer and comparing), brackets a rounded answer between x − 0.005 and x + 0.005 on a
 // monotone function, or simulates growth/decay one period at a time.
+import { moreDigits } from "../../js/lib/mathutil.js";
 
 // ---------------------------------------------------------------------------------------------
 // Helpers
@@ -39,11 +40,13 @@ function fracAns(n, d) {
 const fracShow = (n, d) => fracAns(n, d).replace(/^-/, MINUS);
 
 // Shortest decimal (up to 4 dp) with "−"; plain() keeps "-" for calculator text.
-function num(n) {
+function numPlain(n) {
   const r = Math.round(n * 10000) / 10000;
   const v = Object.is(r, -0) ? 0 : r;
   return v < 0 ? MINUS + String(-v) : String(v);
 }
+// Explanation steps show one more digit when the rounded text would end in 5 (see moreDigits); hints use numPlain.
+const num = (n) => moreDigits(n, 4, numPlain(n));
 const plain = (n) => String(Math.round(n * 1e6) / 1e6);
 const par = (n) => (n < 0 ? `(${num(n)})` : num(n));
 
@@ -766,7 +769,7 @@ function genGrowth(difficulty, rng) {
         answerType: "multi",
         parts: [
           { id: "value", label: `Value after ${n} years`, ask: `How much is it worth after ${n} years, in dollars?${DP2}`, answerType: "number", answer: round2(val), tolerance: 0.005, hint: `\`A = P × ${f}ⁿ\` with n = ${n}.` },
-          { id: "year", label: "First year at target", ask: `After how many whole years is the balance first at least ${money(A)}?${WHOLE}`, answerType: "number", answer: year, tolerance: 0, hint: `Solve \`${f}ⁿ = ${num(A / P)}\` with logs, then round up to the next whole year (interest is only added at the end of each year).` },
+          { id: "year", label: "First year at target", ask: `After how many whole years is the balance first at least ${money(A)}?${WHOLE}`, answerType: "number", answer: year, tolerance: 0, hint: `Solve \`${f}ⁿ = ${numPlain(A / P)}\` with logs, then round up to the next whole year (interest is only added at the end of each year).` },
         ],
         explanation: [`After ${n} years: \`${money(P)} × ${f}${sup(n)}\` ${result(val)}.`, `Target: \`${f}ⁿ ≥ ${A} / ${P}\`, so n ≥ \`log(${num(A / P)}) / log ${f}\` ≈ ${num(ex)}.`, `Interest is added once a year, so round up: **${year}** years.`].join("\n\n"),
         hints: ["Compound growth: `A = P × (1 + r/100)ⁿ`."],

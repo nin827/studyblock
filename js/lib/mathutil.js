@@ -95,3 +95,22 @@ export function fmtGroup(n, minDp = 0, maxDp = minDp) {
   ip = ip.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+$)/g, ',');
   return (neg ? '-' : '') + ip + (fp ? '.' + fp : '');
 }
+
+// Display only: a worked step shows n rounded to dp decimals as `shown`. When that text ends in 5 but n is
+// not exactly that value, a reader would round it the wrong way ("8.785 … rounds to 8.78"), so show
+// 3 more decimals instead. Exact values and everything else come back unchanged.
+export function moreDigits(n, dp, shown) {
+  const s = String(shown);
+  if (!/\.\d*5$/.test(s) || !Number.isFinite(n)) return s;
+  const f = 10 ** dp;
+  if (Math.abs(Math.abs(n) - Math.round(Math.abs(n) * f) / f) <= 1e-9) return s;
+  const ext = Math.round(Math.abs(n) * f * 1000) / (f * 1000);
+  return s.replace(/[\d.]+$/, String(ext));
+}
+
+// Display only: x to 7 significant digits; when that ends in a lone 5 on an inexact value, 10 digits.
+export function sig7(x) {
+  const t = Number(x.toPrecision(7));
+  if (/\.\d*5$/.test(String(t)) && Math.abs(t - x) > 1e-12 * Math.abs(x)) return Number(x.toPrecision(10));
+  return t;
+}
