@@ -1,5 +1,7 @@
 import { loadModule, loadGuide, domainOf, checkAnswer, gradeAnswer, unsimplifiedFraction, runAnswer, serialiseTree, SLOT_DEPTH_MAX, buildQuiz, allowedCells, ALL } from '../lib/engine.js';
-import { hintsFor, parseGuide, guideHtml, setQuizMode, OUTCOMES, GUIDED, PRACTICE } from './guided.js';
+import { hintsFor, splitSteps, parseGuide, guideHtml, setQuizMode, OUTCOMES, GUIDED, PRACTICE } from './guided.js';
+import { diagnoseAnswer, diagnoseParts } from '../lib/diagnose.js';
+import { loadJSON, loadModule as loadSourceModule } from '../lib/source.js';
 import { saveAttempt, cellReadiness, getAttempts, setCookie, getCookie, cleanWork, cleanGraph, creditOf, weightOf, roundScore, cleanChoiceCols, cleanPartCols, splitSegs, SEG_SEP } from '../lib/storage.js';
 import { renderMarkdown, renderInline } from '../lib/markdown.js';
 import { formatValue } from '../lib/calc.js';
@@ -446,6 +448,7 @@ export async function runQuiz(root, ctx, opts) {
     }
     if (!ctx.alive()) return;
     questions = built;
+    prefetchDiagHooks(built); // optional per-module "What to improve" hooks (cache hits)
     idx = 0;
     results = [];
     gResults = [];
@@ -2175,12 +2178,18 @@ export async function runQuiz(root, ctx, opts) {
         ? partListHtml(q.parts, q.parts.map(p => ({ id: p.id, label: p.label, correct: locked(p.id) ? true : null })), mine, q.answer, 'feedback-parts', partColsOf(q))
         : isJournal(q) ? `<p>Answer:</p>${journalTableHtml(q.lines, { label: 'Correct entry' })}`
         : `<p>Answer: <strong>${answerInline(q.answer, q.choiceCols)}</strong></p>`;
+      // What to improve in the last checked try (only after Show solution, never before).
+      const lastTry = gs.tries && gs.lastValue !== undefined && !isJournal(q)
+        ? improveHtml(q, multi ? Object.fromEntries((q.parts || []).map(p => [p.id, String(gs.lastValue?.[p.id] ?? '')])) : String(gs.lastValue ?? ''),
+          multi ? (q.parts || []).map(p => ({ id: p.id, label: p.label, correct: locked(p.id) })) : null, true)
+        : '';
       box = `<div class="feedback info">
         <p class="feedback-title">${icon('eye')}<span>Solved with solution</span></p>
         ${answers}
+        ${lastTry}
         ${playButtonHtml(q)}
         ${expected}
-        ${q.explanation ? `<div class="prose explanation">${renderMarkdown(q.explanation)}</div>` : ''}
+        ${solutionHtml(q.explanation, { open: true, label: 'Worked solution' })}
       </div>`;
     } else {
       box = `<div class="feedback good">
@@ -2190,7 +2199,7 @@ export async function runQuiz(root, ctx, opts) {
         ${res?.note ? `<p class="grade-note">${icon('info')}<span>${esc(res.note)}</span></p>` : ''}
         ${playButtonHtml(q)}
         ${expected}
-        ${q.explanation ? `<div class="prose explanation">${renderMarkdown(q.explanation)}</div>` : ''}
+        ${solutionHtml(q.explanation, { label: 'Worked solution' })}
       </div>`;
     }
     root.querySelector('#feedback').innerHTML = box;
@@ -2320,9 +2329,10 @@ export async function runQuiz(root, ctx, opts) {
         ${multi ? partListHtml(q.parts, partResults, userAnswer, q.answer, 'feedback-parts', partColsOf(q))
           : isJournal(q) ? (correct ? '' : `<p>Correct entry:</p>${journalTableHtml(q.lines, { label: 'Correct entry' })}`)
           : correct ? (unsimplifiedFraction(q, userAnswer) ? `<p>In simplest form: <strong>${renderInline(String(q.answer))}</strong></p>` : '') : `${q.answerType === 'date' ? dateReadHtml(value, q.precision) : ''}<p>Correct answer: <strong>${answerInline(q.answer, q.choiceCols)}</strong></p>${blocks && spec ? tilesOrderHtml(spec, q.answer) : ''}`}
+        ${state === 'correct' ? '' : improveHtml(q, userAnswer, partResults, true)}
         ${playButtonHtml(q)}
         ${q.runnable ? '<div class="expected-output" id="expected-output"></div>' : ''}
-        ${q.explanation ? `<div class="prose explanation">${renderMarkdown(q.explanation)}</div>` : ''}
+        ${solutionHtml(q.explanation, { open: state !== 'correct' })}
       </div>`;
     bindPlay(root.querySelector('#feedback'), [q]);
     // Practice: announce the verdict (and the right answer, when wrong) politely; focus moves to Next.
@@ -2331,7 +2341,9 @@ export async function runQuiz(root, ctx, opts) {
       const fb = root.querySelector('#feedback');
       const title = fb.querySelector('.feedback-title')?.textContent.replace(/\s+/g, ' ').trim() || '';
       const right = [...fb.querySelectorAll(':scope > .feedback > p')].find(p => /^Correct answer/.test(p.textContent.trim()));
-      verdict.textContent = [title, right ? right.textContent.replace(/\s+/g, ' ').trim() : ''].filter(Boolean).join('. ');
+      const tips = [...fb.querySelectorAll('.improve-text, .improve-list > li')].map(el => el.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean);
+      const improve = tips.length ? `What to improve: ${tips.join(' ')}` : '';
+      verdict.textContent = [title, right ? right.textContent.replace(/\s+/g, ' ').trim() : '', improve].filter(Boolean).join('. ');
     }
     root.querySelector('#action-bar').innerHTML =
       `<p class="action-hint desktop-only"><span class="action-hint-key">Press <kbd>Enter</kbd> to continue</span></p>
@@ -2622,6 +2634,89 @@ function partColsOf(q) {
   return cleanPartCols({ ...live, ...(q?.partCols && typeof q.partCols === 'object' ? q.partCols : {}) });
 }
 
+// ---- "How to solve" (the explanation as numbered steps) and "What to improve" ----
+
+const LIST_LINE = /^\s{0,3}(?:[-*+]|\d{1,3}[.)])\s+/;
+// An explanation that is already one bullet list (items and their indented continuations) keeps
+// its markup; a numbered list becomes the same numbered steps.
+function isListOnly(src) {
+  const lines = String(src).replace(/\r\n?/g, '\n').split('\n').filter(l => l.trim());
+  return lines.length > 1 && /^\s{0,3}[-*+]\s+/.test(lines[0]) && lines.every(l => LIST_LINE.test(l) || /^\s{2,}\S/.test(l))
+    && !lines.some(l => /^\s*(```|\|)/.test(l));
+}
+
+/*
+ * The explanation as a "How to solve" step list: the same steps guided mode gives as hints
+ * (splitSteps: blank-line blocks, list items, else lines; never inside a code fence or table).
+ * An explanation that is already a list keeps its own markup. `open`: expanded (wrong or close).
+ * One step: `single` 'plain' = the prose as before, 'details' = a collapsed "Explanation" (review).
+ */
+export function solutionHtml(explanation, { open = false, label = 'How to solve', single = 'plain' } = {}) {
+  const src = typeof explanation === 'string' ? explanation : '';
+  if (!src.trim()) return '';
+  const steps = splitSteps(src);
+  if (steps.length < 2) {
+    return single === 'details'
+      ? `<details class="solution"><summary>Explanation</summary><div class="prose">${renderMarkdown(src)}</div></details>`
+      : `<div class="prose explanation">${renderMarkdown(src)}</div>`;
+  }
+  const body = isListOnly(src)
+    ? `<div class="prose solution-body">${renderMarkdown(src)}</div>`
+    : `<ol class="solution-steps">${steps.map(st => `<li><div class="prose">${renderMarkdown(st)}</div></li>`).join('')}</ol>`;
+  return `<details class="solution"${open ? ' open' : ''}><summary>${icon('list-ordered')}<span>${esc(label)}</span></summary>${body}</details>`;
+}
+
+// Optional module hook: a generator may export diagnose(question, answer, part) -> string | null.
+// Looked up once per module (the generator is already loaded, so this is a cache hit) and used
+// only for live questions; History works from stored fields alone.
+const diagHooks = new Map(); // module id -> function | null
+async function prefetchDiagHooks(qs) {
+  const ids = [...new Set((qs || []).map(q => q?.srcModule ?? q?.module).filter(id => typeof id === 'string' && /^[a-z0-9-]+$/.test(id)))];
+  await Promise.all(ids.filter(id => !diagHooks.has(id)).map(async id => {
+    diagHooks.set(id, null);
+    try {
+      const m = await loadJSON(`modules/${id}/module.json`);
+      if (m?.type !== 'generator') return;
+      const gen = await loadSourceModule(`modules/${id}/generator.js`);
+      if (typeof gen?.diagnose === 'function') diagHooks.set(id, gen.diagnose);
+    } catch { /* no hook */ }
+  }));
+}
+function hookFor(q) {
+  const fn = q?.srcModule ? diagHooks.get(q.srcModule) : null;
+  return typeof fn === 'function' ? fn : undefined;
+}
+
+/*
+ * "What to improve" (lightbulb + text) for a wrong or close answer, or for each wrong part of a
+ * multi-part question. '' when diagnose.js has nothing sure to say. Never stored.
+ * `parts`: the part results ([{ id, label?, correct }]); `live`: the question came from this run.
+ */
+export function improveHtml(q, userAnswer, parts = null, live = false) {
+  if (!q) return '';
+  const hook = live ? hookFor(q) : undefined;
+  let body = '';
+  try {
+    if (isPlainObj(q.answer) || isPlainObj(userAnswer)) {
+      const found = diagnoseParts(q, isPlainObj(userAnswer) ? userAnswer : {}, parts ?? q.parts, { hook });
+      const labelOf = id => (Array.isArray(q.parts) && q.parts.find(p => p?.id === id)?.label)
+        || (Array.isArray(parts) && parts.find(p => p?.id === id)?.label) || id;
+      const items = Object.entries(found);
+      if (!items.length) return '';
+      body = `<ul class="improve-list">${items.map(([id, t]) => `<li><span class="improve-part">${esc(labelOf(id))}:</span> ${esc(t)}</li>`).join('')}</ul>`;
+    } else {
+      if (isJournalQ(q)) return '';
+      const d = diagnoseAnswer(q, typeof userAnswer === 'string' ? userAnswer : String(userAnswer ?? ''), { hook });
+      if (!d) return '';
+      body = `<p class="improve-text">${esc(d.text)}</p>`;
+    }
+  } catch (e) {
+    console.warn('StudyBlock: diagnose failed', e);
+    return '';
+  }
+  return `<div class="improve"><p class="improve-head">${icon('lightbulb')}<span>What to improve</span><span class="sr-only">: </span></p>${body}</div>`;
+}
+
 // Stored question fields for an attempt (mixed quizzes also keep per-question origin).
 export function storedQuestion(r, withOrigin) {
   return {
@@ -2675,7 +2770,7 @@ export function guidedItemHtml(q, outcome, tagHtml = '', extra = []) {
         <div class="prose">${renderPrompt(q.prompt)}</div>
         ${visualHtml(q.visual)}
         ${answers}
-        ${q.explanation ? `<details><summary>Explanation</summary><div class="prose">${renderMarkdown(q.explanation)}</div></details>` : ''}
+        ${solutionHtml(q.explanation, { single: 'details' })}
       </div>
     </li>`;
 }
@@ -2781,7 +2876,8 @@ export function reviewItem(r, showTag = false) {
       <div class="prose">${renderPrompt(q.prompt)}</div>
       ${visualHtml(q.visual)}
       ${answers}
-      ${q.explanation ? `<details><summary>Explanation</summary><div class="prose">${renderMarkdown(q.explanation)}</div></details>` : ''}
+      ${state === 'correct' ? '' : improveHtml(q, r.userAnswer, r.parts ?? q.parts, !!r.q?.srcModule)}
+      ${solutionHtml(q.explanation, { open: state !== 'correct', single: 'details' })}
       ${workHtml(r.work ?? q.work)}
       ${graphHtml(r.graph ?? q.graph, r.work ?? q.work)}
     </div>

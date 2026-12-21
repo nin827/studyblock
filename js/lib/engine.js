@@ -779,6 +779,17 @@ export const MULTI_MAX_PARTS = 4;
 
 // One part of a multi-part question, normalised like a single question.
 // `hint` (guided mode, optional): one markdown string, sanitised like `hints`.
+// `choiceWhy` (ticket 032): { [choice string]: why that wrong option is tempting } for the
+// "What to improve" box (js/lib/diagnose.js). In memory only; ≤ 10 entries, ≤ 200 chars each.
+function cleanChoiceWhy(w) {
+  if (!w || typeof w !== 'object' || Array.isArray(w)) return undefined;
+  const out = {};
+  for (const [k, v] of Object.entries(w).slice(0, 10)) {
+    if (typeof v === 'string' && v.trim() && v.length <= 200) out[String(k)] = v.trim();
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 function normalizePart(p, warnKey) {
   const answerType = PART_TYPES.includes(p?.answerType) ? p.answerType : 'text';
   const hint = p && p.hint !== undefined && p.hint !== null ? sanitizeHints([p.hint], warnKey, p.hint)?.[0] : undefined;
@@ -790,6 +801,7 @@ function normalizePart(p, warnKey) {
     answer: p?.answer,
     choices: undefined,
     ...(answerType === 'choice' ? choiceFields(p) : {}),
+    ...(answerType === 'choice' && cleanChoiceWhy(p?.choiceWhy) ? { choiceWhy: cleanChoiceWhy(p.choiceWhy) } : {}),
     tolerance: typeof p?.tolerance === 'number' ? p.tolerance : undefined,
     ...(answerType === 'date' ? { answer: String(p?.answer ?? '').trim(), precision: datePrecisionFor(p) } : {}),
     ...(p?.exactForm === true ? { exactForm: true } : {}),
@@ -1116,6 +1128,7 @@ function normalizeGenerated(q, seed, warnKey, lang = null) {
     // `exactForm: true` (text answers): the answer must be typed in exactly this form, so an
     // equivalent but unsimplified fraction is wrong (used where simplifying is the skill tested).
     ...(q?.exactForm === true ? { exactForm: true } : {}),
+    ...(q?.answerType === 'choice' && cleanChoiceWhy(q?.choiceWhy) ? { choiceWhy: cleanChoiceWhy(q.choiceWhy) } : {}),
   };
   if (q.answerType === 'multi') {
     const parts = (Array.isArray(q.parts) ? q.parts : []).map(p => normalizePart(p, warnKey));
