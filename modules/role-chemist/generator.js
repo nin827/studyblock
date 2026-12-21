@@ -88,11 +88,12 @@ function genYield(rng, tier) {
       const n = rd("n", m / R.Mr);
       const th = rd("th", n * R.k * R.Mp);
       const yp = rd("yp", (actual / th) * 100);
-      return { n, th, yp };
+      const need = rd("need", (50 / (yp / 100) / (R.k * R.Mp)) * R.Mr); // reactant for 50.0 g of product at that yield
+      return { n, th, yp, need };
     };
     const n = TIER_PARTS[tier];
-    const keys = ["n", "th", "yp"].slice(0, Math.min(n, 3));
-    const dps = { n: 2, th: 1, yp: 1 };
+    const keys = ["n", "th", "yp"].slice(0, Math.min(n, 3)).concat(tier === "expert" ? ["need"] : []);
+    const dps = { n: 2, th: 1, yp: 1, need: 1 };
     if (!stableOk(st, pick(st, keys, dps))) continue;
     const r = st((k, v) => v);
     if (Math.abs(r.yp - thr) < 3) continue;
@@ -101,13 +102,17 @@ function genYield(rng, tier) {
       numPart("n", "Moles of reactant", `Amount of ${R.react} (mol)`, r.n, 2, `Moles = mass ÷ molar mass. The molar mass of ${R.react} is ${R.Mr} g/mol.`),
       numPart("th", "Theoretical mass", `Theoretical mass of ${R.prod} (g)`, r.th, 1, `Use the equation's mole ratio (1 mol ${R.react} gives ${R.k} mol ${R.prod}), then multiply by the molar mass of ${R.prod}.`),
       numPart("yp", "Percentage yield", "Percentage yield (%)", r.yp, 1, "Percentage yield = actual mass ÷ theoretical mass × 100."),
-      yesNo("ok", "Acceptable?", `Does the run meet the minimum yield of ${thr}%?`, ok, "Compare your percentage yield with the minimum."),
+      tier === "expert"
+        ? numPart("need", "Reactant needed", `Mass of ${R.react} needed to make **50.0 g** of ${R.prod} at this percentage yield (g)`, r.need, 1, "Work backwards: the theoretical mass is the 50.0 g divided by the yield as a fraction. Then take that mass through moles of product, the mole ratio and the molar mass of the reactant.")
+        : yesNo("ok", "Acceptable?", `Does the run meet the minimum yield of ${thr}%?`, ok, "Compare your percentage yield with the minimum."),
     ].slice(0, n);
     const ex = [
       `**Moles:** ${m} ÷ ${R.Mr} = **${fixed(r.n, 2)} mol**.`,
       `**Theoretical mass:** ${fixed(r.n, 2)} × ${R.k} × ${R.Mp} = **${fixed(r.th, 1)} g**.`,
       `**Yield:** ${actual} ÷ ${fixed(r.th, 1)} × 100 = **${fixed(r.yp, 1)}%**.`,
-      `**Check:** ${fixed(r.yp, 1)}% is ${ok ? "at least" : "below"} ${thr}%, so **${ok ? "Yes" : "No"}**.`,
+      tier === "expert"
+        ? `**Reactant needed:** theoretical product = 50.0 ÷ ${fixed(r.yp, 1)}% = ${fixed(50 / (r.yp / 100), 1)} g; moles of product = ${fixed(50 / (r.yp / 100), 1)} ÷ ${R.Mp} = ${fixed(50 / (r.yp / 100) / R.Mp, 3)} mol; moles of reactant = ÷ ${R.k}; mass = × ${R.Mr} = **${fixed(r.need, 1)} g**.`
+        : `**Check:** ${fixed(r.yp, 1)}% is ${ok ? "at least" : "below"} ${thr}%, so **${ok ? "Yes" : "No"}**.`,
     ].slice(0, n).join("\n\n");
     return finish(
       `A chemist reacts **${m} g** of ${R.react}: ${R.eq}. Relative atomic masses: ${R.ar}.${n >= 3 ? ` The run collects **${actual} g** of ${R.prod}.` : ""}`,
@@ -146,23 +151,27 @@ function genEmpirical(rng, tier) {
     const pool = RATIOS.filter(([a, b]) => a !== c.a || b !== c.b);
     const start = COMPS.indexOf(order[0]) % pool.length;
     const others = [0, 1, 2].map((j) => pool[(start + j) % pool.length]).map(([a, b]) => oxideOf(c.M, a, b));
-    const st = (rd) => ({ nm: rd("nm", X / c.A), no: rd("no", (S - X) / 16), mr: rd("mr", c.a * c.A + 16 * c.b) });
-    const dps = { nm: 3, no: 3, mr: 1 };
+    const st = (rd) => ({ nm: rd("nm", X / c.A), no: rd("no", (S - X) / 16), mr: rd("mr", c.a * c.A + 16 * c.b), fu: rd("fu", 100 / (c.a * c.A + 16 * c.b)) });
+    const dps = { nm: 3, no: 3, mr: 1, fu: 3 };
     const n = TIER_PARTS[tier];
-    const keys = ["nm", "no", "mr"].slice(0, Math.min(n, 3));
+    const keys = tier === "expert" ? ["nm", "no", "fu"] : ["nm", "no", "mr"].slice(0, Math.min(n, 3));
     if (!stableOk(st, pick(st, keys, dps))) continue;
     const r = st((k, v) => v);
     const all = [
       numPart("nm", "Moles of metal", `Amount of ${c.M} in the sample (mol)`, r.nm, 3, `Moles = mass ÷ relative atomic mass. Here ${c.M} has a relative atomic mass of ${c.A}.`),
       numPart("no", "Moles of oxygen", "Amount of O in the sample (mol)", r.no, 3, "The oxygen is the rest of the sample: subtract the metal mass, then divide by 16."),
       { id: "formula", label: "Formula", ask: "Which is the empirical formula of the oxide?", answerType: "choice", answer: c.f, choices: rng.shuffle([c.f, ...others]), hint: "Divide both mole amounts by the smaller one and, if needed, multiply to get whole numbers. That gives the ratio of metal to oxygen atoms." },
-      numPart("mr", "Formula mass", "Relative formula mass of the oxide", r.mr, 1, "Add the relative atomic masses of every atom in the formula you found."),
+      tier === "expert"
+        ? numPart("moles", "Formula units", `Amount of the oxide (formula units) in **100 g** of it (mol)`, r.fu, 3, "Find the relative formula mass of the oxide you identified, then moles = 100 g ÷ that mass.")
+        : numPart("mr", "Formula mass", "Relative formula mass of the oxide", r.mr, 1, "Add the relative atomic masses of every atom in the formula you found."),
     ].slice(0, n);
     const ex = [
       `**Metal:** ${X} ÷ ${c.A} = **${fixed(r.nm, 3)} mol**.`,
       `**Oxygen:** (${S} − ${X}) ÷ 16 = **${fixed(r.no, 3)} mol**.`,
       `**Formula:** the ratio ${c.M} : O is about ${c.a} : ${c.b}, so **${c.f}**.`,
-      `**Formula mass:** ${c.a} × ${c.A} + ${c.b} × 16 = **${fixed(r.mr, 1)}**.`,
+      tier === "expert"
+        ? `**Formula units:** the formula mass of ${c.f} is ${c.a} × ${c.A} + ${c.b} × 16 = ${fixed(r.mr, 1)}, so 100 ÷ ${fixed(r.mr, 1)} = **${fixed(r.fu, 3)} mol** in 100 g.`
+        : `**Formula mass:** ${c.a} × ${c.A} + ${c.b} × 16 = **${fixed(r.mr, 1)}**.`,
     ].slice(0, n).join("\n\n");
     return finish(
       `A **${S} g** sample of an oxide of ${c.M} contains **${X} g** of ${c.M}, and the rest is oxygen. Relative atomic masses: ${c.M} = ${c.A}, O = 16.`,
@@ -235,6 +244,8 @@ function genTitr(rng, tier) {
     if (V < 10 || V > 40) continue;
     const cd = rng.pick([0.01, 0.02, 0.025, 0.05]);
     const Vd = rng.pick([100, 200, 250, 500]);
+    // Hard only (drawn after every other draw): a rough titre d above or below, and where it sits in the list.
+    const hardT = tier === "hard" ? { d: rng.int(4, 15) / 10, up: rng.next() < 0.5, pos: rng.int(0, 2) } : null;
     const st = (rd) => {
       const nb = rd("nb", c * V);
       const na = rd("na", nb / A.r);
@@ -247,6 +258,13 @@ function genTitr(rng, tier) {
     const keys = tier === "medium" ? ["nb", "ca"] : tier === "hard" ? ["nb", "na", "ca"] : ["nb", "ca", "vd"];
     if (!stableOk(st, pick(st, keys, dps))) continue;
     const r = st((k, v) => v);
+    // Hard: two concordant titres V − 0.05 and V + 0.05 (mean V) plus one rough titre.
+    let titres = null;
+    if (hardT) {
+      const rough = roundTo(hardT.up ? V + hardT.d : V - hardT.d, 2);
+      titres = [roundTo(V - 0.05, 2), roundTo(V + 0.05, 2)];
+      titres.splice(hardT.pos, 0, rough);
+    }
     const devAbs = (Math.abs(r.ca - cl) / cl) * 100;
     if (Math.abs(devAbs - 2) < 0.5) continue;
     if (tier === "expert" && (r.vd >= Vd || r.vd < 1)) continue;
@@ -255,24 +273,29 @@ function genTitr(rng, tier) {
     const devRounded = (Math.abs(roundTo(r.ca, 3) - cl) / cl) * 100;
     if (tier === "expert" && ((devRounded <= 2) !== ok || Math.abs(devRounded - 2) < 0.3)) continue;
     const all = {
+      titre: numPart("titre", "Mean titre", "Mean of the titres that agree within 0.10 cm³ (cm³)", V, 2, "Leave out the rough titre: keep only the titres that are within 0.10 cm³ of each other, then average them."),
       nb: numPart("nb", "Moles of NaOH", `Amount of NaOH in the titre (mmol)`, r.nb, 2, "Millimoles = concentration (mol/dm³) × volume (cm³)."),
       na: numPart("na", "Moles of acid", `Amount of ${A.f} in the flask (mmol)`, r.na, 2, `1 mol of ${A.f} reacts with ${A.r} mol of NaOH, so divide the NaOH amount by ${A.r}.`),
       ca: numPart("ca", "Acid concentration", `Concentration of the ${A.f} (mol/dm³)`, r.ca, 3, `Concentration = millimoles of acid ÷ volume of acid in cm³ (mmol/cm³ equals mol/dm³). Remember the ${A.r}:1 ratio${A.r === 1 ? " is simply 1:1" : " of base to acid"}.`),
       vd: numPart("vd", "Dilution", `Volume of this acid needed to prepare ${Vd} cm³ of ${cd} mol/dm³ solution (cm³)`, r.vd, 1, "Dilution keeps the moles the same: c₁ × V₁ = c₂ × V₂. Solve for V₁."),
       ok: yesNo("ok", "Matches label?", `The bottle is labelled ${cl} mol/dm³. Is your concentration within 2% of the label?`, ok, "Find the difference between your value and the label as a percentage of the label."),
     };
-    const parts = keys.concat(tier === "expert" ? ["ok"] : []).map((k) => all[k]);
+    const shown = hardT ? ["titre", "nb", "ca"] : keys;
+    const parts = shown.concat(tier === "expert" ? ["ok"] : []).map((k) => all[k]);
     const ex = {
+      titre: `**Mean titre:** the titres are ${titres ? titres.map((t) => t.toFixed(2)).join(", ") : ""}; only ${titres ? `${(V - 0.05).toFixed(2)} and ${(V + 0.05).toFixed(2)}` : ""} agree within 0.10, so the mean is **${V.toFixed(2)} cm³**.`,
       nb: `**NaOH:** ${c} × ${V} = **${fixed(r.nb, 2)} mmol**.`,
       na: `**Acid:** ${fixed(r.nb, 2)} ÷ ${A.r} = **${fixed(r.na, 2)} mmol**.`,
       ca: `**Concentration:** ${fixed(r.na, 2)} ÷ ${Va} = **${fixed(r.ca, 3)} mol/dm³**.`,
       vd: `**Dilution:** V₁ = ${cd} × ${Vd} ÷ ${fixed(r.ca, 3)} = **${fixed(r.vd, 1)} cm³**.`,
       ok: `**Label:** the difference from ${cl} is ${fmt(devAbs, 1)}%, which is ${ok ? "within" : "more than"} 2%, so **${ok ? "Yes" : "No"}**.`,
     };
-    const exList = keys.concat(tier === "expert" ? ["ok"] : []).map((k) => ex[k]);
+    const exList = shown.concat(tier === "expert" ? ["ok"] : []).map((k) => ex[k]);
+    const titreText = hardT ? `three titres of **${c} mol/dm³** sodium hydroxide are run into **${Va} cm³** of ${A.name} (${A.f}): **${titres.map((t) => t.toFixed(2)).join("**, **")} cm³**. For this exercise, use the mean of the titres that agree within 0.10 cm³ of each other.` : null;
     return finish(
+      hardT ? `In a titration, ${titreText} 1 mol of ${A.f} reacts with ${A.r} mol of NaOH.` :
       `In a titration, **${Va} cm³** of ${A.name} (${A.f}) is neutralised by **${V} cm³** of **${c} mol/dm³** sodium hydroxide. 1 mol of ${A.f} reacts with ${A.r} mol of NaOH.${tier === "expert" ? ` The acid is then diluted to ${Vd} cm³ at ${cd} mol/dm³.` : ""}`,
-      parts, exList.join("\n\n"), "ch-titr", { acid: ACIDS.indexOf(A), c, V, Va, cl, cd, Vd, n, keys }, [["_c", c], ["_titre", V], ["_flask", Va]].concat(tier === "expert" ? [["_label", cl], ["_target", cd], ["_final", Vd]] : []),
+      parts, exList.join("\n\n"), "ch-titr", { acid: ACIDS.indexOf(A), c, V, Va, cl, cd, Vd, n, keys: shown, titres }, (hardT ? [["_c", c], ["_t1", titres[0]], ["_t2", titres[1]], ["_t3", titres[2]], ["_flask", Va]] : [["_c", c], ["_titre", V], ["_flask", Va]]).concat(tier === "expert" ? [["_label", cl], ["_target", cd], ["_final", Vd]] : []),
       ["Titration works in moles: find the moles of the known solution first, then use the equation ratio.", "mol/dm³ × cm³ gives millimoles, which avoids tiny numbers."],
     );
   }
@@ -359,6 +382,7 @@ function genGas(rng, tier) {
     if (!stableOk(st, pick(st, keys, dps))) continue;
     const r = st((k, v) => v);
     if (tier !== "medium" && (r.P1 < 40 || r.P1 > 3000)) continue;
+    if (roundTo(r.n, 2) === R.k) continue; // the n hint states the mole ratio, so it must not equal the answer
     if (tier === "expert" && Math.abs(r.P2 / Pmax - 1) < 0.08) continue;
     const ok = r.P2 <= Pmax;
     const all = {
@@ -576,13 +600,16 @@ const ALT = {
   "ch-yield": (p) => {
     const R = REACTIONS[p.ri];
     const th = (p.m * R.k * checkMass(R.prod)) / checkMass(R.react); // direct mass ratio
-    return { n: p.m / checkMass(R.react), th, yp: (p.actual / th) * 100, ok: YN(p.actual / th >= p.thr / 100) };
+    const yp = (p.actual / th) * 100;
+    const need = ((50 / (yp / 100)) / checkMass(R.prod) / R.k) * checkMass(R.react); // mass -> moles of product -> moles of reactant -> mass
+    return { n: p.m / checkMass(R.react), th, yp, need, ok: YN(p.actual / th >= p.thr / 100) };
   },
   "ch-empirical": (p) => {
     const c = COMPS[p.ci];
     // identify the oxide of the same metal whose composition is closest to the stated percentage
     const best = COMPS.filter((x) => x.M === c.M).sort((x, y) => Math.abs(compPct(x) - (100 * p.X) / p.S) - Math.abs(compPct(y) - (100 * p.X) / p.S))[0];
-    return { nm: p.X / c.A, no: (p.S - p.X) / 16, formula: best.f, mr: best.a * best.A + 16 * best.b };
+    const mrBest = best.a * best.A + 16 * best.b;
+    return { nm: p.X / c.A, no: (p.S - p.X) / 16, formula: best.f, mr: mrBest, moles: 100 / mrBest };
   },
   "ch-purity": (p) => {
     const R = REACTIONS[p.ri];
@@ -591,9 +618,17 @@ const ALT = {
   },
   "ch-titr": (p) => {
     const A = ACIDS[p.acid];
-    const nb = p.c * p.V;
+    // Mean of the concordant titres, by brute force over every pair (the rule: agree within 0.10 cm³).
+    let Vm = p.V;
+    if (p.titres) {
+      const pairs = [];
+      for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) if (Math.abs(p.titres[i] - p.titres[j]) <= 0.1 + 1e-9) pairs.push([p.titres[i], p.titres[j]]);
+      if (pairs.length !== 1) throw new Error("titres not unique");
+      Vm = (pairs[0][0] + pairs[0][1]) / 2;
+    }
+    const nb = p.c * Vm;
     const ca = nb / A.r / p.Va;
-    return { nb, na: nb / A.r, ca, vd: (p.cd * p.Vd) / ca, ok: YN(Math.abs(ca - p.cl) / p.cl <= 0.02) };
+    return { titre: Vm, nb, na: nb / A.r, ca, vd: (p.cd * p.Vd) / ca, ok: YN(Math.abs(ca - p.cl) / p.cl <= 0.02) };
   },
   "ch-titrback": (p) => {
     const A = ACIDS[p.acid];

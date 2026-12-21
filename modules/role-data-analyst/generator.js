@@ -121,6 +121,8 @@ function abDraw(rng, tier) {
     const needV = K / pB;
     const d = { ex, n, cA, cB, rateA, rateB, lift, rel, X, V, extra, E, m, K, pB, pAtLeast, needV };
     if (tier === "expert" && !(lift > 0)) continue;
+    // Hard and expert ask the relative lift (1 dp): keep it off a rounding half-step. The rates are exact to 2 dp.
+    if ((tier === "hard" || tier === "expert") && !safeAt(rel, 1, 0.08)) continue;
     if (tier === "expert-plus") {
       if (extra === E || !safeAt(pAtLeast, 4, 0.1) || pAtLeast < 0.2 || pAtLeast > 0.97 || !awayFromInt(needV, 0.03)) continue;
       if (!(lift > 0) || extra < 30) continue;
@@ -145,6 +147,7 @@ function genAb(rng, tier) {
     numPart("rateb", "Rate of B", "Version B's conversion rate (%), to 2 decimal places", rateBR, 2, `Rate = conversions ÷ ${ex.unit} × 100, using version B's counts.`),
     numPart("lift", "Lift", "Lift of B over A in percentage points, to 2 decimal places", d.lift, 2, "Work out each version's rate as a percentage, then subtract A's from B's. A fall is a negative lift."),
     numPart("extra", "Extra a month", `Extra conversions a month if B replaces A at ${thou(d.V)} ${ex.unit} a month (whole number)`, d.extra, 0, "Multiply the monthly volume by the lift, written as a fraction (points ÷ 100).", true),
+    numPart("rel", "Relative lift", "Relative lift of B over A (B's change as a percentage of A's rate), to 1 decimal place (negative for a fall)", d.rel, 1, "Relative lift = the lift in points ÷ A's rate × 100. Both rates are percentages, so the ratio is the same whether you use counts or rates."),
     choicePart("decision", "Decision", "What does the rule say?", dec, ["Ship B", "Keep A"], "Compare the lift in points with the limit in the rule. 'At least' includes the limit itself."),
     numPart("prob", "Chance", `Probability that at least one of ${d.m} B-${ex.unit} converts, to 4 decimal places`, d.pAtLeast, 4, `Find the chance that none of ${d.m} converts, (1 − p)^${d.m} with B's rate as p, and subtract it from 1.`),
     numPart("need", "Volume needed", `${ex.unit[0].toUpperCase() + ex.unit.slice(1)} B needs to expect ${d.K} conversions (round up to a whole number)`, Math.ceil(d.needV), 0, `Work backwards: ${ex.unit} needed = conversions wanted ÷ B's rate (as a fraction). Round up, since only whole ${ex.unit} can be counted.`, true),
@@ -157,6 +160,7 @@ function genAb(rng, tier) {
   const exl = {
     rateb: `**Rate of B:** ${d.cB} ÷ ${thou(d.n)} × 100 = **${fix(rateBR, 2)}%**. (Rate of A: ${d.cA} ÷ ${thou(d.n)} × 100 = ${fix(d.rateA, 2)}%.)`,
     lift: `**Lift:** ${fix(d.rateB, 2)}% − ${fix(d.rateA, 2)}% = **${fix(d.lift, 2)} points**. In the calculator: \`(_cb - _ca) / _n * 100\`.`,
+    rel: `**Relative lift:** ${fix(d.lift, 2)} ÷ ${fix(d.rateA, 2)} × 100 = **${fix(d.rel, 1)}%** (a ${d.rel < 0 ? "fall" : "rise"} of ${fix(Math.abs(d.rel), 1)}% on A's rate).`,
     extra: `**Extra a month:** ${thou(d.V)} × ${fix(d.lift, 2)} ÷ 100 = **${thou(d.extra)}** conversions.`,
     decision: `**Decision:** the lift ${fix(d.lift, 2)} is ${liftOk ? "at least" : "below"} ${d.X}, so **${dec}**.`,
     prob: `**Chance:** with p = ${d.cB} ÷ ${thou(d.n)} = ${fmt(d.pB, 4)}, none of ${d.m} converting is (1 − p)^${d.m} ≈ ${fix(1 - d.pAtLeast, 4)}, so at least one is 1 − that ≈ **${fix(d.pAtLeast, 4)}**.`,
@@ -167,8 +171,8 @@ function genAb(rng, tier) {
   const given = [["_n", d.n], ["_ca", d.cA], ["_cb", d.cB]];
   const hints = ["Turn counts into rates first; every later part builds on them.", "A percentage point is a difference between two percentages, not a percentage change."];
   if (tier === "medium") return build(`${lintro} ${rule1}`, all, ["lift", "decision"], exl, params, [...given, ["_x", d.X]], hints);
-  if (tier === "hard") return build(`${lintro} ${rule1}`, all, ["rateb", "lift", "decision"], exl, params, [...given, ["_x", d.X]], hints);
-  if (tier === "expert") return build(`${lintro} Rates are exact to 2 decimal places, so you can work from rounded rates. ${rule1} Monthly traffic is **${thou(d.V)} ${ex.unit}**.`, all, ["rateb", "lift", "extra", "decision"], exl, params, [...given, ["_x", d.X], ["_v", d.V]], hints);
+  if (tier === "hard") return build(`${lintro} ${rule1}`, all, ["lift", "rel", "decision"], exl, params, [...given, ["_x", d.X]], hints);
+  if (tier === "expert") return build(`${lintro} Rates are exact to 2 decimal places, so you can work from rounded rates. ${rule1} Monthly traffic is **${thou(d.V)} ${ex.unit}**.`, all, ["lift", "rel", "extra", "decision"], exl, params, [...given, ["_x", d.X], ["_v", d.V]], hints);
   return build(`${lintro} Monthly traffic is **${thou(d.V)} ${ex.unit}**. ${plusRule} Probabilities are to 4 decimal places.\n\nAlso, the team wants to know how many ${ex.unit} version B would need in order to expect **${d.K}** conversions, and how likely it is that a random batch of **${d.m}** B-${ex.unit} contains at least one.`,
     all, ["lift", "prob", "need", "plan"], exl, params, [...given, ["_x", d.X], ["_v", d.V], ["_e", d.E], ["_k", d.K], ["_m", d.m]], hints);
 }
@@ -203,9 +207,12 @@ function kpiDraw(rng, tier) {
     const ok = safeAt(chg, 1) && safeAt(contrib, 1) && safeAt(share, 1) && Math.abs(chg - G) > 0.1 && Math.abs(chg) > 0.3 && Math.abs(contrib) > 0.3;
     if (!ok) continue;
     if (tier === "expert-plus" && (!Number.isInteger(roundTo(K, 6)) || need <= 0)) continue;
+    // Expert: growth if segment i had stayed flat, kept off a rounding half-step.
+    const flat = ((T1 - delta[i] - T0) / T0) * 100;
+    if (tier === "expert" && !safeAt(flat, 1)) continue;
     // "Added the most" / "largest contributor" needs at least one segment that rose.
     if ((tier === "hard" || tier === "expert-plus") && Math.max(...delta) <= 0) continue;
-    return { set, prev, curr, delta, T0, T1, chg, i, contrib, share, G, g, K, need, hi, lo };
+    return { set, prev, curr, delta, T0, T1, chg, i, contrib, share, G, g, K, need, hi, lo, flat };
   }
 }
 
@@ -223,6 +230,7 @@ function genKpi(rng, tier) {
     numPart("contrib", "Contribution", `${name}'s contribution to the total change, in percentage points (to 1 decimal place)`, d.contrib, 1, `A segment's contribution = that segment's own change in ${set.unit} ÷ last quarter's **total** (not its own last quarter) × 100.`),
     choicePart("driver", "Biggest driver", "Which segment added the most to the total?", set.segs[d.hi], set.segs, "Compare each segment's change in money, this quarter minus last quarter. The biggest rise wins, not the biggest total."),
     numPart("share", "Share now", `${name}'s share of this quarter's total (%), to 1 decimal place`, d.share, 1, "Share = the segment's figure this quarter ÷ this quarter's total × 100."),
+    numPart("flat", "If flat", `Total change in ${set.kpi} (%) if ${name} had stayed flat at its last-quarter figure, to 1 decimal place (negative for a fall)`, d.flat, 1, `Take ${name}'s own change away from this quarter's total, then compare that total with last quarter's total.`),
     choicePart("met", "Target met?", `The target is growth of at least ${d.G}%. Was it met?`, met ? "Yes" : "No", ["Yes", "No"], "Compare the total change % you found with the target. 'At least' includes the target itself."),
     numPart("need", "Needed", `${name} ${set.kpi} needed next quarter (${set.unit}) for total growth of ${d.g}%, other segments flat`, d.need, 0, `Work backwards: the target total is this quarter's total × (1 + ${d.g}/100). Subtract what the other two segments already bring in.`, true),
     segPart(rng, { id: "rank", label: "Ranking", ask: "Name the largest and smallest contributors, then judge the target", cols: ["Largest", "Smallest", `Target ${d.G}% met?`], answer: rank,
@@ -233,6 +241,7 @@ function genKpi(rng, tier) {
     contrib: `**Contribution:** ${name} went from ${d.prev[d.i]} to ${d.curr[d.i]}, a change of ${d.delta[d.i]}. ${d.delta[d.i]} ÷ ${d.T0} × 100 = **${fix(d.contrib, 1)} points**. In the calculator, put the segment's change in a row \`_chg\` and last quarter's total in a row \`_t0\`, then use \`_chg / _t0 * 100\`.`,
     driver: `**Biggest driver:** the changes are ${set.segs.map((s, k) => `${s} ${d.delta[k] > 0 ? "+" : ""}${d.delta[k]}`).join(", ")}, so **${set.segs[d.hi]}**.`,
     share: `**Share now:** ${d.curr[d.i]} ÷ ${d.T1} × 100 = **${fix(d.share, 1)}%**.`,
+    flat: `**If flat:** without ${name}'s change of ${d.delta[d.i] < 0 ? `(${d.delta[d.i]})` : d.delta[d.i]}, this quarter's total would be ${d.T1} − ${d.delta[d.i] < 0 ? `(${d.delta[d.i]})` : d.delta[d.i]} = ${d.T1 - d.delta[d.i]}, so (${d.T1 - d.delta[d.i]} − ${d.T0}) ÷ ${d.T0} × 100 = **${d.flat >= 0 ? "" : "−"}${fix(Math.abs(d.flat), 1)}%**.`,
     met: `**Target:** ${growthTxt} is ${met ? "at least" : "below"} ${d.G}%, so **${met ? "Yes" : "No"}**.`,
     need: `**Needed:** the target total is ${d.T1} × ${1 + d.g / 100} = ${thou(d.K)}. The other segments bring ${d.T1 - d.curr[d.i]}, so ${name} must reach ${thou(d.K)} − ${d.T1 - d.curr[d.i]} = **${thou(d.need)}**.`,
     rank: `**Ranking:** largest ${rank[0]}, smallest ${rank[1]}. Growth ${growthTxt} vs target ${d.G}%: **${rank[2]}**.`,
@@ -243,7 +252,7 @@ function genKpi(rng, tier) {
   const hints = ["Add the segments to get totals before comparing anything.", "A percentage point difference compares two percentages; a percentage change compares two amounts."];
   if (tier === "medium") return build(`${intro}\n\nGive each answer to 1 decimal place.`, all, ["growth", "contrib"], ex, params, given, hints);
   if (tier === "hard") return build(`${intro}\n\nGive percentages to 1 decimal place.`, all, ["growth", "contrib", "driver"], ex, params, given, hints);
-  if (tier === "expert") return build(`${intro}\n\nThe target is total growth of **at least ${d.G}%**. Percentages are to 1 decimal place; work each from the table, not from a rounded answer.`, all, ["growth", "contrib", "share", "met"], ex, params, [...given, ["_g", d.G]], hints);
+  if (tier === "expert") return build(`${intro}\n\nPercentages are to 1 decimal place; work each from the table, not from a rounded answer.`, all, ["growth", "contrib", "share", "flat"], ex, params, given, hints);
   return build(`${intro}\n\nThe target was total growth of **at least ${d.G}%**. For next quarter, management wants total ${set.kpi} to grow by **${d.g}%** on this quarter, with the two segments other than **${name}** staying exactly flat. Percentages are to 1 decimal place.`, all, ["growth", "contrib", "need", "rank"], ex, params, [...given, ["_g", d.G], ["_gn", d.g]], hints);
 }
 
@@ -280,6 +289,8 @@ function qDraw(rng, tier) {
     const trimmed = sum(rest) / rest.length;
     const factor = 2;
     if (max === factor * med || !safeAt(mean, 1) || !safeAt(trimmed, 1)) continue;
+    // Expert asks how many rows the query would return if its AND were OR: redraw when that is the same count.
+    if (tier === "expert" && vals.filter((v, k) => regs[k] === region || v > thr).length === out.length) continue;
     // plus: the >= row (value == thr) must change the count when the sign is > (the trap is real).
     if (plus && !vals.some((v, k) => v === thr && regs[k] !== region)) continue;
     const outlier = max > factor * med;
@@ -302,6 +313,7 @@ function genQuery(rng, tier) {
     numPart("rows", "Rows", "How many rows does the query return?", d.out.length, 0, "Go row by row and keep only those that satisfy **every** condition joined by AND. Check whether the comparison includes the limit itself.", true),
     numPart("mean", "Mean", `Mean of the returned ${T.col} values, to 1 decimal place`, d.mean, 1, "Add up the returned values and divide by how many rows came back."),
     numPart("median", "Median", `Median of the returned ${T.col} values, to 1 decimal place`, d.med, 1, "Sort the returned values. The median is the middle one, or the mean of the middle two when the count is even."),
+    numPart("orrows", "If OR", "How many rows would the query return if the AND between its two conditions were changed to OR?", d.regs.filter((r, k) => r === d.region || d.vals[k] > d.thr).length, 0, "Keep a row if **either** condition holds: the region matches, or the value is over the limit. Count the rows that qualify one by one.", true),
     choicePart("outlier", "Outlier?", `Is the largest returned ${T.col} an outlier?`, d.outlier ? "Yes" : "No", ["Yes", "No"], `Compare the largest returned value with ${d.factor} × the median. 'More than' excludes equal.`),
     numPart("trimmed", "Trimmed mean", `Mean of the returned values once the largest one is removed, to 1 decimal place`, d.trimmed, 1, "Remove only the single largest returned value, then average what is left (one fewer row)."),
     segPart(rng, { id: "call", label: "Call", ask: "Judge the largest value, then pick the better summary", cols: ["Largest value", "Better summary"], answer: callAns,
@@ -311,6 +323,7 @@ function genQuery(rng, tier) {
   const ex = {
     rows: `**Rows:** the rows that pass \`${where}\` are ids ${d.idx.map((k) => k + 1).join(", ")}: **${d.out.length}** rows, with ${T.col} ${listed}.`,
     mean: `**Mean:** ${sum(d.out)} ÷ ${d.out.length} = **${fix(d.mean, 1)}**. In the calculator: \`_sum / _count\`.`,
+    orrows: `**If OR:** a row now needs only one condition. The rows with region ${d.region} or ${T.col} over ${d.thr} are ids ${d.regs.map((r, k) => (r === d.region || d.vals[k] > d.thr ? k + 1 : 0)).filter(Boolean).join(", ")}: **${d.regs.filter((r, k) => r === d.region || d.vals[k] > d.thr).length}** rows.`,
     median: `**Median:** sorted, ${d.out.slice().sort((a, b) => a - b).join(", ")}; the middle ${d.out.length % 2 ? "value is" : "pair averages to"} **${fmtM(d.med)}**.`,
     outlier: `**Outlier:** ${d.max} against ${d.factor} × ${fmtM(d.med)} = ${fmtM(d.factor * d.med)}, so **${d.outlier ? "Yes" : "No"}**.`,
     trimmed: `**Trimmed mean:** without ${d.max} the values add to ${sum(d.out) - d.max} over ${d.out.length - 1} rows: **${fix(d.trimmed, 1)}**.`,
@@ -321,7 +334,7 @@ function genQuery(rng, tier) {
   const hints = ["Work out which rows come back before any statistics.", "Write the returned values down in a list first; every later part uses that list."];
   if (tier === "medium") return build(`${intro}\n\nGive the mean to 1 decimal place.`, all, ["rows", "mean"], ex, params, given, hints);
   if (tier === "hard") return build(`${intro}\n\n${rule} Give the mean to 1 decimal place.`, all, ["rows", "mean", "outlier"], ex, params, given, hints);
-  if (tier === "expert") return build(`${intro}\n\n${rule} Give means and medians to 1 decimal place.`, all, ["rows", "mean", "median", "outlier"], ex, params, given, hints);
+  if (tier === "expert") return build(`${intro}\n\n${rule} Give the mean to 1 decimal place.`, all, ["rows", "orrows", "mean", "outlier"], ex, params, given, hints);
   return build(`${intro}\n\n${rule} Report means to 1 decimal place. The team reports the **median** when the largest value is an outlier, and the **mean** otherwise.`, all, ["rows", "mean", "trimmed", "call"], ex, params, given, hints);
 }
 
@@ -358,6 +371,7 @@ function stDraw(rng, tier) {
     if (roundTo(roundTo(comp, 2) * price, 2) !== roundTo(cost, 2)) continue;
     if (Math.abs(cost - B) < 0.02 || Math.abs(cost12 - B) < 0.02) continue;
     if (tier === "expert-plus" && (!awayFromInt(maxRec, 0.03) || maxRec < 2)) continue;
+    if (tier === "expert" && head === 0) continue; // a bare "bytes = characters" part would be a giveaway
     if (tier === "hard" && roundTo(roundTo(raw, 3) * price, 2) !== roundTo(costRaw, 2)) continue;
     return { s, recM, L, bpc, head, recBytes, raw, P, comp, price, costRaw, cost, g, cost12, B, maxRec };
   }
@@ -450,7 +464,7 @@ function truths(p) {
     const pB = p.cB / p.n;
     const okLift = liftBp >= Math.round(p.X * 100), okVol = extra >= p.E;
     return {
-      rateb: { n: bpB / 100, dp: 2 }, lift: { n: liftBp / 100, dp: 2 }, extra: { n: extra, dp: 0 },
+      rateb: { n: bpB / 100, dp: 2 }, lift: { n: liftBp / 100, dp: 2 }, rel: { n: (liftBp * 100) / bpA, dp: 1 }, extra: { n: extra, dp: 0 },
       decision: { s: okLift ? "Ship B" : "Keep A" },
       prob: { n: 1 - Math.exp(p.m * Math.log1p(-pB)), dp: 4 },
       need: { n: Math.ceil((p.K * p.n) / p.cB), dp: 0 },
@@ -465,6 +479,7 @@ function truths(p) {
     const ok = Math.round(chg * 1e6) >= p.G * 1e6;
     return {
       growth: { n: chg, dp: 1 }, contrib: { n: (delta[p.i] * 100) / T0, dp: 1 },
+      flat: { n: ((T1 - delta[p.i]) * 100) / T0 - 100, dp: 1 },
       driver: { s: p.names[hi] }, share: { n: (p.curr[p.i] * 100) / T1, dp: 1 },
       met: { s: ok ? "Yes" : "No" },
       need: { n: (T1 * (100 + p.g)) / 100 - (T1 - p.curr[p.i]), dp: 0 },
@@ -486,7 +501,7 @@ function truths(p) {
     const rest = s.slice(0, -1);
     const outl = mx > p.factor * med;
     return {
-      rows: { n: out.length, dp: 0 }, mean: { n: out.reduce((a, b) => a + b, 0) / out.length, dp: 1 }, median: { n: med, dp: 1 },
+      rows: { n: out.length, dp: 0 }, orrows: { n: p.vals.filter((v, k) => !(p.regions[k] !== p.region && !(v > p.thr))).length, dp: 0 }, mean: { n: out.reduce((a, b) => a + b, 0) / out.length, dp: 1 }, median: { n: med, dp: 1 },
       outlier: { s: outl ? "Yes" : "No" },
       trimmed: { n: rest.reduce((a, b) => a + b, 0) / rest.length, dp: 1 },
       call: { segs: [outl ? "An outlier" : "Not an outlier", outl ? "Median" : "Mean"] },

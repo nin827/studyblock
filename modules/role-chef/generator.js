@@ -366,17 +366,18 @@ function genStock(rng, tier) {
         ["Stock used first, then what the sales should have used.", "The gap between them is the waste; compare it with the stock used."]);
     }
     if (tier === "expert") {
-      if (!isEx(wasteKg * price, 2)) continue;
+      if (!isEx(wasteKg * price, 2) || !fracOk((Math.round(wasteKg * 10) * 100) / g)) continue;
       const wc = wasteKg * price;
+      const lost = Math.floor((Math.round(wasteKg * 10) * 100) / g);
       const parts = [
         numPart("used", "Stock used", `${cap(item)} used during the week (kg)`, U, 1, "Used = opening stock + deliveries − closing stock."),
-        numPart("waste", "Waste weight", "Weight wasted: used minus what the portions sold should have used (kg)", wasteKg, 1, "Theoretical use = portions × grams ÷ 1000. Waste = used − theoretical."),
         numPart("wp", "Waste %", "Waste as a percentage of the stock used (%)", wp, 1, "Waste ÷ used × 100."),
         numPart("wc", "Cost of waste", "Cost of the wasted stock ($)", wc, 2, "Waste in kilograms × price per kg."),
+        numPart("lost", "Portions lost", `Whole portions of **${g} g** that the wasted ${item} could have made (round down)`, lost, 0, "Waste in kilograms to grams (× 1000), then divide by the portion weight and keep the whole portions only."),
       ];
-      const ex = `**Used:** ${f(O)} + ${f(Dl)} − ${f(C)} = **${f(U)} kg**.\n\n**Waste:** theoretical ${P} × ${g} ÷ 1000 = ${f(T)} kg, so ${f(U)} − ${f(T)} = **${f(roundTo(wasteKg, 1))} kg**.\n\n**Waste %:** ${f(roundTo(wasteKg, 1))} ÷ ${f(U)} × 100 = **${roundTo(wp, 1).toFixed(1)}%**.\n\n**Cost:** ${f(roundTo(wasteKg, 1))} × ${price.toFixed(2)} = **${money(wc)}**.`;
+      const ex = `**Used:** ${f(O)} + ${f(Dl)} − ${f(C)} = **${f(U)} kg**.\n\n**Waste:** theoretical ${P} × ${g} ÷ 1000 = ${f(T)} kg, so ${f(U)} − ${f(T)} = **${f(roundTo(wasteKg, 1))} kg**.\n\n**Waste %:** ${f(roundTo(wasteKg, 1))} ÷ ${f(U)} × 100 = **${roundTo(wp, 1).toFixed(1)}%**.\n\n**Cost:** ${f(roundTo(wasteKg, 1))} × ${price.toFixed(2)} = **${money(wc)}**.\n\n**Portions lost:** ${f(roundTo(wasteKg, 1))} kg = ${commas(Math.round(wasteKg * 10) * 100)} g, and ${commas(Math.round(wasteKg * 10) * 100)} ÷ ${g} = ${(Math.round(wasteKg * 10) * 100 / g).toFixed(2)}, so **${lost}** whole portions.`;
       return finish(`A kitchen counts its ${item} for the week: ${stockLine}. It sold **${P} portions**, each meant to use **${g} g** of ${item}. ${cap(item)} costs **$${price.toFixed(2)} per kg**.`, parts, ex, "chf-stk3", { tier, O, Dl, C, P, g, price }, [...base, ["_P", P], ["_g", g], ["_price", price]],
-        ["Used, then theoretical, then the difference.", "Percentage and cost both start from the waste weight."]);
+        ["Used, then theoretical, then the difference.", "Percentage, cost and the portions lost all start from the waste weight."]);
     }
     // expert-plus: allowed usage for a stated waste tolerance, the largest delivery, and a verdict
     const w = rng.pick([5, 8, 10, 12, 15, 20]);
@@ -466,7 +467,11 @@ const ALT = {
   },
   "chf-stk1": (p) => { const U = p.O + p.Dl - p.C; return { used: U, cost: U * p.price }; },
   "chf-stk2": (p) => { const U = p.O + p.Dl - p.C, T = (p.P * p.g) / 1000; return { used: U, theory: T, wp: 100 - (T / U) * 100 }; },
-  "chf-stk3": (p) => { const U = p.O + p.Dl - p.C, T = (p.P * p.g) / 1000, W = U - T; return { used: U, waste: W, wp: (W / U) * 100, wc: W * p.price }; },
+  "chf-stk3": (p) => {
+    const U = p.O + p.Dl - p.C, T = (p.P * p.g) / 1000, W = U - T;
+    let left = Math.round(W * 1000), lost = 0; while (left >= p.g) { left -= p.g; lost++; } // portions of g grams, counted one at a time
+    return { used: U, waste: W, wp: (W / U) * 100, wc: W * p.price, lost };
+  },
   "chf-stk4": (p) => {
     const T = (p.P * p.g) / 1000, Umax = T / (1 - p.w / 100), Dmax = Umax + p.C - p.O;
     return { theory: T, umax: Umax, dmax: Dmax, ok: YN(p.O + p.D - p.C <= Umax + 1e-9) };

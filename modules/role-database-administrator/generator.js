@@ -147,8 +147,17 @@ function genSize(rng, tier) {
     const pTbl = numPart("tbl", "Table size", "Table size (GB)", tbl, 2, "Pages times the page size gives bytes; divide by a billion for gigabytes.");
     if (tier === "medium") return finish(`${base} Rows per page and pages are whole numbers.`, [pRpp, pPages], `${exR}\n\n${exP}`, "dba-sz1", { tier, N, B, Pg, fill }, given,
       ["Only the usable part of each page holds rows.", "Round the rows per page down, then the pages up."]);
-    if (tier === "hard") return finish(`${base} 1 GB = 10^9 bytes.`, [pRpp, pPages, pTbl], `${exR}\n\n${exP}\n\n${exT}`, "dba-sz2", { tier, N, B, Pg, fill }, given,
-      ["Rows per page, then pages, then bytes.", "A page counts in full even if it is only part used."]);
+    if (tier === "hard") {
+      // Same table with pages filled to 100%: both page counts must be clear of whole numbers, and it must save pages.
+      if (!fracIn(Pg / B)) continue;
+      const rpp100 = Math.floor(Pg / B), pages100 = Math.ceil(N / rpp100), tbl100 = (pages100 * Pg) / 1e9, saved = tbl - tbl100;
+      if (!fracIn(N / rpp100) || pages100 >= pages || nearHalf(saved, 2, 0.1) || roundTo(tbl, 2) - roundTo(tbl100, 2) !== roundTo(saved, 2) || saved < 0.05) continue;
+      return finish(`${base} 1 GB = 10^9 bytes. A redesign would fill each page to **100%** instead (a row still never splits across pages).`,
+        [pRpp, pTbl, numPart("saved", "Saved", "How much smaller the table would be at 100% fill than at the current fill (GB)", saved, 2, "Size the table again with the whole page usable (rows per page down, pages up), then take that size away from the current table size.")],
+        `${exR}\n\n${exP}\n\n${exT}\n\n**At 100% fill:** ${commas(Pg)} ÷ ${B} = ${f(roundTo(Pg / B, 2))}, so ${rpp100} rows per page; ${commas(N)} ÷ ${rpp100} = ${f(roundTo(N / rpp100, 2))}, up to ${commas(pages100)} pages = ${gb(tbl100)}; saved = ${gb(tbl)} − ${gb(tbl100)} = **${gb(saved)}**.`,
+        "dba-sz2", { tier, N, B, Pg, fill }, given,
+        ["Rows per page and the table size come first, as before.", "Then work the same sums with the whole page usable, and compare the two sizes."]);
+    }
     const epp = Math.floor(usable / e), ipg = Math.ceil(N / epp);
     if (tier === "expert") {
       if (!fracIn(usable / e) || !fracIn(N / epp)) continue;
@@ -230,12 +239,15 @@ function genBackup(rng, tier) {
     if (tier === "hard") {
       const L = 5 * Math.round((rest * (wantMeet ? rng.pick([1.15, 1.3, 1.5]) : rng.pick([0.6, 0.75, 0.85]))) / 5);
       if (L < 5 || Math.abs(L - rest) / L < 0.1) continue;
-      const meet = rest <= L;
-      if (meet !== wantMeet) continue;
-      return finish(`${base} The **recovery-time limit is ${L} minutes** (counting only this read).`,
-        [pC, pRest, yesNo("meet", "Meets the limit?", `Is the restore within the **${L}-minute** limit?`, meet, "Compare the restore time with the limit; equal counts as meeting it.")],
-        `${exC}\n\n${exRest}\n\n**Verdict:** ${Math.round(rest)} min is ${meet ? "within" : "over"} ${L} min: **${YN(meet)}**.`, "dba-bk2", { tier, S, d, k, T, L }, [...given, ["_limit", L]],
-        ["Chain, then time, then compare.", "The limit applies to the whole chain read."]);
+      if ((rest <= L) !== wantMeet) continue;
+      // Most incrementals (0–6) the limit allows; the limit must be at least 2 minutes from every chain length's restore time.
+      let maxinc = -1;
+      for (let j = 0; j <= 6; j++) { const rj = mins(S + j * inc, T); if (Math.abs(L - rj) < 2) maxinc = -2; if (rj <= L && maxinc !== -2) maxinc = j; }
+      if (maxinc < 0 || maxinc > 5) continue;
+      return finish(`${base} The **recovery-time limit is ${L} minutes** (counting only this read). A week can have up to 6 incrementals after the full backup.`,
+        [pC, pRest, numPart("maxinc", "Most incrementals", "Most incrementals the chain could contain (0 to 6) and still be restored within the limit", maxinc, 0, "Find the restore time for a chain of 0, 1, 2 … incrementals (each adds the same size), or work out how much data the limit lets you read, and count how many incrementals fit after the full backup.")],
+        `${exC}\n\n${exRest}\n\n**Most incrementals:** in ${L} min at ${T} MB/s you can read ${f(roundTo(L * 60 * T / 1000, 1))} GB; the full backup is ${S} GB and each incremental ${f(inc)} GB, so ${S} + ${maxinc} × ${f(inc)} = ${f(roundTo(S + maxinc * inc, 1))} GB fits (${f(roundTo(mins(S + maxinc * inc, T), 1))} min) and one more does not: **${maxinc}**.`, "dba-bk2", { tier, S, d, k, T, L }, [...given, ["_limit", L]],
+        ["Chain, then time; then ask how long a chain the limit allows.", "Each extra incremental adds the same amount of data and time."]);
     }
     // expert: log replay after the restore
     const g = rng.pick([0.5, 1, 1.5, 2, 3, 4]), hl = rng.int(3, 20), q = rng.pick([6, 8, 10, 12, 15, 20, 25, 30]);
@@ -320,11 +332,12 @@ function genPool(rng, tier) {
       ["Milliseconds to seconds first.", "The pool must be bigger than the busy count, because only part of it may be busy."]);
     const L = wantFit ? Math.ceil(pool * rng.pick([1.1, 1.2, 1.35, 1.5])) : Math.floor(pool * rng.pick([0.6, 0.7, 0.8, 0.88]));
     if (L < 2 || Math.abs(pool - L) / L < 0.08) continue;
-    const fit = pool <= L;
+    if (!fracOk((L * u * 10) / t)) continue; // the peak the limit supports must not sit near a whole number
+    const peak = Math.floor((L * u * 10) / t);
     return finish(`${base} The database server allows this service **${L} connections**.`,
-      [pB, pPool, yesNo("fit", "Within the server limit?", `Is the pool within the server's limit of **${L} connections**?`, fit, "Compare the pool size with the limit; equal is within it.")],
-      `${exB}\n\n${exPool}\n\n**Limit:** ${pool} is ${fit ? "within" : "over"} ${L}: **${YN(fit)}**.`, "dba-pr2", { tier, Q, t, u, L }, [...given, ["_limit", L]],
-      ["Busy connections, then the pool, then the limit.", "The limit applies to the pool, not to the busy count."]);
+      [pB, pPool, numPart("peak", "Peak supported", "Largest peak, in queries per second, that the server's connection limit could support under the same busy share (round down)", peak, 0, "Turn it round: connections allowed × the busy share gives busy connections; divide by the seconds each query holds one.", true)],
+      `${exB}\n\n${exPool}\n\n**Peak supported:** ${L} × ${u}% = ${f(roundTo((L * u) / 100, 2))} busy connections; ÷ ${f(t / 1000)} s per query = ${f(roundTo((L * u * 10) / t, 2))}, rounded down to **${commas(peak)}** queries per second.`, "dba-pr2", { tier, Q, t, u, L }, [...given, ["_limit", L]],
+      ["Busy connections, then the pool for this peak.", "The last part asks the reverse: what peak does the limit allow?"]);
   }
   return tooMany();
 }
@@ -373,7 +386,12 @@ const ALT = {
     return { pages: P, height: h, maxm: mx, win: planName(h + p.m < P) };
   },
   "dba-sz1": (p) => { const rp = rowsPer(p.Pg, p.fill, p.B); return { rpp: rp, pages: pagesOf(p.N, rp) }; },
-  "dba-sz2": (p) => { const rp = rowsPer(p.Pg, p.fill, p.B), pg = pagesOf(p.N, rp); return { rpp: rp, pages: pg, tbl: bytesGB(pg, p.Pg) }; },
+  "dba-sz2": (p) => {
+    const rp = rowsPer(p.Pg, p.fill, p.B), pg = pagesOf(p.N, rp);
+    // 100% fill: count pages by packing rows one at a time (rows never split), not by the closed form.
+    let full = 0, left = p.N; const per = rowsPer(p.Pg, 100, p.B); while (left > 0) { left -= per; full++; }
+    return { rpp: rp, pages: pg, tbl: bytesGB(pg, p.Pg), saved: bytesGB(pg, p.Pg) - bytesGB(full, p.Pg) };
+  },
   "dba-sz3": (p) => {
     const rp = rowsPer(p.Pg, p.fill, p.B), pg = pagesOf(p.N, rp), ip = pagesOf(p.N, rowsPer(p.Pg, p.fill, p.e));
     return { rpp: rp, tbl: bytesGB(pg, p.Pg), idx: bytesGB(ip, p.Pg), total: bytesGB(pg, p.Pg) + bytesGB(ip, p.Pg) };
@@ -384,7 +402,11 @@ const ALT = {
     return { n2: p.N, tbl: bytesGB(pg, p.Pg), total: tot, fit: YN(tot <= p.Q) };
   },
   "dba-bk1": (p) => { const ch = p.S + p.k * ((p.S * p.d) / 100); return { chain: ch, rest: secsRestore(ch, p.T) / 60 }; },
-  "dba-bk2": (p) => { const ch = p.S + p.k * ((p.S * p.d) / 100), s = secsRestore(ch, p.T); return { chain: ch, rest: s / 60, meet: YN(s <= p.L * 60) }; },
+  "dba-bk2": (p) => {
+    const inc = (p.S * p.d) / 100, ch = p.S + p.k * inc, s = secsRestore(ch, p.T);
+    let mx = 0; for (let j = 0; j <= 6; j++) if (secsRestore(p.S + j * inc, p.T) <= p.L * 60) mx = j; // restore time is increasing in j
+    return { chain: ch, rest: s / 60, maxinc: mx };
+  },
   "dba-bk3": (p) => {
     const ch = p.S + p.k * ((p.S * p.d) / 100), rs = secsRestore(ch, p.T), lg = p.g * p.hl, rpSecs = (lg / p.q) * 3600;
     return { rest: rs / 60, log: lg, total: (rs + rpSecs) / 60, meet: YN(rs + rpSecs <= p.L * 60) };
@@ -395,7 +417,11 @@ const ALT = {
     return { sta: sA, stb: sB, ra: tA / 60, pick };
   },
   "dba-pr1": (p) => { const b = p.Q * (p.t / 1000); return { busy: b, pool: poolFor(b, p.u) }; },
-  "dba-pr2": (p) => { const b = p.Q * (p.t / 1000), pl = poolFor(b, p.u); return { busy: b, pool: pl, fit: YN(pl <= p.L) }; },
+  "dba-pr2": (p) => {
+    const b = p.Q * (p.t / 1000), pl = poolFor(b, p.u);
+    let q = 0; while (((q + 1) * (p.t / 1000)) / (p.u / 100) <= p.L + 1e-9) q++; // largest whole peak whose pool still fits the limit
+    return { busy: b, pool: pl, peak: q };
+  },
   "dba-pr3": (p) => {
     const back = sumMinutes(p.w - p.a, p.D), catchSecs = back / (p.a - p.w0);
     return { backlog: back, lag: back / p.w, catch: catchSecs / 60, meet: YN(catchSecs / 60 <= p.W) };

@@ -11,13 +11,17 @@ Chemistry scenarios run on moles. Convert a mass to moles (mass ÷ molar mass), 
 
 Percentage yield = actual mass ÷ theoretical mass × 100. The theoretical mass comes from the mole ratio in the equation.
 
-For an empirical formula, divide each mass by its relative atomic mass, then divide by the smallest to get the ratio.
+For an empirical formula, divide each mass by its relative atomic mass, then divide by the smallest to get the ratio. Moles of the oxide in a given mass = mass ÷ its relative formula mass.
+
+To work backwards from the yield, theoretical product = wanted mass ÷ (yield ÷ 100); then take it through moles of product, the mole ratio and the reactant's molar mass.
 
 To find purity, work backwards: product moles, then moles of pure reactant, then its mass. Purity = pure mass ÷ sample mass × 100.
 
 ## Titration and strength
 
 Millimoles = concentration (mol/dm³) × volume (cm³). Use the equation ratio to move from the base to the acid. Concentration = millimoles ÷ cm³.
+
+When several titres are given, ignore any rough one and average only the titres that agree within the stated range (here 0.10 cm³).
 
 For dilution, the moles stay the same: c₁V₁ = c₂V₂.
 

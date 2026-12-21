@@ -11,13 +11,13 @@ Cloud scenarios chain simple steps, so work in order and keep the units straight
 
 Allowed downtime = (100 − target %) ÷ 100 × the minutes in the month (43,200 for 30 days). Total downtime = the outages added up in one unit (turn hours into minutes). Budget burned % = downtime used ÷ allowed downtime × 100.
 
-A release freeze applies when the share burned is above the stated limit.
+Projected burn for the month = share burned so far ÷ days elapsed × 30 (the daily rate stays the same). A release freeze applies when the share burned (or the projection, when the rule says so) is above the stated limit.
 
 For layers in series, all must be up, so multiply the availabilities as fractions. A redundant pair is down only when both are down: its availability = 1 − (chance of one being down)². Expected downtime = (1 − availability) × the minutes in the month. Compare availability with the target: at or above meets it.
 
 ## Autoscaling and fleet size
 
-Usable capacity per instance = maximum × utilisation %. Instances = peak load ÷ usable capacity, rounded up. Cost = instances × hourly price × hours (720 in a 30-day month).
+Usable capacity per instance = maximum × utilisation %. Instances = peak load ÷ usable capacity, rounded up. Cost = instances × hourly price × hours (720 in a 30-day month). For a traffic spike of x%, size the fleet again for peak × (1 + x ÷ 100), rounded up, and subtract the fleet you already need.
 
 With a peak and a quiet period, size each fleet separately (never below any stated minimum). Instance-hours a day = peak fleet × peak hours + quiet fleet × the other hours; × 30 days × price. The saving is the cost of the peak fleet all day minus that.
 
@@ -33,7 +33,7 @@ Storage: MB ÷ 1000 = GB, then × price per GB. Tiered transfer: free block, the
 
 ## Storage growth and backups
 
-Weekly growth = growth % × today's size (the same amount each week). Size after w weeks = today + growth × w. Weeks to quota = (quota − today) ÷ weekly growth, rounded up.
+Weekly growth = growth % × today's size (the same amount each week). Size after w weeks = today + growth × w. Weeks to quota = (quota − today) ÷ weekly growth, rounded up. With compounding growth, multiply by (1 + x ÷ 100) once per week: size = today × (1 + x ÷ 100)^weeks.
 
 A weekly backup cycle = one full backup + 6 incrementals, each a % of the data size. Retained storage = cycle × number of cycles kept; monthly cost = GB × price per GB.
 

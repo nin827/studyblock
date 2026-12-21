@@ -21,7 +21,7 @@ When the table grows, work everything on the new row count. The break-even is th
 
 Usable bytes per page = page size × fill %. Rows per page = usable ÷ row size, rounded **down**. Pages = rows ÷ rows per page, rounded **up**. Table size = pages × page size in bytes; ÷ 10⁹ for GB.
 
-An index leaf entry has its own size: entries per page = usable ÷ entry size (down), index pages = rows ÷ entries per page (up). Total = table + indexes. With growth, increase the rows by the percentage first.
+An index leaf entry has its own size: entries per page = usable ÷ entry size (down), index pages = rows ÷ entries per page (up). Total = table + indexes. With growth, increase the rows by the percentage first. To compare fills, size the table again with a different fill % and subtract the two sizes.
 
 ## Backups and recovery time
 
@@ -29,11 +29,13 @@ Incremental = its % of the database size. Chain = the full backup + each increme
 
 Log replay time = log size ÷ replay speed (GB per hour) × 60 minutes; log size = log rate × hours. Total downtime = restore + replay.
 
+To find the most incrementals a time limit allows, work out how many GB the limit lets you read (minutes × 60 × MB/s ÷ 1000), take away the full backup and divide by one incremental, rounding down (never above 6).
+
 Comparing plans: weekly full + 6 incrementals stores full + 6 × incremental; seven daily fulls store 7 × full. A plan qualifies only if its worst-day restore is within the limit; choose the cheapest that qualifies, or neither.
 
 ## Connections and replicas
 
-Busy connections = queries per second × (milliseconds ÷ 1000). Pool = busy ÷ allowed busy share, rounded up. Compare with the stated server or cluster limit.
+Busy connections = queries per second × (milliseconds ÷ 1000). Pool = busy ÷ allowed busy share, rounded up. Compare with the stated server or cluster limit. Working backwards: the peak a limit supports = limit × busy share ÷ (milliseconds ÷ 1000), rounded down.
 
 Replication: backlog = (write rate − apply rate) × burst seconds. Lag = backlog ÷ the write rate at that moment. After the burst the backlog shrinks at (apply rate − new write rate): catch-up seconds = backlog ÷ that, ÷ 60 for minutes.
 

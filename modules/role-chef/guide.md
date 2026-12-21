@@ -33,6 +33,6 @@ For a largest price per kg: largest batch cost − the other ingredients' cost =
 
 ## Stock and waste
 
-Used = opening + deliveries − closing. Theoretical use = portions × grams ÷ 1000. Waste = used − theoretical; waste % = waste ÷ used × 100; cost of waste = waste kg × price per kg.
+Used = opening + deliveries − closing. Theoretical use = portions × grams ÷ 1000. Waste = used − theoretical; waste % = waste ÷ used × 100; cost of waste = waste kg × price per kg. Portions lost = waste in grams ÷ grams per portion, rounded down to whole portions.
 
 With a tolerance of w% of the stock used, theoretical use is at least (100 − w)% of the stock used, so used ≤ theoretical ÷ (1 − w ÷ 100). The largest delivery = that limit − opening + closing.

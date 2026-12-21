@@ -92,12 +92,18 @@ function genBudget(rng, tier) {
     const nInc = tier === "medium" ? 2 : 3;
     const maxInc = Math.min(150, Math.max(10, Math.round(allowed * 0.8)));
     const inc = Array.from({ length: nInc }, () => rng.int(2, maxInc));
+    const kd = tier === "medium" ? 0 : rng.pick([10, 12, 15, 18, 20]); // hard/expert: the outages all fell in the first kd days
     const D = sum(inc);
     if (D < 0.3 * allowed || D > 1.4 * allowed || D < 6) continue;
     const burned = (D / allowed) * 100;
     if (nearHalf(burned, 1, 0.08)) continue;
+    const proj = (burned * 30) / kd;
+    // Projection must not sit on a half-step, and must not change if it is worked from the rounded burned share.
+    if (kd && (nearHalf(proj, 1, 0.08) || roundTo((roundTo(burned, 1) * 30) / kd, 1) !== roundTo(proj, 1))) continue;
     const incTxt = inc.map(fmtDur).join(", ").replace(/, ([^,]*)$/, " and $1");
-    const base = `The **${svc}** has a target of **${f(slo)}%** availability. This month it had ${nInc} outages: ${incTxt}. ${budgetRule}`;
+    const base = kd
+      ? `The **${svc}** has a target of **${f(slo)}%** availability. In the first **${kd} days** of this 30-day month it had ${nInc} outages: ${incTxt}. ${budgetRule}`
+      : `The **${svc}** has a target of **${f(slo)}%** availability. This month it had ${nInc} outages: ${incTxt}. ${budgetRule}`;
     const given = [["_slo", slo], ...inc.map((m, k) => [`_out${k + 1}`, m])];
     const exA = `**Allowed downtime:** (100 − ${f(slo)})% of 43,200 min = **${f(allowed)} min**.`;
     const exT = `**Total downtime:** ${inc.join(" + ")} = **${D} min**.`;
@@ -106,17 +112,18 @@ function genBudget(rng, tier) {
     const pB = numPart("burned", "Budget burned", "Share of the error budget used up this month (%)", burned, 1, "Total downtime divided by the allowed downtime, as a percentage.");
     if (tier === "medium") return finish(base, [pA, pB], `${exA}\n\n${exT}\n\n${exB}`, "ce-eb1", { tier, slo, inc }, given,
       ["Allowed downtime first, from the percentage that may be down.", "Add the outages, then compare with the allowance."]);
-    const pT = numPart("total", "Total downtime", "Total downtime this month (minutes)", D, 0, "Turn any hours into minutes, then add every outage.");
-    if (tier === "hard") return finish(base, [pA, pT, pB], `${exA}\n\n${exT}\n\n${exB}`, "ce-eb2", { tier, slo, inc }, given,
-      ["Allowance, then the total of the outages in one unit.", "Burned share = used ÷ allowed."]);
-    const F = rng.pick([50, 60, 70, 75, 80, 90]);
-    if (Math.abs(burned - F) < 4) continue;
-    const freeze = burned > F;
-    if (freeze !== wantFreeze) continue;
-    const parts = [pA, pT, pB, yesNo("freeze", "Release freeze?", `Is a release freeze in force? The rule is: no new releases once **more than ${F}%** of the month's error budget is burned.`, freeze, "Compare the share burned with the limit in the rule.")];
-    return finish(`${base} Rule for this exercise: no new releases once more than **${F}%** of the month's error budget is burned.`, parts, `${exA}\n\n${exT}\n\n${exB}\n\n**Decision:** ${f(roundTo(burned, 1))}% is ${freeze ? "more than" : "not more than"} ${F}%: **${YN(freeze)}**.`,
-      "ce-eb3", { tier, slo, inc, F }, [...given, ["_limit", F]],
-      ["Three numbers, then a comparison with the limit.", "A freeze applies only when the share is above the limit."]);
+    const exP = `**Projected:** ${f(roundTo(burned, 1))}% in ${kd} days is ${f(roundTo(burned / kd, 3))}% a day; × 30 days = **${f(roundTo(proj, 1))}%** of the budget by the end of the month.`;
+    const pP = numPart("projected", "Projected burn", `Share of the whole month's error budget that would be used up by the end of the 30 days if outages keep arriving at this rate (%)`, proj, 1, "Burn per day so far = the share used ÷ the days elapsed; then scale it up to 30 days.");
+    const givenK = [...given, ["_days", kd]];
+    const pBk = numPart("burned", "Budget burned so far", `Share of the error budget used up so far, in these ${kd} days (%)`, burned, 1, "Total downtime (in minutes) divided by the allowed downtime, as a percentage.");
+    if (tier === "hard") return finish(base, [pA, pBk, pP], `${exA}\n\n${exT}\n\n${exB}\n\n${exP}`, "ce-eb2", { tier, slo, inc, kd }, givenK,
+      ["Allowance first, then the share burned so far.", "Scale the burn up from the days elapsed to the whole month."]);
+    const freeze = proj > 100;
+    if (freeze !== wantFreeze || Math.abs(proj - 100) < 6) continue;
+    const parts = [pA, pBk, pP, yesNo("freeze", "Release freeze?", `Is a release freeze in force? The rule is: freeze releases if the projected burn for the month is **more than 100%** of the error budget.`, freeze, "Compare the projected share for the month with the limit in the rule.")];
+    return finish(`${base} Rule for this exercise: freeze releases if the burn projected for the whole month would use **more than 100%** of the month's error budget.`, parts, `${exA}\n\n${exT}\n\n${exB}\n\n${exP}\n\n**Decision:** ${f(roundTo(proj, 1))}% is ${freeze ? "more than" : "not more than"} 100%: **${YN(freeze)}**.`,
+      "ce-eb3", { tier, slo, inc, kd }, givenK,
+      ["Allowance, share burned, then the projection for the whole month.", "A freeze applies only when the projection is above 100%."]);
   }
   return tooMany();
 }
@@ -146,11 +153,18 @@ function genScale(rng, tier) {
       ["Headroom first: only part of the maximum is usable.", "Round up to whole instances."]);
     const cost = n * p * 720;
     if (!isEx(cost, 2)) continue;
-    const priceTxt = `An instance costs **${p3(p)}** per hour. ${monthRule}`;
-    if (tier === "hard") return finish(`${base} ${priceTxt}`,
-      [pU, pN, numPart("cost", "Monthly cost", "Cost of running that many instances all month ($)", cost, 2, "Instances times the hourly price times the hours in the month.")],
-      `${exU}\n\n${exN}\n\n**Cost:** ${n} × ${p3(p)} × 720 = **${money(cost)}**.`, "ce-as2", { tier, R, C, u, p }, [...given, ["_price", p]],
-      ["Usable capacity, then instances, then the bill.", "The hours in the month are stated."]);
+    if (tier === "hard") {
+      // New hard-only draw, after every existing draw: the size of the traffic spike.
+      const X = rng.pick([10, 20, 25, 30, 50]);
+      const r3 = (R * (1 + X / 100)) / usable;
+      if (!fracOk(r3)) continue;
+      const n3 = Math.ceil(r3), spike = n3 - n;
+      if (spike < 1) continue;
+      return finish(`${base} A traffic spike can add **${X}%** to the peak.`,
+        [pU, pN, numPart("spike", "Spike fleet", `Extra instances needed to serve a spike of ${X}% above the peak (round up the total fleet first)`, spike, 0, "Raise the peak by the spike percentage, divide by usable capacity, round up, then take away the fleet you already need.")],
+        `${exU}\n\n${exN}\n\n**Spike:** ${commas(R)} × ${1 + X / 100} = ${f(roundTo(R * (1 + X / 100), 2))} requests/s; ÷ ${f(usable)} = ${f(roundTo(r3, 2))}, up to ${n3} instances; ${n3} − ${n} = **${spike} extra**.`, "ce-as2", { tier, R, C, u, X }, [...given, ["_spike", X]],
+        ["Usable capacity, then instances for the normal peak.", "Do the same sum for the larger peak and compare the two fleets."]);
+    }
     if (tier === "expert") {
       const P = rng.int(4, 10), m = rng.pick([2, 3, 4]);
       const R2 = Math.round(R * rng.pick([0.15, 0.2, 0.25, 0.3, 0.4])), r2 = R2 / usable;
@@ -269,12 +283,17 @@ function genBill(rng, tier) {
 
 // ---------- storage-backup ----------
 
-const DATASETS = ["customer files", "log archive", "photo library", "database dump", "analytics data", "build artefacts"];
+// Each dataset carries its verb forms ("The database dump is", "The customer files are").
+const DATASETS = [
+  { name: "customer files", be: "are", hold: "hold", grow: "grow" }, { name: "log archive", be: "is", hold: "holds", grow: "grows" },
+  { name: "photo library", be: "is", hold: "holds", grow: "grows" }, { name: "database dump", be: "is", hold: "holds", grow: "grows" },
+  { name: "analytics data", be: "is", hold: "holds", grow: "grows" }, { name: "build artefacts", be: "are", hold: "hold", grow: "grow" },
+];
 
 function genStore(rng, tier) {
   const wantMeet = rng.next() < 0.5;
   for (let i = 0; i < TRY; i++) {
-    const ds = rng.pick(DATASETS);
+    const dsO = rng.pick(DATASETS), ds = dsO.name;
     if (tier === "expert-plus") {
       const S0 = 10 * rng.int(20, 150), g = 10 * rng.int(1, 12), W = rng.int(4, 20), d = rng.pick([2, 3, 4, 5, 6, 8, 10]);
       const SW = S0 + g * W, inc = (SW * d) / 100, cycle = SW + 6 * inc;
@@ -290,7 +309,7 @@ function genStore(rng, tier) {
         yesNo("meet", "Meets the limit?", `The recovery-time limit is **${f(X)} hour${X === 1 ? "" : "s"}**. Can the whole chain be restored within it?`, meet, "Compare the restore time with the limit."),
       ];
       const ex = `**Size:** ${S0} + ${g} × ${W} = **${SW} GB**.\n\n**Cycle:** each incremental is ${d}% of ${SW} = ${f(inc)} GB; ${SW} + 6 × ${f(inc)} = **${f(cycle)} GB**.\n\n**Restore:** ${f(cycle)} GB = ${commas(f(cycle * 1000))} MB; ÷ ${T} MB/s = ${f(roundTo((cycle * 1000) / T, 1))} s; ÷ 3600 = **${f(roundTo(hours, 2))} h**.\n\n**Verdict:** ${f(roundTo(hours, 2))} h is ${meet ? "within" : "over"} ${f(X)} h: **${YN(meet)}**.`;
-      return finish(`The **${ds}** hold **${S0} GB** today and grow by **${g} GB** every week. A full backup is taken at the end of week **${W}**, followed by **6 daily incrementals**, each **${d}%** of the data size at that full backup. Restoring after the worst day needs the full backup and all 6 incrementals, read at **${T} MB/s**. 1 GB = 1000 MB.`,
+      return finish(`The **${ds}** ${dsO.hold} **${S0} GB** today and ${dsO.grow} by **${g} GB** every week. A full backup is taken at the end of week **${W}**, followed by **6 daily incrementals**, each **${d}%** of the data size at that full backup. Restoring after the worst day needs the full backup and all 6 incrementals, read at **${T} MB/s**. 1 GB = 1000 MB.`,
         parts, ex, "ce-st4", { tier, S0, g, W, d, T, X }, [["_start", S0], ["_growth", g], ["_week", W], ["_inc", d], ["_speed", T], ["_limit", X]],
         ["Grow the data first; the backups are sized from that.", "Only the units change between size and time: GB to MB, seconds to hours."]);
     }
@@ -305,7 +324,7 @@ function genStore(rng, tier) {
         numPart("cost", "Monthly cost", "Monthly cost of storing all the retained backups ($)", cost, 2, "Gigabytes times the price per gigabyte per month."),
       ];
       const ex = `**Incremental:** ${d}% of ${S} = **${f(inc)} GB**.\n\n**One cycle:** ${S} + 6 × ${f(inc)} = **${f(cycle)} GB**.\n\n**Retained:** ${R} × ${f(cycle)} = **${f(tot)} GB**.\n\n**Cost:** ${f(tot)} × ${p3(rate)} = ${f(roundTo(cost, 4))}, about **${money(roundTo(cost, 2))}**.`;
-      return finish(`The **${ds}** are **${S} GB**. Backups run in weekly cycles: one full backup (the full data size) plus **6 daily incrementals**, each **${d}%** of the data size. The last **${R} weekly cycles** are kept. Backup storage costs **${p3(rate)}** per GB per month. Round the cost to the nearest cent.`,
+      return finish(`The **${ds}** ${dsO.be} **${S} GB**. Backups run in weekly cycles: one full backup (the full data size) plus **6 daily incrementals**, each **${d}%** of the data size. The last **${R} weekly cycles** are kept. Backup storage costs **${p3(rate)}** per GB per month. Round the cost to the nearest cent.`,
         parts, ex, "ce-st3", { tier, S, d, R, rate }, [["_size", S], ["_inc", d], ["_cycles", R], ["_rate", rate]],
         ["One incremental first; a cycle is built from it.", "Retention just multiplies the cycle."]);
     }
@@ -316,17 +335,19 @@ function genStore(rng, tier) {
     const w = Math.ceil(wr);
     const pg = numPart("gw", "Weekly growth", "Growth each week (GB)", gw, 1, "A percentage of today's size.");
     const pw = numPart("weeks", "Weeks to quota", "Whole weeks until the data reaches or passes the quota (round up)", w, 0, "The room left divided by the weekly growth, rounded up.");
-    const base = `The **${ds}** are **${S} GB** today and grow by **${x}% of today's size** every week (the same amount each week). The storage quota is **${f(Q)} GB**.`;
+    const base = `The **${ds}** ${dsO.be} **${S} GB** today and ${dsO.grow} by **${x}% of today's size** every week (the same amount each week). The storage quota is **${f(Q)} GB**.`;
     const given = [["_size", S], ["_pct", x], ["_quota", Q]];
     const exG = `**Weekly growth:** ${x}% of ${S} = **${f(gw)} GB**.`;
     const exW = `**Weeks to quota:** (${f(Q)} − ${S}) ÷ ${f(gw)} = ${f(roundTo(wr, 2))}, round up to **${w} weeks**.`;
     if (tier === "medium") return finish(base, [pg, pw], `${exG}\n\n${exW}`, "ce-st1", { tier, S, x, Q }, given,
       ["Growth per week from the percentage.", "The space left, divided by a week's growth."]);
     if (w < 3) continue;
-    const W = rng.int(2, w - 1), sz = S + gw * W;
-    return finish(`${base} Look at the end of week **${W}**.`, [pg, numPart("sz", "Size after the weeks", `Size of the data at the end of week ${W} (GB)`, sz, 1, "Today's size plus a week's growth for every week that has passed."), pw],
-      `${exG}\n\n**Size:** ${S} + ${f(gw)} × ${W} = **${f(sz)} GB**.\n\n${exW}`, "ce-st2", { tier, S, x, Q, W }, [...given, ["_week", W]],
-      ["Weekly growth first, then use it twice.", "The weeks to quota count from today, not from the week you looked at."]);
+    const W = rng.int(2, w - 1);
+    const grown = S * (1 + x / 100) ** W;
+    if (nearHalf(grown, 1, 0.1) || grown > 2 * Q) continue;
+    return finish(`${base} Separately, suppose each week's growth were **${x}% of the size at the start of that week** instead (so the growth itself grows).`, [pg, pw, numPart("grown", "Compound size", `Size of the data at the end of week ${W} under that compounding growth (GB)`, grown, 1, "Each week multiplies the size by the same factor: 1 plus the percentage as a fraction, once for every week.")],
+      `${exG}\n\n${exW}\n\n**Compounding:** ${S} × (1 + ${x / 100})^${W} = ${S} × ${f(roundTo((1 + x / 100) ** W, 6))} = **${f(roundTo(grown, 1))} GB**.`, "ce-st2", { tier, S, x, Q, W }, [...given, ["_week", W]],
+      ["Weekly growth and the weeks to quota use the same-amount-each-week rule.", "For the compounding case, multiply by the same weekly factor once per week."]);
   }
   return tooMany();
 }
@@ -359,18 +380,20 @@ const near = (cand, truth, tol) => Number.isFinite(cand) && Math.abs(cand - trut
 const allowedMin = (slo) => (30 * 86400 * (1 - slo / 100)) / 60; // via seconds
 const fleetFor = (R, per) => { let k = 1; while (k * per < R - 1e-9) k++; return k; };
 const egress = (E, a, b) => { let left = E, cost = 0; for (const [size, rate] of [[100, 0], [900, a], [Infinity, b]]) { const t = Math.min(left, size); cost += t * rate; left -= t; } return cost; };
+// Projection by stepping through the month one day at a time at the daily rate seen so far.
+const projectedBurn = (D, allowed, kd) => { const perDay = D / kd; let used = 0; for (let d = 0; d < 30; d++) used += perDay; return (used * 100) / allowed; };
 const weeksTo = (S, gw, Q) => { let w = 0, s = S; while (s < Q - 1e-9) { s += gw; w++; } return w; };
 
 const ALT = {
   "ce-eb1": (p) => { const al = allowedMin(p.slo), D = sum(p.inc); return { allowed: al, burned: (D * 100) / al }; },
-  "ce-eb2": (p) => { const al = allowedMin(p.slo), D = sum(p.inc); return { allowed: al, total: D, burned: (D * 100) / al }; },
-  "ce-eb3": (p) => { const al = allowedMin(p.slo), D = sum(p.inc), b = (D * 100) / al; return { allowed: al, total: D, burned: b, freeze: YN(b > p.F) }; },
+  "ce-eb2": (p) => { const al = allowedMin(p.slo), D = sum(p.inc); return { allowed: al, burned: (D * 100) / al, projected: projectedBurn(D, al, p.kd) }; },
+  "ce-eb3": (p) => { const al = allowedMin(p.slo), D = sum(p.inc), pr = projectedBurn(D, al, p.kd); return { allowed: al, burned: (D * 100) / al, projected: pr, freeze: YN(pr > 100) }; },
   "ce-eb4": (p) => {
     const uApp = ((100 - p.s) / 100) ** 2, A = (p.lb / 100) * (1 - uApp) * (p.db / 100), sys = A * 100;
     return { app: (1 - uApp) * 100, sys, down: MONTH * (1 - A), meet: YN(sys >= p.T) };
   },
   "ce-as1": (p) => { const u = (p.C * p.u) / 100; return { usable: u, n: fleetFor(p.R, u) }; },
-  "ce-as2": (p) => { const u = (p.C * p.u) / 100, n = fleetFor(p.R, u); return { usable: u, n, cost: n * p.p * 24 * 30 }; },
+  "ce-as2": (p) => { const u = (p.C * p.u) / 100, n = fleetFor(p.R, u); return { usable: u, n, spike: fleetFor(p.R * (1 + p.X / 100), u) - n }; },
   "ce-as3": (p) => {
     const u = (p.C * p.u) / 100, n1 = fleetFor(p.R, u), n2 = Math.max(p.m, fleetFor(p.R2, u));
     const auto = 30 * p.p * (n1 * p.P + n2 * (24 - p.P)), flat = 30 * 24 * p.p * n1;
@@ -392,7 +415,7 @@ const ALT = {
     return { stor, egr: eg, total: od + stor + eg, commit: YN(cm < od) };
   },
   "ce-st1": (p) => { const gw = p.S * (p.x / 100); return { gw, weeks: weeksTo(p.S, gw, p.Q) }; },
-  "ce-st2": (p) => { const gw = p.S * (p.x / 100); return { gw, sz: p.S + p.W * gw, weeks: weeksTo(p.S, gw, p.Q) }; },
+  "ce-st2": (p) => { const gw = p.S * (p.x / 100); let sz = p.S; for (let wk = 0; wk < p.W; wk++) sz += sz * (p.x / 100); return { gw, grown: sz, weeks: weeksTo(p.S, gw, p.Q) }; },
   "ce-st3": (p) => {
     const inc = p.S * (p.d / 100), cyc = p.S + inc * 6;
     return { inc, cycle: cyc, tot: cyc * p.R, cost: cyc * p.R * p.rate };

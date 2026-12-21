@@ -16,7 +16,7 @@
 5. **Probability of at least one:** 1 − (1 − p)^m, with p as a fraction.
 6. **Working backwards:** visitors needed = conversions wanted ÷ rate; round up.
 
-**Watch out:** relative lift (B − A) ÷ A is not the lift in points.
+**Relative lift** = (B's rate − A's rate) ÷ A's rate × 100 (the lift in points ÷ A's rate). It is not the lift in points.
 
 ## KPI review
 
@@ -25,6 +25,7 @@
 3. **Contribution** of a segment = its own change in money ÷ last quarter's **total** × 100.
 4. **Share** = segment ÷ total of the same quarter × 100.
 5. **Working backwards:** target total = this quarter's total × (1 + growth); subtract the segments that stay flat.
+6. **If a segment stayed flat:** total this quarter − that segment's change, compared with last quarter's total.
 
 **Watch out:** the segment with the biggest total is not always the one that added the most.
 
@@ -35,6 +36,7 @@
 3. **Mean** = sum ÷ count. **Median** = the middle value (or the average of the middle two).
 4. **Outlier rule** is stated in the question; use the median, not the mean, in it unless told otherwise.
 5. A single outlier drags the mean but barely moves the median.
+6. Changing AND to OR keeps a row that meets **either** condition, so it can only return the same rows or more.
 
 ## Data storage cost
 

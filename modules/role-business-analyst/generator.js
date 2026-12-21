@@ -736,7 +736,7 @@ function genStatementHardExpert(rng, tier) {
   const firm = rng.pick(FIRMS);
   const d = drawStatement(rng);
   const decChoices = rng.shuffle(DECISIONS.slice());
-  const trendOrder = rng.shuffle([0, 1, 2, 3]);
+  rng.shuffle([0, 1, 2, 3]); // kept so the draws after it stay seed-stable (was the trend options)
   // No rng below.
   const L = LIQ[d.lk];
   const liq2 = round2(d.liq), gear1 = round1(d.gear);
@@ -752,22 +752,21 @@ function genStatementHardExpert(rng, tier) {
   const rose = now > d.last;
   const better = isLiq ? rose : !rose;
   const lastTxt = isLiq ? `${d.last.toFixed(2)}:1` : `${d.last.toFixed(1)}%`;
-  const combos = [[true, R.good], [true, R.bad], [false, R.good], [false, R.bad]].map(([u, mm]) => trendTxt(u, mm));
-  const trendAns = trendTxt(rose, better ? R.good : R.bad);
   const parts = [
     { id: "liq", label: L.n, ask: `This year's ${L.n.toLowerCase()} (2 decimal places; if it is x:1, answer x)`, answerType: "number", answer: liq2, tolerance: 0.005, hint: `${L.n} = ${L.f}. Current assets here are inventory + trade receivables + cash.` },
     { id: "gearing", label: "Gearing", ask: "Gearing, in % (1 decimal place)", answerType: "number", answer: gear1, tolerance: 0.05, hint: "Capital employed = non-current liabilities + equity. Divide the loans by it and multiply by 100." },
   ];
-  if (expert) parts.push({ id: "trend", label: "Trend", ask: `Compared with last year's ${R.n.toLowerCase()} of ${lastTxt}, which way did it move and what does that mean?`, answerType: "choice", answer: trendAns, choices: trendOrder.map((i) => combos[i]), hint: isLiq ? "For liquidity ratios below about 2, higher is better." : "For gearing, lower is better: less of the long-term capital is borrowed." });
+  const borrow = Math.floor((d.gLimit * d.equity) / (100 - d.gLimit)) - d.ncl;
+  if (expert) parts.push({ id: "borrow", label: "Borrowing", ask: "Extra long-term borrowing the gearing limit still allows (whole $; negative if the firm is already over the limit)", answerType: "number", answer: borrow, tolerance: 0, fuzzyNumber: 0, hint: "Find the most loans L that keep L ÷ (L + equity) at or under the limit, then take away the loans already on the balance sheet. Work in whole dollars and round down." });
   parts.push({ id: "decision", label: "Decision", ask: "The bank's decision, with the reason", answerType: "choice", answer: dec, choices: decChoices, hint: "Check each test against the bank's limits separately: liquidity must reach its minimum, and gearing must not go over its maximum." });
   const explanation = [
     `1. ${L.n} = ${liqWork} = **${liq2.toFixed(2)}**${d.lk === "acid" ? " (inventory is left out because it may be slow to sell)" : ""}.`,
     `2. Gearing = ${fmt(d.ncl)} ÷ (${fmt(d.ncl)} + ${fmt(d.equity)}) × 100 = **${gear1.toFixed(1)}%**.`,
-    ...(expert ? [`3. The ${R.n.toLowerCase()} ${rose ? "rose" : "fell"} from ${lastTxt}; ${isLiq ? "higher is better here" : "lower is better for gearing"}, so: **${trendAns}**.`] : []),
+    ...(expert ? [`3. Largest loans allowed = ${d.gLimit} × ${fmt(d.equity)} ÷ ${100 - d.gLimit} = ${fmt(Math.floor((d.gLimit * d.equity) / (100 - d.gLimit)))} (rounded down), so extra borrowing = ${fmt(Math.floor((d.gLimit * d.equity) / (100 - d.gLimit)))} − ${fmt(d.ncl)} = **${money(borrow)}**.`] : []),
     `${expert ? 4 : 3}. ${L.n} ${liq2.toFixed(2)} is ${liqOk ? "at least" : "below"} ${d.limit.toFixed(2)}, and gearing ${gear1.toFixed(1)}% is ${gearOk ? "within" : "above"} ${d.gLimit}%: **${dec}**.`,
   ].join("\n");
   return {
-    prompt: `${firm} has asked its bank for a loan, and you are reviewing its year-end balance sheet:\n\n| Item | Amount |\n| --- | --- |\n${lines.map(([n, v]) => `| ${n} | ${money(v)} |`).join("\n")}\n\nThe bank lends only if the **${L.n.toLowerCase()}** (${L.f}) is at least **${d.limit.toFixed(2)}** and **gearing** is at most **${d.gLimit}%**, where gearing = non-current liabilities ÷ (non-current liabilities + equity) × 100.${expert ? ` Last year the ${R.n.toLowerCase()} was ${lastTxt}.` : ""}`,
+    prompt: `${firm} has asked its bank for a loan, and you are reviewing its year-end balance sheet:\n\n| Item | Amount |\n| --- | --- |\n${lines.map(([n, v]) => `| ${n} | ${money(v)} |`).join("\n")}\n\nThe bank lends only if the **${L.n.toLowerCase()}** (${L.f}) is at least **${d.limit.toFixed(2)}** and **gearing** is at most **${d.gLimit}%**, where gearing = non-current liabilities ÷ (non-current liabilities + equity) × 100.`,
     answerType: "multi", parts, explanation,
     given: [{ label: "_inventory", value: d.inventory }, { label: "_receivables", value: d.receivables }, { label: "_cash", value: d.cash }, { label: "_cur_liab", value: d.cl }, { label: "_loans", value: d.ncl }, { label: "_equity", value: d.equity }],
     params: { kind: "statement-t", tier, lk: d.lk, limit: d.limit, gLimit: d.gLimit, inv: d.inventory, rec: d.receivables, cash: d.cash, cl: d.cl, ncl: d.ncl, eq: d.equity, focus: d.focus, last: d.last },
@@ -877,11 +876,14 @@ function genCampaignTier(rng, tier) {
       };
     }
   }
-  const d = drawCampaign(rng);
+  let d = drawCampaign(rng);
+  // Expert redraws until the break-even price is not on a rounding half-step (hard is unchanged).
+  if (tier === "expert") for (let g = 0; g < 200 && !safeAt(d.v + (d.uS * (d.ps - d.v)) / d.uP, 2); g++) d = drawCampaign(rng);
   const stageChoices = rng.shuffle(PLC.slice());
   const planChoices = rng.shuffle(PLANS.slice());
   // No rng below.
   const hard = tier === "hard";
+  const match = round2(d.v + (d.uS * (d.ps - d.v)) / d.uP);
   const plan = d.stage === "Decline" ? PLANS[2] : d.stage !== "Introduction" ? PLANS[1] : hard || d.diff > 0 ? PLANS[0] : PLANS[1];
   const profitTxt = d.profit < 0 ? `a loss of ${money(-d.profit)}` : `a profit of ${money(d.profit)}`;
   const ch1 = round1(d.ch);
@@ -894,13 +896,13 @@ function genCampaignTier(rng, tier) {
     { id: "segment", label: "Segment size", ask: "How many people (or households) are in the target segment? (a whole number)", answerType: "number", answer: d.seg, tolerance: 0, hint: "Take the percentages one after the other: the whole region × the first share, then × the share of those." },
     { id: "stage", label: "Life cycle", ask: "The category's life-cycle stage", answerType: "choice", answer: d.stage, choices: stageChoices, hint: "Sales change = (this year − last year) ÷ last year × 100. Then apply the stage rules in order: check profit or loss first, then the size of the change." },
   ];
-  if (!hard) parts.push({ id: "gap", label: "Contribution gap", ask: "Plan S's year-1 contribution minus Plan P's, in $ (negative if Plan P earns more)", answerType: "number", answer: d.diff, tolerance: 0, hint: "For each plan: buyers = segment × take-up %, and contribution = buyers × (price − unit cost). Then subtract P from S." });
-  parts.push({ id: "plan", label: "Launch plan", ask: "What should the team do?", answerType: "choice", answer: plan, choices: planChoices, hint: hard ? "Use the stage from the life-cycle part and follow the team's rule." : "Use the stage first; only an Introduction category is decided by the contribution gap." });
+  if (!hard) parts.push({ id: "match", label: "Matching price", ask: "The Plan P price per unit that would give the same year-1 contribution as Plan S ($, 2 decimal places)", answerType: "number", answer: match, tolerance: 0.005, hint: "Plan S's contribution = buyers × (price − unit cost). Plan P has its own number of buyers, so ask what profit per unit those buyers must earn, then add the unit cost back." });
+  parts.push({ id: "plan", label: "Launch plan", ask: "What should the team do?", answerType: "choice", answer: plan, choices: planChoices, hint: hard ? "Use the stage from the life-cycle part and follow the team's rule." : "Use the stage first; only an Introduction category is decided by comparing the two plans' year-1 contributions." });
   const lines = [
     `1. Segment = ${fmt(d.pop)} × ${d.a}% × ${d.b}% = **${fmt(d.seg)}**.`,
     `2. Sales change = (${fmt(d.T)} − ${fmt(d.L)}) ÷ ${fmt(d.L)} × 100 = ${signed1(ch1)}, with ${profitTxt}, so the category is in **${d.stage}**.`,
   ];
-  if (!hard) lines.push(`3. Plan S: ${fmt(d.uS)} buyers × (${d.ps} − ${d.v}) = ${money(cS)}. Plan P: ${fmt(d.uP)} buyers × (${d.pp} − ${d.v}) = ${money(cP)}. Gap = **${money(d.diff)}**.`);
+  if (!hard) lines.push(`3. Plan S: ${fmt(d.uS)} buyers × (${d.ps} − ${d.v}) = ${money(cS)}. Plan P at ${money(d.pp)}: ${fmt(d.uP)} buyers × (${d.pp} − ${d.v}) = ${money(cP)}. For Plan P to match ${money(cS)}, each of its ${fmt(d.uP)} buyers must give ${money(cS)} ÷ ${fmt(d.uP)} = ${(cS / d.uP).toFixed(2)} of profit, so the price is ${d.v} + ${(cS / d.uP).toFixed(2)} = **$${match.toFixed(2)}**.`);
   lines.push(`${hard ? 3 : 4}. In ${d.stage}, the rule gives **${plan}**.`);
   const given = [{ label: "_pop", value: d.pop }, { label: "_share1", value: d.a / 100 }, { label: "_share2", value: d.b / 100 }, { label: "_last", value: d.L }, { label: "_now", value: d.T }];
   if (!hard) given.push({ label: "_unit_cost", value: d.v }, { label: "_price_s", value: d.ps }, { label: "_price_p", value: d.pp });
@@ -1101,13 +1103,11 @@ function verifyStatementTier(q, answer) {
   const gear = (100 * p.ncl) / (p.eq + p.ncl);
   if (!numOk(part(answer, "gearing"), r1(gear), 0.05)) return false;
   if (p.tier === "expert") {
-    const now = p.focus === "liq" ? r2(liq) : r1(gear);
-    if (now === p.last) return false;
-    const up = now > p.last;
-    const good = p.focus === "liq" ? up : !up;
-    const R = p.focus === "liq" ? LIQ[p.lk] : GEAR;
-    const m = good ? R.good : R.bad;
-    if (!plainChoiceOk(q, "trend", `${up ? "Rose" : "Fell"}: ${m[0].toLowerCase()}${m.slice(1)}`, part(answer, "trend"))) return false;
+    // Reference: the largest whole-dollar loan balance that keeps gearing at or under the limit, found by search.
+    let lo = 0, hi = 100 * p.eq; // loans L (whole $): largest L with 100 L <= gLimit (L + eq), by bisection
+    while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (100 * mid <= p.gLimit * (mid + p.eq)) lo = mid; else hi = mid - 1; }
+    const b = lo - p.ncl;
+    if (!numOk(part(answer, "borrow"), b, 0)) return false;
   }
   const lOk = liq >= p.limit, gOk = gear <= p.gLimit;
   const dec = !lOk && !gOk ? "Decline: both tests failed" : !lOk ? "Decline: liquidity too low" : !gOk ? "Decline: gearing too high" : "Approve: both tests met";
@@ -1153,7 +1153,11 @@ function verifyCampaignTier(q, answer) {
   if (p.tier === "hard") plan = stage === "Decline" ? "Don't launch" : stage === "Introduction" ? "Price skimming" : "Penetration pricing";
   else {
     const gap = (seg * p.ts * (p.ps - p.v) - seg * p.tp * (p.pp - p.v)) / 100;
-    if (!numOk(part(answer, "gap"), gap, 0)) return false;
+    // Matching price: substitute it back (the buyers of Plan P earn the same total as Plan S's).
+    const uS = (seg * p.ts) / 100, uP = (seg * p.tp) / 100;
+    const m = part(answer, "match");
+    if (!numOk(m, r2(p.v + (uS * (p.ps - p.v)) / uP), 0.005)) return false;
+    if (Math.abs((Number(m) - p.v) * uP - uS * (p.ps - p.v)) > 0.005 * uP + 1e-6) return false;
     plan = stage === "Decline" ? "Don't launch" : stage !== "Introduction" ? "Penetration pricing" : gap > 0 ? "Price skimming" : "Penetration pricing";
   }
   return plainChoiceOk(q, "plan", plan, part(answer, "plan"));

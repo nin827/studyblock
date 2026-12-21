@@ -332,15 +332,15 @@ function genSetting(rng, tier) {
     if (tier === "medium") {
       const N = rng.pick(NS), L = rng.int(12, 80) * 5, rise = L / N;
       if (!isEx(rise, 2) || rise < 1) continue;
-      const pct = 100 / N;
+      const pct = (rise / L) * 100;
       const parts = [
-        numPart("rise", "Level difference", "Rise over the whole length (m)", rise, 2, "1 in N means 1 m of rise for every N m of horizontal length: rise = length ÷ N."),
-        numPart("pct", "Gradient as %", "The same gradient as a percentage", pct, 1, "Percentage gradient = rise ÷ length × 100, which is 100 ÷ N."),
+        numPart("n", "Gradient 1 in N", "The gradient written as 1 in N: the value of N (a whole number)", L / rise, 0, "1 in N means 1 m of rise for every N m along, so N = horizontal length ÷ rise."),
+        numPart("pct", "Gradient as %", "The same gradient as a percentage", pct, 1, "Percentage gradient = rise ÷ length × 100."),
       ];
-      const ex = `**Rise:** ${L} ÷ ${N} = **${f(rise)} m**.\n\n**Percentage:** 100 ÷ ${N} = **${roundTo(pct, 1).toFixed(1)}%**.`;
-      return finish(`A road rises at a gradient of **1 in ${N}** over a horizontal length of **${L} m**. (1 in ${N} means 1 m of rise for every ${N} m along.)`,
-        parts, ex, "civ-set1", { tier, N, L }, [["_N", N], ["_L", L]],
-        ["Rise is the length divided by N.", "A percentage gradient is the rise over the length times 100."]);
+      const ex = `**N:** ${L} ÷ ${f(rise)} = **${N}**, so the gradient is 1 in ${N}.\n\n**Percentage:** ${f(rise)} ÷ ${L} × 100 = **${roundTo(pct, 1).toFixed(1)}%**.`;
+      return finish(`A road rises by **${f(rise)} m** over a horizontal length of **${L} m**.`,
+        parts, ex, "civ-set1", { tier, N, L, rise }, [["_rise", rise], ["_L", L]],
+        ["N is the horizontal length divided by the rise.", "A percentage gradient is the rise over the length times 100."]);
     }
     if (tier === "hard") {
       const N = rng.pick([20, 25, 40, 50, 100]), L = rng.int(10, 50) * 10, rise = L / N;
@@ -711,7 +711,11 @@ const ALT = {
     const V = p.T * p.C - p.r;
     return { v: V, len: V / (p.W * (p.t / 1000)), cpm: (p.T * p.C * p.price) / V, ok: YN((p.r * 100) / (p.T * p.C) <= p.allow) };
   },
-  "civ-set1": (p) => ({ rise: p.L * (1 / p.N), pct: (1 / p.N) * 100 }),
+  "civ-set1": (p) => {
+    // N from the shown rise and length, checked by counting whole N-metre runs; percentage by a different route (1 m per N m).
+    let n = 1; while (Math.abs(n * p.rise - p.L) > 1e-6 && n < 1000) n++;
+    return { n, pct: 100 / n };
+  },
   "civ-set2": (p) => {
     const rise = p.L * (1 / p.N);
     const F1 = p.up ? p.R0 + rise : p.R0 - rise;

@@ -35,7 +35,7 @@ Working backwards: volume placed = trucks delivered × truck size − left over.
 
 ## Levels, cut and fill, setting out
 
-A gradient of 1 in N means 1 m of rise per N m along: rise = length ÷ N. As a percentage it is 100 ÷ N.
+A gradient of 1 in N means 1 m of rise per N m along: rise = length ÷ N. As a percentage it is 100 ÷ N. If the rise and length are given, N = length ÷ rise and the percentage = rise ÷ length × 100.
 
 The formation level at the far end is the start level plus or minus the rise. Cut means the ground is above the formation (soil is dug out); fill means it is below. The depth is the difference between the two levels.
 
