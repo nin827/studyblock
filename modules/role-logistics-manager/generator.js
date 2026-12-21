@@ -118,15 +118,16 @@ function genEoq(rng, tier) {
         ["Put the figures in the formula, then the square root.", "Ordering cost plus holding cost at that size."]);
     }
     if (tier === "hard") {
-      const N = D / Q;
-      if (!isEx(N, 1)) continue;
+      const habit = 12 * S + (D * H) / 24, saving = habit - tc;
+      if (!isEx(habit, 2) || !isEx(saving, 2) || saving < 1) continue;
       const parts = [
         numPart("eoq", "EOQ", "Economic order quantity (units)", Q, 0, "Multiply two, the yearly demand and the cost per order, divide by the holding cost, and take the square root."),
-        numPart("n", "Orders per year", "Orders placed per year at the EOQ", N, 1, "Yearly demand divided by the order size."),
         numPart("tc", "Yearly cost", "Total yearly cost of ordering and holding at the EOQ ($)", tc, 2, "Ordering cost = orders a year times the cost per order. Holding = half the order size times the holding cost per unit."),
+        numPart("saving", "Yearly saving", "Yearly saving ($) compared with the current habit of ordering once a month (12 equal orders of the same yearly demand)", saving, 2, "Cost the monthly habit the same way: 12 orders, and half of one order's size held on average. Take the EOQ cost away from it."),
       ];
-      return finish(base, parts, `${exEoq}\n\n**Orders:** ${commas(D)} ÷ ${commas(Q)} = **${f(N)}** a year.\n\n${costTxt}`, "lgm-eoq2", { tier, D, S, H }, given,
-        ["EOQ first, then how many orders that means.", "Add the ordering and holding costs."]);
+      return finish(`${base} At present the warehouse orders once a month: **12 equal orders** a year.`, parts,
+        `${exEoq}\n\n${costTxt}\n\n**Monthly habit:** 12 × ${money(S)} = ${money(12 * S)}; each order is ${commas(D)} ÷ 12 = ${f(roundTo(D / 12, 2))} units, held on average at half that: ${f(roundTo(D / 24, 3))} × ${f(H)} = ${money((D * H) / 24)}; total ${money(habit)}.\n\n**Saving:** ${money(habit)} − ${money(tc)} = **${money(saving)}**.`, "lgm-eoq2", { tier, D, S, H }, [...given, ["_orders", 12]],
+        ["EOQ first, then the cost of ordering that size.", "Cost the monthly habit the same way, then compare the two yearly totals."]);
     }
     // expert: the supplier ships whole cases, so the order is rounded up
     const c = rng.pick([12, 20, 24, 25, 40, 48, 50, 60]);
@@ -376,10 +377,15 @@ function genPallet(rng, tier) {
     if (tier === "hard") {
       const N = rng.int(2 * pp, 14 * pp);
       if (!fracOk(N / pp)) continue;
-      const pals = Math.ceil(N / pp);
-      const parts = [pLayer, pPal, numPart("pals", "Pallets needed", `Pallets needed for an order of ${commas(N)} cartons (round up)`, pals, 0, "Divide the cartons ordered by the cartons per pallet, and round up.")];
-      return finish(`${prompt0} An order is **${commas(N)} cartons**.`, parts, `${exLayer}\n\n${exPal}\n\n**Pallets:** ${commas(N)} ÷ ${pp} = ${f(roundTo(N / pp, 2))}, round up to **${pals}**.`, "lgm-pal2", { tier, ...dimOf(cr), N }, [...givenC, ["_cartons", N]],
-        ["Layer, then pallet, then the order.", "Pallets round up."]);
+      const perLayerT = Math.floor(PAL_W / cr.l) * Math.floor(PAL_L / cr.w), turned = perLayerT * cr.layers, best = Math.max(pp, turned);
+      if (turned === pp || !fracOk(N / best)) continue;
+      const pals = Math.ceil(N / best);
+      const parts = [pPal,
+        numPart("turned", "Cartons if turned", "Cartons on a full pallet if every carton is turned a quarter turn (length along the 100 cm side)", turned, 0, "Swap the sides: the length now lies along the 100 cm side and the width along the 120 cm side. Count each way, rounded down, then multiply by the layers."),
+        numPart("pals", "Pallets needed", `Pallets needed for an order of ${commas(N)} cartons using the better of the two layouts (round up)`, pals, 0, "Use whichever layout holds more cartons on a pallet, divide the order by it and round up.")];
+      return finish(`${prompt0} For the last two parts only, the cartons may instead be turned a quarter turn (length along the ${PAL_W} cm side, width along the ${PAL_L} cm side), all the same way round. An order is **${commas(N)} cartons**.`, parts,
+        `${exLayer}\n\n${exPal}\n\n**Turned:** ${PAL_W} ÷ ${cr.l} = ${f(roundTo(PAL_W / cr.l, 2))}, so ${Math.floor(PAL_W / cr.l)}; ${PAL_L} ÷ ${cr.w} = ${f(roundTo(PAL_L / cr.w, 2))}, so ${Math.floor(PAL_L / cr.w)}; ${perLayerT} per layer × ${cr.layers} layers = **${turned}** cartons.\n\n**Pallets:** the better layout holds ${best}, and ${commas(N)} ÷ ${best} = ${f(roundTo(N / best, 2))}, round up to **${pals}**.`, "lgm-pal2", { tier, ...dimOf(cr), N }, [...givenC, ["_cartons", N]],
+        ["Layer, then pallet, as before.", "Turn the carton a quarter turn and count again, then use the better layout for the order."]);
     }
     // expert: trailers and utilisation
     const capT = rng.pick([20, 24, 26, 28, 30]), np = rng.int(capT + 2, 4 * capT);
@@ -432,6 +438,8 @@ function scanEoq(D, S, H) { // cheapest whole order size by trying them all
   for (let q = 1; q <= 6000; q++) { const c = (D / q) * S + (q / 2) * H; if (c < bc - 1e-12) { bc = c; best = q; } }
   return { q: best, tc: bc };
 }
+// yearly cost of n equal orders: n order costs, plus half of one order's size held at the yearly holding cost
+function yearCost(n, p) { let c = 0; for (let k = 0; k < n; k++) c += p.S; return c + (p.D / n / 2) * p.H; }
 const fitCount = (len, size) => { let n = 0, used = 0; while (used + size <= len) { used += size; n++; } return n; };
 const upTo = (target, unit) => { let k = 0; while (k * unit < target - 1e-9) k++; return k; };
 const perUnitLanded = (Q, Pc, d, F, cif) => {
@@ -445,7 +453,7 @@ const SS = (p) => { // shared safety-stock numbers, from the largest deviation
 
 const ALT = {
   "lgm-eoq1": (p) => { const s = scanEoq(p.D, p.S, p.H); return { eoq: s.q, tc: s.tc }; },
-  "lgm-eoq2": (p) => { const s = scanEoq(p.D, p.S, p.H); return { eoq: s.q, n: p.D / s.q, tc: s.tc }; },
+  "lgm-eoq2": (p) => { const s = scanEoq(p.D, p.S, p.H); return { eoq: s.q, tc: s.tc, saving: yearCost(12, p) - s.tc }; },
   "lgm-eoq3": (p) => {
     const s = scanEoq(p.D, p.S, p.H), size = upTo(s.q, p.c) * p.c, tcb = (p.D / size) * p.S + (size / 2) * p.H;
     return { eoq: s.q, size, tcb, extra: tcb - s.tc };
@@ -477,7 +485,10 @@ const ALT = {
     return { a, b, adj: p.slow === "A" ? adjA : adjB, verdict: `${a < b ? "Supplier A" : "Supplier B"} | ${adjA < adjB ? "Supplier A" : "Supplier B"}` };
   },
   "lgm-pal1": (p) => { const c = palletCount(p); return { pal: c.pp, pals: upTo(p.N, c.pp) }; },
-  "lgm-pal2": (p) => { const c = palletCount(p); return { layer: c.layer, pal: c.pp, pals: upTo(p.N, c.pp) }; },
+  "lgm-pal2": (p) => {
+    const c = palletCount(p), t = fitCount(PAL_W, p.l) * fitCount(PAL_L, p.w) * fitCount(p.Hm, p.h);   // turned: swap which side the length lies along
+    return { pal: c.pp, turned: t, pals: upTo(p.N, Math.max(c.pp, t)) };
+  },
   "lgm-pal3": (p) => {
     const c = palletCount(p), np = upTo(p.N, c.pp), tr = upTo(np, p.capT);
     return { pal: c.pp, pals: np, trailers: tr, util: (np * 100) / (tr * p.capT) };

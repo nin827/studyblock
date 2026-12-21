@@ -21,7 +21,7 @@ Try each person in turn as the one who took it, and mark which statements would 
 
 ## Records and patterns
 
-A steady pattern rises by the same step each time. Find the step from entries that agree, then the odd one is the entry that does not fit. Percentage above = (recorded − expected) ÷ expected × 100.
+A steady pattern rises by the same step each time. Find the step from entries that agree, then the odd one is the entry that does not fit. The total of a steady series = number of entries × (first + last) ÷ 2, which gives what should have been paid.
 
 For first digits, look at the leading digit only. Share = count ÷ total × 100. Expected count = stated share × batch size. A band of 25% means 25% of the expected count, above and below; "more than" means strictly more.
 

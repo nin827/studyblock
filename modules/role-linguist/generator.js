@@ -7,10 +7,11 @@ import { fmtNum } from "../../js/lib/mathutil.js";
 // Subtopics (Editor: agreement-edit, readability; Translator: word-building, made-up-language):
 //   agreement-edit    numbered words, one wrong: which word, the fix, the rule (segmented Rule | Fix)
 //   readability       made-up Plain Index = ASL + 10 x ASW from word / sentence / syllable counts
-//   word-building     build a word from stated pieces (spelling rules stated), meaning, word class;
+//   word-building     build a word from stated pieces (spelling rules stated), meaning, a second word from another
+//                     root (hard: same suffix; expert: same prefix and suffix, a different spelling rule), word class;
 //                     expert-plus decodes a coined word back into prefix | suffix and root
 //   made-up-language  a made-up language with stated order, plural, past and negation rules
-// Tiers: medium = 2 parts, hard = 3, expert = 3-4, expert-plus = 4 (hardest, backwards, judgement).
+// Tiers: medium = 2 parts, hard = 3, expert = 3-4 (agreement-edit: 4, with the controlling word), expert-plus = 4 (hardest, backwards, judgement).
 // English is British. Every rule a part depends on is stated in its prompt.
 
 // ---------- helpers ----------
@@ -125,7 +126,7 @@ function bSV(rng, kind) {
   const wrong = pl ? V.s : V.p;
   const wr = wrong === fix ? (pl ? V.s : V.p) : wrong;
   return {
-    words, idx, wrong: wr, fix, rule: "sv", dir: pl ? "plur" : "sing",
+    words, idx, wrong: wr, fix, rule: "sv", dir: pl ? "plur" : "sing", ctl: kind === "plain" ? 2 : kind === "eachof" ? 0 : 1,
     info: { subj, pl },
     why: `The subject is "${subj}", which counts as ${plural(pl)}${extra}, so the verb must be ${plural(pl)}: **${fix}**, not ${wr}.`,
   };
@@ -141,7 +142,7 @@ function bTn(rng, two) {
   const second = two && rng.next() < 0.5;
   const idx = second ? i2 : i1, v = second ? v2 : v1;
   return {
-    words, idx, wrong: v.pres, fix: v.past, rule: "tn", dir: "past",
+    words, idx, wrong: v.pres, fix: v.past, rule: "tn", dir: "past", ctl: adv.length === 3 ? -1 : adv.length - 1,   // "Two days ago," has no single head: redrawn for the controller part
     info: { adv: adv.join(" ") },
     why: `"${adv.join(" ").replace(/,$/, "")}" puts the whole sentence in the past, so **${v.past}** is needed, not ${v.pres}.`,
   };
@@ -153,7 +154,7 @@ function bDm(rng) {
   const wrong = pl ? (far ? "that" : "this") : (far ? "those" : "these");
   const noun = pl ? np : ns;
   return {
-    words: [name, verb, dem, adj, noun, ...rest], idx: 2, wrong, fix: dem, rule: "dm", dir: pl ? "plur" : "sing",
+    words: [name, verb, dem, adj, noun, ...rest], idx: 2, wrong, fix: dem, rule: "dm", dir: pl ? "plur" : "sing", ctl: 4,
     info: { pl, far, noun },
     why: `"${noun}" is ${plural(pl)}, so the ${far ? "far" : "near"} determiner is **${dem}**, not ${wrong}.`,
   };
@@ -164,7 +165,7 @@ function bPr(rng) {
   const sw = subj.split(" ");
   return {
     // themselves is the only plural reflexive here; two singular ones differ in gender.
-    words: [...sw, verb, refl, ...rest], idx: sw.length + 1, wrong, fix: refl, rule: "pr",
+    words: [...sw, verb, refl, ...rest], idx: sw.length + 1, wrong, fix: refl, rule: "pr", ctl: sw.length - 1,
     dir: refl === "themselves" ? "plur" : wrong === "themselves" ? "sing" : "gend",
     info: { subj },
     why: `The pronoun must match "${subj}": **${refl}**, not ${wrong}.`,
@@ -173,7 +174,7 @@ function bPr(rng) {
 function bAp(rng) {
   const det = rng.pick(APD), n = rng.pick(APN), vp = rng.pick(APV);
   return {
-    words: [det, n + "s", ...vp], idx: 1, wrong: n + "'s", fix: n + "s", rule: "ap", dir: "rm",
+    words: [det, n + "s", ...vp], idx: 1, wrong: n + "'s", fix: n + "s", rule: "ap", dir: "rm", ctl: 0,
     info: { kind: "plural", base: n },
     why: `A plain plural takes no apostrophe: **${n}s** (the apostrophe would show possession).`,
   };
@@ -181,7 +182,7 @@ function bAp(rng) {
 function bIts(rng) {
   const [n, v, part] = rng.pick(ITS);
   return {
-    words: ["The", n, v, "its", part], idx: 3, wrong: "it's", fix: "its", rule: "ap", dir: "rm",
+    words: ["The", n, v, "its", part], idx: 3, wrong: "it's", fix: "its", rule: "ap", dir: "rm", ctl: 1,
     info: { kind: "its", base: n },
     why: "\"its\" (belonging to it) takes no apostrophe; \"it's\" means \"it is\" or \"it has\".",
   };
@@ -200,7 +201,8 @@ function genAgree(rng, tier) {
   const expert = [...hard, () => bAp(rng), () => bIts(rng)];
   const plus = [() => bSV(rng, "coll"), () => bSV(rng, "collatt"), () => bSV(rng, "eachof"), () => bSV(rng, "attractor"), () => bTn(rng, true), () => bDm(rng), () => bPr(rng), () => bAp(rng), () => bIts(rng)];
   const pool = { medium, hard, expert, "expert-plus": plus }[tier];
-  const E = rng.pick(pool)();
+  let E = rng.pick(pool)();
+  if (tier === "expert") while (E.ctl < 0) E = rng.pick(pool)();   // expert asks which word controls the form: needs a single one
   const shownErr = E.words.map((w, i) => (i === E.idx ? E.wrong : w));
   let sentences, es;
   if (tier === "expert-plus") {
@@ -236,16 +238,25 @@ function genAgree(rng, tier) {
     ? choicePart("sent", "Faulty sentence", "Which sentence contains the wrong word?", `Sentence ${es + 1}`, sentences.map((_, k) => `Sentence ${k + 1}`),
       "Apply the stated conventions to every sentence. Only one sentence breaks them.")
     : null;
+  let ctlPart = null;
+  if (tier === "expert") {
+    // drawn after every other draw: the controlling word plus the faulty word itself and up to three other words
+    const others = rng.shuffle([...Array(E.words.length).keys()].filter((i) => i !== E.ctl && i !== E.idx)).slice(0, 3);
+    const all = [E.ctl, E.idx, ...others].sort((a, b) => a - b);
+    ctlPart = choicePart("ctl", "Controlling word", "Which word decides the correct form of the wrong word?", `Word ${E.ctl + 1}`, all.map((i) => `Word ${i + 1}`),
+      "Find the word the faulty word has to agree with; words in between do not count.");
+  }
   let parts;
   if (tier === "medium") parts = [wordPart, fixPart];
   else if (tier === "hard") parts = [wordPart, fixPart, ruleChoice];
-  else if (tier === "expert") parts = [wordPart, fixPart, ruleSeg];
+  else if (tier === "expert") parts = [wordPart, fixPart, ruleSeg, ctlPart];
   else parts = [sentPart, wordPart, fixPart, ruleSeg];
 
   const exp = [];
   if (tier === "expert-plus") exp.push(`The wrong word is in **Sentence ${es + 1}**.`);
   exp.push(`**Word ${E.idx + 1}** (${E.wrong}) is wrong. ${E.why}`);
   exp.push(`Rule: **${RULE[E.rule]}**. Fix: **${FIXD[E.dir]}**.`);
+  if (ctlPart) exp.push(`The word that decides the form is **Word ${E.ctl + 1}** (${E.words[E.ctl].replace(/,$/, "")}).`);
   const total = sentences.reduce((s, x) => s + x.length, 0);
   return {
     prompt, parts, explanation: exp.join("\n\n"),
@@ -418,11 +429,21 @@ const CANDS = (() => {
     expert: all.filter((c) => c.change), "expert-plus": all.filter((c) => c.two),
   };
 })();
+// which spelling rule a root + suffix join triggers (null = none); hard and expert word-building build a second word from it
+const spellRule = (R, suf) => {
+  if (!suf) return null;
+  if ("aeiou".includes(suf[0])) return R.r.endsWith("e") ? "drop-e" : R.dbl ? "double" : null;
+  return (suf === "ness" || suf === "ly") && /[^aeiou]y$/.test(R.r) ? "y-to-i" : null;
+};
+// second roots that take the candidate's own affix key: hard needs one that changes spelling, expert one that changes it by a different rule
+const roots2 = (c, differ) => ROOTS.filter((R2) => R2.r !== c.R.r && R2.ok.includes(c.key) && spellRule(R2, c.suf) && (!differ || spellRule(R2, c.suf) !== spellRule(c.R, c.suf)));
+CANDS.hardW = CANDS.hard.filter((c) => c.suf && !c.pre && roots2(c, false).length);
+CANDS.expertW = CANDS.expert.filter((c) => roots2(c, true).length);
 const SPELL = "**Spelling rules:** (1) a final **e** is dropped before a suffix that starts with a vowel (use + able = usable); (2) a final **y** after a consonant becomes **i** before -ness and -ly (happy + ness = happiness); (3) the final consonant of run, swim, win, plan, shop, stop and begin is doubled before a vowel suffix (run + er = runner). Otherwise just join the pieces.";
 const glossLine = (k) => `- **${AFF[k][0]}** (${AFF[k][2]}): ${AFF[k][1]}`;
 
 function genWord(rng, tier) {
-  const c = rng.pick(CANDS[tier]);
+  const c = rng.pick(tier === "hard" ? CANDS.hardW : tier === "expert" ? CANDS.expertW : CANDS[tier]);
   const { R, key, pre, suf } = c;
   const word = joinW(R, pre, suf);
   const meaning = meaningOf(R, key), pos = posOf(R, suf);
@@ -456,17 +477,28 @@ function genWord(rng, tier) {
   const used = [pre, suf].filter(Boolean);
   const extra = tier === "medium" ? [rng.pick(pre ? SUF_KEYS : PRE_KEYS)] : [rng.pick(PRE_KEYS.filter((k) => k !== pre)), rng.pick(SUF_KEYS.filter((k) => k !== suf))];
   const decoyRoot = [rng.pick(ROOTS.filter((x) => x.r !== R.r))];
-  const lines = [...rng.shuffle([...used, ...extra]).map(glossLine), ...rng.shuffle([R, ...decoyRoot]).map((x) => `- **${x.r}** (root, ${x.pos})`)];
+  const affLines = rng.shuffle([...used, ...extra]).map(glossLine);
+  const rootLines = rng.shuffle([R, ...decoyRoot]).map((x) => `- **${x.r}** (root, ${x.pos})`);
+  const lines = [...affLines, ...rootLines];
+  let R2 = null, word2 = null;
+  if (tier !== "medium") {
+    R2 = rng.pick(roots2(c, tier === "expert"));   // drawn after every other draw
+    word2 = joinW(R2, pre, suf);
+    if (!rootLines.some((l) => l.startsWith(`- **${R2.r}**`))) lines.push(`- **${R2.r}** (root, ${R2.pos})`);
+  }
   const piece = [pre ? `**${pre}-**` : null, `**${R.r}**`, suf ? `**-${suf}**` : null].filter(Boolean).join(" + ");
   const parts = [textPart("word", "Word", "Type the word you build", word, hy, "Join the pieces in order: prefix, root, suffix" + (tier === "expert" ? ", then apply the spelling rules." : "."))];
   parts.push(meaningPart);
-  if (tier !== "medium") parts.push(choicePart("pos", "Word class", "Which word class is the word?", pos, POS_CH, posHint));
-  if (tier === "expert") parts.push(numPart("letters", "Letters", "Number of letters in the word", word.length, "Spell the finished word out and count every letter."));
+  if (tier === "expert") parts.push(choicePart("pos", "Word class", "Which word class is the word?", pos, POS_CH, posHint));
+  if (tier !== "medium") {
+    const hy2 = pre ? [pre + "-" + joinW(R2, null, suf)] : [];
+    parts.push(textPart("word2", "Second word", tier === "expert" ? `Now build the word from the root **${R2.r}** with the same ${pre ? `prefix (${pre}-) and ` : ""}suffix (-${suf}) (apply the spelling rules)` : `Using the same suffix (-${suf}), build the word from the root **${R2.r}** (apply the spelling rules)`, word2, hy2, "Join the pieces in order, then apply the spelling rules to the new root: its ending may behave differently."));
+  }
   return {
-    prompt: `Glossary for this exercise:\n\n${lines.join("\n")}\n\n${tier === "expert" ? SPELL + "\n\n" : ""}Build the word ${piece} (prefix, root, suffix in that order).`,
+    prompt: `Glossary for this exercise:\n\n${lines.join("\n")}\n\n${tier !== "medium" ? SPELL + "\n\n" : ""}Build the word ${piece} (prefix, root, suffix in that order).${tier === "hard" ? ` Then build a second word from the root **${R2.r}** with the same suffix.` : tier === "expert" ? ` Then build a second word from the root **${R2.r}** with the same ${pre ? "prefix and " : ""}suffix.` : ""}`,
     parts,
-    explanation: `${piece.replace(/\*\*/g, "")} gives **${word}**${c.change ? " after the spelling rules" : ""}. Meaning: **${meaning}**. Word class: **${pos}**.` + (tier === "expert" ? ` It has **${word.length}** letters.` : ""),
-    params: { kind: "word", tier, root: R.r, pp: R.pp, dbl: R.dbl, rpos: R.pos, pre, suf, key },
+    explanation: `${piece.replace(/\*\*/g, "")} gives **${word}**${c.change ? " after the spelling rules" : ""}. Meaning: **${meaning}**. Word class: **${pos}**.` + (tier !== "medium" ? ` With the root **${R2.r}** the same pieces give **${word2}**${spellRule(R2, suf) ? ` (spelling rule: ${spellRule(R2, suf)})` : ""}.` : ""),
+    params: { kind: "word", tier, root: R.r, pp: R.pp, dbl: R.dbl, rpos: R.pos, pre, suf, key, ...(R2 ? { root2: R2.r, dbl2: R2.dbl } : {}) },
     hints: ["Use only the pieces named in the question; the other glossary entries are not needed.", "The meaning combines the root with the prefix and suffix meanings."],
   };
 }
@@ -695,6 +727,17 @@ function verifyAgree(q, a) {
   if (!textIs(a, "fix", p.fix, [p.fix + "."])) return false;
   if (has("rule") && strOf(a, "rule") !== RULE[p.rule]) return false;
   if (has("rulefix") && strOf(a, "rulefix") !== `${RULE[p.rule]} | ${FIXD[p.dir]}`) return false;
+  if (has("ctl")) {
+    // the controlling word found from a rule table (subject noun, time word, noun, owner noun), not from the builder
+    const at = (w) => s.findIndex((x, k) => k !== p.ei && x.toLowerCase().replace(/[.,]$/, "") === String(w).toLowerCase());
+    let c = -1;
+    if (p.rule === "sv") c = at(i.subj);
+    else if (p.rule === "tn") c = s.findIndex((x) => ["yesterday", "week", "night", "year"].includes(x.toLowerCase().replace(/,$/, "")));
+    else if (p.rule === "dm") c = at(i.noun);
+    else if (p.rule === "pr") c = at(i.subj.split(" ").pop());
+    else if (p.rule === "ap") c = i.kind === "its" ? at(i.base) : 0;
+    if (c < 0 || strOf(a, "ctl") !== `Word ${c + 1}`) return false;
+  }
   return true;
 }
 
@@ -749,7 +792,19 @@ function verifyWord(q, a) {
   if (strOf(a, "meaning") !== meaning) return false;
   if (has("pos") && strOf(a, "pos") !== pos) return false;
   if (has("word") && !textIs(a, "word", word, p.pre ? [`${p.pre}-${joinV(p.root, p.dbl, null, p.suf)}`] : [])) return false;
-  if (has("letters") && !numIs(a, "letters", word.length)) return false;
+  if (has("word2")) {
+    // second word by the stated rules, with a separate rule finder; expert must use a different rule from the first word
+    if (!p.root2 || p.root2 === p.root || !p.suf) return false;
+    const w2 = joinV(p.root2, p.dbl2, p.pre, p.suf);
+    const rl = (root, dbl) => {
+      if (/^[aeiou]/.test(p.suf)) return /e$/.test(root) ? "e" : dbl ? "d" : "";
+      return /[^aeiou]y$/.test(root) && (p.suf === "ness" || p.suf === "ly") ? "y" : "";
+    };
+    if (!rl(p.root2, p.dbl2)) return false;
+    if (p.tier === "expert" && rl(p.root2, p.dbl2) === rl(p.root, p.dbl)) return false;
+    if (p.tier === "hard" && p.pre) return false;
+    if (!textIs(a, "word2", w2, p.pre ? [`${p.pre}-${joinV(p.root2, p.dbl2, null, p.suf)}`] : [])) return false;
+  }
   if (has("root") && !textIs(a, "root", p.root)) return false;
   if (has("affixes") && strOf(a, "affixes") !== `${p.pre}- | -${p.suf}`) return false;
   if (p.tier === "expert-plus" && !(p.pre && p.suf)) return false;

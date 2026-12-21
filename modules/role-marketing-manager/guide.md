@@ -11,6 +11,8 @@ Marketing scenarios chain simple steps, so work in order and keep the units stra
 
 Each stage is a percentage of the stage before: clicks = views × click-through rate, trials = clicks × trial rate, paying customers = trials × paying rate. Cost per customer = total cost ÷ paying customers.
 
+With fewer ad views, every stage shrinks by the same share, so winning the same paying customers needs a higher paying rate: old rate ÷ the share of views kept. The most the views could cost per 1,000 = total first-month margin (customers × margin each) ÷ the thousands of views shown.
+
 Working backwards, divide instead: trials needed = goal ÷ paying rate, clicks needed = trials ÷ trial rate, views needed = clicks ÷ click-through rate. Round up at every stage and use the whole number in the next step. The cost of views = views ÷ 1,000 × the price per 1,000 views.
 
 ## Acquisition cost and payback

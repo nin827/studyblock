@@ -17,7 +17,7 @@ Change on last year (%) = (new − last year) ÷ last year × 100. With two cars
 
 Expected claims = policies × chance of a claim. Claims cost = expected claims × average claim. Loss ratio = claims cost ÷ premiums × 100, where premiums = policies × average premium.
 
-Combined ratio = loss ratio + expense ratio. Under 100% means an underwriting profit. Underwriting result = premiums − claims − expenses.
+Combined ratio = loss ratio + expense ratio. Under 100% means an underwriting profit. Underwriting result = premiums − claims − expenses (expenses are a percentage of premiums). The most claims the premiums can pay for = (premiums − expenses) ÷ average claim, rounded down.
 
 To break even on a target combined ratio: affordable loss ratio = target − expense ratio; premium needed = expected claim per policy ÷ affordable loss ratio, rounded up when asked. Rate rise = (needed − current) ÷ current × 100.
 

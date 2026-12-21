@@ -182,8 +182,11 @@ function genPoll(rng, tier) {
     const exC = `**Clear?** twice the margin is ${f(2 * moe)}; the lead ${lead} ${clear ? "is more than that" : "is not more than that"}: **${YN(clear)}**.`;
     if (tier === "medium") return finish(base, [pM, pC], `${exM}\n\n${exL}\n\n${exC}`, "jr-po1", { tier, n, a, b }, given,
       ["Margin first, then the lead between the two shares.", "A lead is clear only if it beats twice the margin."]);
-    if (tier === "hard") return finish(base, [pL, pM, pC], `${exL}\n\n${exM}\n\n${exC}`, "jr-po2", { tier, n, a, b }, given,
-      ["The lead is a gap in points; the margin comes from the sample size.", "Compare the lead with double the margin."]);
+    const minLead = Math.floor(2 * moe) + 1;
+    const pMin = numPart("minlead", "Smallest clear lead", "Smallest whole-point lead that would count as clear at this poll size", minLead, 0, "Twice the margin is the bar; the lead has to be above it, in whole points.");
+    const exMin = `**Smallest clear lead:** twice the margin is ${f(2 * moe)}, and the lead must be above that, so **${minLead}** points.`;
+    if (tier === "hard") return finish(base, [pM, pC, pMin], `${exM}\n\n${exL}\n\n${exC}\n\n${exMin}`, "jr-po2", { tier, n, a, b }, given,
+      ["The margin comes from the sample size; the lead is the gap between the two shares.", "Twice the margin is the bar; the lead has to be above it, in whole points."]);
     const T = roundTo(moe * rng.pick([0.5, 0.6, 0.7, 0.8]), 1);
     if (T < 1 || T >= moe) continue;
     const t10 = Math.round(T * 10), exact = 1e6 / (t10 * t10), need = Math.ceil(exact - 1e-9), fr = exact - Math.floor(exact);
@@ -191,11 +194,10 @@ function genPoll(rng, tier) {
     const extra = need - n;
     if (extra < 20) continue;
     const parts = [
-      pM, pC,
+      pM, pC, pMin,
       numPart("need", "Poll size needed", `The editor wants a margin of error of no more than **${f(T)}** points. Smallest number of people to ask (round up to a whole person)`, need, 0, "Rearrange the margin rule to get n, then round up so the margin is no bigger than the target."),
-      numPart("extra", "Extra people", "How many more people than this poll must be asked", extra, 0, "Needed size minus the size of this poll."),
     ];
-    return finish(base, parts, `${exM}\n\n${exC}\n\n**Poll size:** n = (100 ÷ ${f(T)})² = ${f(roundTo(exact, 2))}, rounded up to **${need}**.\n\n**Extra:** ${need} − ${n} = **${extra}**.`,
+    return finish(base, parts, `${exM}\n\n${exC}\n\n${exMin}\n\n**Poll size:** n = (100 ÷ ${f(T)})² = ${f(roundTo(exact, 2))}, rounded up to **${need}**.`,
       "jr-po3", { tier, n, a, b, T }, [...given, ["_target", T]],
       ["Margin and lead as before; then turn the margin rule round to find n.", "Rounding up keeps the margin at or below the target."]);
   }
@@ -237,18 +239,38 @@ function genPage(rng, tier) {
     const exC = `**Cut:** ${commas(L)} − ${space} = **${cut}** words.`;
     if (tier === "medium") return finish(base, [pS, pC], `${exS}\n\n${exC}`, "jr-pg1", { tier, C, W, R, L }, given,
       ["Total words on the page first, then take away the fixed items.", "The cut is whatever the story is over by."]);
-    const wpm = rng.pick([180, 200, 220, 240, 250, 260]), rt = space / wpm;
+    // hard / expert: the page also carries a picture that takes P% of the column space; the words to cut are measured against
+    // the space left once the picture is in, and "nopic" asks how much would still have to go without it.
+    const layout = (P) => {
+      const pic = (C * W * P) / 100;
+      if (!Number.isInteger(pic) || pic === cut) return null;
+      const sp = C * W - pic - R, Ln = sp + cut;
+      const nopic = Math.max(0, Ln - (C * W - R));
+      return { pic, sp, Ln, nopic };
+    };
+    const layoutTxt = (P, pic) => ` The page also carries a picture that takes **${P}%** of the column space.`;
+    const pSp = (sp) => numPart("space", "Space for text", "Words of story text the page can hold once the picture is in (whole words)", sp, 0, "Columns times words per column, less the picture and the words taken by the headline and credits.");
+    const pCt = (cutW) => numPart("cut", "Words to cut", "Words that must be cut from the story (whole words)", cutW, 0, "The story's length less the space available for text.");
+    const pNo = (nopic) => numPart("nopic", "Cut without the picture", "Words that would still have to be cut if the picture were dropped, using the whole column space (0 if the story would fit)", nopic, 0, "Without the picture the space is the columns' words less the headline and credits only; the story only needs cutting if it is longer than that.");
+    const exLay = (P, ly) => `**Space:** ${C} × ${W} = ${C * W}; the picture takes ${P}% = ${ly.pic}; ${C * W} − ${ly.pic} − ${R} = **${ly.sp}** words.\n\n**Cut:** ${commas(ly.Ln)} − ${ly.sp} = **${cut}** words.\n\n**Without the picture:** space would be ${C * W} − ${R} = ${C * W - R}; ${commas(ly.Ln)} − ${C * W - R} = ${ly.Ln - (C * W - R)}, so **${ly.nopic}**${ly.nopic === 0 ? " (it would fit)" : ""}.`;
+    const baseOf = (ly) => `A newspaper page has **${C} columns**, each holding **${W} words**. The headline, byline and picture credits take **${R} words** of that space, and a story of **${commas(ly.Ln)} words** has to fit in what is left.`;
+    const givenOf = (P, ly) => [["_cols", C], ["_words", W], ["_reserved", R], ["_length", ly.Ln], ["_picture", P]];
+    if (tier === "hard") {
+      const P = rng.pick([10, 15, 20, 25]), ly = layout(P);
+      if (!ly) continue;
+      return finish(baseOf(ly) + layoutTxt(P), [pSp(ly.sp), pCt(cut), pNo(ly.nopic)], exLay(P, ly), "jr-pg2", { tier, C, W, R, L: ly.Ln, P }, givenOf(P, ly),
+        ["Take the picture's share of all the columns' words off the page first, then the headline and credits.", "For the last part, redo the layout with no picture at all and compare with the story's length."]);
+    }
+    const wpm = rng.pick([180, 200, 220, 240, 250, 260]), rt = space / wpm;   // kept only so the time-zone draws below stay as they were
     if (nearHalf(rt, 1, 0.08)) continue;
-    const pT = numPart("read", "Reading time", `Reading time of the trimmed story at **${wpm} words a minute** (minutes)`, rt, 1, "The trimmed story is exactly as long as the space; divide that by the reading speed.");
-    const exT = `**Reading time:** the trimmed story is ${space} words, ${space} ÷ ${wpm} = **${f(roundTo(rt, 1))}** minutes.`;
-    if (tier === "hard") return finish(base, [pS, pC, pT], `${exS}\n\n${exC}\n\n${exT}`, "jr-pg2", { tier, C, W, R, L, wpm }, [...given, ["_wpm", wpm]],
-      ["Space, then cut; the trimmed story fills the space exactly.", "Reading time uses the trimmed length, not the original."]);
     const local = rng.int(9 * 12, 17 * 12) * 5, news = local + diff;
     if (news < 0 || news > 1439) continue;
+    const P = rng.pick([10, 15, 20, 25]), ly = layout(P);
+    if (!ly) continue;
     const pN = timePart("news", "Newsroom time", `The correspondent (${utcLabel(K)}) files the story at **${hhmm(local)}** local time. What time is it then in the newsroom (${utcLabel(N)})?`, news, "Add the difference between the newsroom offset and the local offset to the local time.");
-    return finish(base, [pS, pC, pT, pN], `${exS}\n\n${exC}\n\n${exT}\n\n**Newsroom time:** ${hhmm(local)} ${diff >= 0 ? "+" : "−"} ${f(Math.abs(diff) / 60)} h = **${hhmm(news)}**.`,
-      "jr-pg3", { tier, C, W, R, L, wpm, K, N, local }, [...given, ["_wpm", wpm]],
-      ["Do the page sums first; the time zone part is separate.", "Zones ahead of UTC are later in the day than zones behind it."]);
+    return finish(baseOf(ly) + layoutTxt(P), [pSp(ly.sp), pCt(cut), pNo(ly.nopic), pN], `${exLay(P, ly)}\n\n**Newsroom time:** ${hhmm(local)} ${diff >= 0 ? "+" : "−"} ${f(Math.abs(diff) / 60)} h = **${hhmm(news)}**.`,
+      "jr-pg3", { tier, C, W, R, L: ly.Ln, P, K, N, local }, givenOf(P, ly),
+      ["Do the page sums first, with the picture; the time zone part is separate.", "Zones ahead of UTC are later in the day than zones behind it."]);
   }
   return tooMany();
 }
@@ -279,14 +301,17 @@ function genAvg(rng, tier) {
     const exMed = `**Median:** in order ${srt.join(", ")}; the middle one is **${median}**.`;
     if (tier === "medium") return finish(base, [pMean, pMed], `${exMean}\n\n${exMed}`, "jr-av1", { tier, vals }, given,
       ["Mean uses every value; median uses only the middle one.", "Sort the list before picking the median."]);
-    const pB = numPart("below", "Below the mean", "How many of the salaries are below the mean", below, 0, "Compare each salary with the mean and count the lower ones.");
-    const exB = `**Below the mean:** ${vals.filter((v) => v < mean).sort((x, y) => x - y).join(", ")} are under ${f(m1)}, so **${below}**.`;
-    if (tier === "hard") return finish(base, [pMean, pMed, pB], `${exMean}\n\n${exMed}\n\n${exB}`, "jr-av2", { tier, vals }, given,
-      ["Mean and median first; the count needs the mean.", "Count salaries that are strictly lower than the mean."]);
+    const maxOther = Math.max(...vals.filter((v, q) => q !== vals.indexOf(top)));
+    const drop = total - n * median;
+    if (tier !== "expert-plus" && drop >= top - maxOther) continue;
+    const pDrop = numPart("drop", "Fall needed", "How far (in $ thousands) the highest salary would have to fall for the mean to equal the median", drop, 0, "The mean equals the median when the total equals the number of people times the median; the highest salary has to lose the difference.");
+    const exDrop = `**Fall needed:** the total would have to be ${n} × ${median} = ${n * median}, so the highest salary falls by ${total} − ${n * median} = **${drop}** ($${drop}k); it stays the highest, so the median is unchanged.`;
+    if (tier === "hard") return finish(base, [pMean, pMed, pDrop], `${exMean}\n\n${exMed}\n\n${exDrop}`, "jr-av2", { tier, vals }, given,
+      ["Mean and median first; then ask what total would make the mean equal the median.", "Only the highest salary changes, so the whole difference in totals comes off it."]);
     if (tier === "expert") {
       const head = headMean ? m1 : median;
       const pW = { id: "which", label: "Release used", ask: `Which figure is the quoted average of **$${f(head)}k**?`, answerType: "choice", answer: headMean ? "Mean" : "Median", choices: ["Mean", "Median"], hint: "Compare the quoted figure with the mean and the median you found." };
-      return finish(`${base} The press release says "the average salary is $${f(head)}k".`, [pMean, pMed, pB, pW], `${exMean}\n\n${exMed}\n\n${exB}\n\n**Release:** $${f(head)}k is the **${headMean ? "mean" : "median"}**.`,
+      return finish(`${base} The press release says "the average salary is $${f(head)}k".`, [pMean, pMed, pDrop, pW], `${exMean}\n\n${exMed}\n\n${exDrop}\n\n**Release:** $${f(head)}k is the **${headMean ? "mean" : "median"}**.`,
         "jr-av3", { tier, vals, head }, [...given, ["_quoted", head]],
         ["The two figures differ clearly, so only one can match.", "A single very high salary pulls the mean up, not the median."]);
     }
@@ -335,12 +360,26 @@ const normTime = (s) => String(s).trim().replace(".", ":").replace(/^(\d):/, "0$
 
 const relChange = (a, b) => (b / a - 1) * 100;
 const moeOf = (n) => 100 * Math.sqrt(1 / n);
+// smallest whole lead L with L > 2 x 100 / sqrt(n), found by whole numbers: L^2 x n > 40000
+const minLeadFor = (n) => { let L = 0; while (L * L * n <= 40000) L++; return L; };
 const needBy = (T) => { let n = 1; while (moeOf(n) > T + 1e-9) n++; return n; };
 const spaceBy = (C, W, deduct) => { let s = 0; for (let c = 0; c < C; c++) s += W; return s - deduct; };
+// both layouts word by word: with the picture (P% of every column) and with none
+function pageBoth(p) {
+  let withPic = -p.R, without = -p.R;
+  for (let c = 0; c < p.C; c++) { withPic += p.W - (p.W * p.P) / 100; without += p.W; }
+  return { space: withPic, cut: p.L - withPic, nopic: Math.max(0, p.L - without) };
+}
 const toUtc = (local, K) => local - Math.round(K * 60);
 const fromUtc = (utc, N) => utc + Math.round(N * 60);
 const meanOf = (a) => { let s = 0, k = 0; for (const x of a) { s += x; k++; } return s / k; };
 const medianOf = (a) => { const s = a.slice().sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+// lower the highest salary $1k at a time until the mean is no longer above the median (checks it stays the top one)
+function dropNeeded(vals) {
+  const md = medianOf(vals), v = vals.slice(), k = v.indexOf(Math.max(...vals)), others = Math.max(...vals.filter((_, i) => i !== k));
+  let d = 0; while (meanOf(v) > md + 1e-9) { v[k] -= 1; d++; }
+  return v[k] >= others ? d : NaN;
+}
 const ratesRounded = (p) => [roundTo(rate1(p.x1, p.p1), 1), roundTo(rate1(p.x2, p.p2), 1)];
 
 const ALT = {
@@ -355,28 +394,25 @@ const ALT = {
     return { ratechg: relChange(r1, r2), pp: p.s2 - p.s1, rel: relChange(p.s1, p.s2), headline: `Resolution rate ${d} ${Math.abs(p.s2 - p.s1)} percentage points` };
   },
   "jr-po1": (p) => { const m = moeOf(p.n); return { moe: m, clear: YN(p.a - p.b > 2 * m) }; },
-  "jr-po2": (p) => { const m = moeOf(p.n); return { lead: p.a - p.b, moe: m, clear: YN(p.a - p.b > m + m) }; },
-  "jr-po3": (p) => { const m = moeOf(p.n), need = needBy(p.T); return { moe: m, clear: YN(p.a - p.b > 2 * m), need, extra: need - p.n }; },
+  "jr-po2": (p) => { const m = moeOf(p.n); return { moe: m, clear: YN(p.a - p.b > m + m), minlead: minLeadFor(p.n) }; },
+  "jr-po3": (p) => { const m = moeOf(p.n); return { moe: m, clear: YN(p.a - p.b > 2 * m), minlead: minLeadFor(p.n), need: needBy(p.T) }; },
   "jr-po4": (p) => {
     const m1 = moeOf(p.n), m2 = moeOf(p.n2), ch = p.a2 - p.a1;
     return { moe2: m2, change: ch, comb: m1 + m2, real: YN(Math.abs(ch) > m1 + m2) };
   },
   "jr-pg1": (p) => { const s = spaceBy(p.C, p.W, p.R); return { space: s, cut: p.L - s }; },
-  "jr-pg2": (p) => { const s = spaceBy(p.C, p.W, p.R); return { space: s, cut: p.L - s, read: (p.L - (p.L - s)) / p.wpm }; },
-  "jr-pg3": (p) => {
-    const s = spaceBy(p.C, p.W, p.R);
-    return { space: s, cut: p.L - s, read: (p.L - (p.L - s)) / p.wpm, news: hhmm(fromUtc(toUtc(p.local, p.K), p.N)) };
-  },
+  "jr-pg2": (p) => pageBoth(p),
+  "jr-pg3": (p) => ({ ...pageBoth(p), news: hhmm(fromUtc(toUtc(p.local, p.K), p.N)) }),
   "jr-pg4": (p) => {
     const s = spaceBy(p.C, p.W, p.R + p.Q), tot = p.la + p.lb - s;
     let each = 0; while (each * 2 < tot) each++;
     return { space: s, cut: tot, each, latest: hhmm(fromUtc(toUtc(p.D, p.N), p.K)) };
   },
   "jr-av1": (p) => ({ mean: meanOf(p.vals), median: medianOf(p.vals) }),
-  "jr-av2": (p) => { const m = meanOf(p.vals); return { mean: m, median: medianOf(p.vals), below: p.vals.reduce((c, v) => c + (v < m ? 1 : 0), 0) }; },
+  "jr-av2": (p) => ({ mean: meanOf(p.vals), median: medianOf(p.vals), drop: dropNeeded(p.vals) }),
   "jr-av3": (p) => {
     const m = meanOf(p.vals), md = medianOf(p.vals);
-    return { mean: m, median: md, below: p.vals.reduce((c, v) => c + (v < m ? 1 : 0), 0), which: Math.abs(p.head - roundTo(m, 1)) < 1e-9 ? "Mean" : Math.abs(p.head - md) < 1e-9 ? "Median" : "?" };
+    return { mean: m, median: md, drop: dropNeeded(p.vals), which: Math.abs(p.head - roundTo(m, 1)) < 1e-9 ? "Mean" : Math.abs(p.head - md) < 1e-9 ? "Median" : "?" };
   },
   "jr-av4": (p) => {
     const m = meanOf(p.vals), md = medianOf(p.vals), rest = p.vals.slice();

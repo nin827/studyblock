@@ -98,16 +98,20 @@ function genOcc(rng, tier) {
         numPart("adr", "ADR", "Average daily rate (ADR) in $ (room revenue ÷ rooms sold)", A, 2, "ADR only counts rooms that were sold: revenue ÷ rooms sold."),
       ];
       let ex = `**Occupancy:** ${S} ÷ ${R} × 100 = **${f(roundTo(occ, 1))}%**.\n\n**ADR:** ${money(Rev)} ÷ ${S} = **${money(A)}**.`;
+      let extra = "", kind = tier === "medium" ? "hot-occ1" : "hot-occ2", params = { tier, R, S, Rev }, giv = [["_R", R], ["_sold", S], ["_rev", Rev]];
+      let hints = ["Occupancy compares rooms sold with rooms available.", "ADR compares revenue with rooms sold."];
       if (tier === "hard") {
-        const rp = Rev / R;
-        if (nearHalf(rp, 2)) continue;
-        parts.push(numPart("revpar", "RevPAR", "RevPAR in $ (room revenue ÷ rooms available)", rp, 2, "RevPAR spreads the revenue over every room available, sold or not (it also equals occupancy × ADR)."));
-        ex += `\n\n**RevPAR:** ${money(Rev)} ÷ ${R} = **${money(roundTo(rp, 2))}**.`;
+        const d = rng.pick([5, 10, 15, 20]), k = rng.int(2, Math.max(3, Math.floor(0.1 * R)));
+        const rp2 = ((S - k) * A * (100 + d)) / (100 * R);
+        if (nearHalf(rp2, 2)) continue;
+        parts.push(numPart("revpar2", "Next night's RevPAR", `Next night's RevPAR in $ (room revenue ÷ rooms available) if the ADR rises by ${d}% and ${k} fewer rooms sell`, rp2, 2, "Raise the ADR by the percentage and take the fewer rooms off the rooms sold; then revenue ÷ every room available."));
+        ex += `\n\n**Next night:** ADR ${money(A)} × ${(100 + d) / 100} = ${money(A * (100 + d) / 100)}; rooms sold ${S} − ${k} = ${S - k}; RevPAR = ${S - k} × ${money(A * (100 + d) / 100)} ÷ ${R} = **${money(roundTo(rp2, 2))}**.`;
+        extra = ` Next night the hotel raises its ADR by **${d}%** and **${k} fewer rooms** sell.`;
+        params = { ...params, d, k, A }; giv.push(["_rise", d], ["_fewer", k]);
+        hints = ["Occupancy uses rooms available; ADR uses rooms sold.", "Next night: a new rate and a new number sold give a new revenue; spread it over all rooms available."];
       }
-      return finish(`A hotel has **${R} rooms** available. Last night **${S} rooms** were sold and the room revenue was **${money(Rev)}**.`,
-        parts, ex, tier === "medium" ? "hot-occ1" : "hot-occ2", { tier, R, S, Rev }, [["_R", R], ["_sold", S], ["_rev", Rev]],
-        tier === "medium" ? ["Occupancy compares rooms sold with rooms available.", "ADR compares revenue with rooms sold."]
-          : ["Occupancy uses rooms available; ADR uses rooms sold.", "RevPAR uses rooms available again, with the revenue."]);
+      return finish(`A hotel has **${R} rooms** available. Last night **${S} rooms** were sold and the room revenue was **${money(Rev)}**.${extra}`,
+        parts, ex, kind, params, giv, hints);
     }
     // expert: two room types
     const s1 = rng.int(Math.ceil(0.2 * R), Math.floor(0.6 * R)), s2 = rng.int(3, Math.max(4, Math.floor(0.2 * R)));
@@ -246,12 +250,11 @@ function genHouse(rng, tier) {
     let given = [["_out", D], ["_stay", T], ["_mCO", m1], ["_mSO", m2], ["_shift", H]], kind = "hot-hsk1", params = { tier, D, T, m1, m2, H };
     let hints = ["Minutes for each kind of room, added together.", "Divide by one attendant's shift and round up."];
     if (tier === "hard") {
-      const Wg = rng.pick([96, 104, 112, 120, 128, 136, 144]), per = (need * Wg) / (D + T);
-      if (nearHalf(per, 2)) continue;
-      parts.push(numPart("cost", "Labour cost per room", `Labour cost per room cleaned in $ (attendants × $${Wg} per shift ÷ rooms cleaned)`, per, 2, "Wages for the day = attendants × cost per shift. Divide by every room cleaned, check-outs and stay-overs."));
-      ex += `\n\n**Cost per room:** ${need} × $${Wg} = $${commas(need * Wg)}, and $${commas(need * Wg)} ÷ ${D + T} = **${money(roundTo(per, 2))}**.`;
-      given.push(["_wage", Wg]); kind = "hot-hsk2"; params = { ...params, Wg };
-      hints = ["Total minutes, then whole attendants.", "Wages for the day divided by all rooms cleaned."];
+      const ot = total - (need - 1) * H;
+      parts.push(numPart("ot", "Overtime", `Overtime minutes needed if only ${need - 1} attendants are rostered (each works the full shift; the minutes left over are overtime)`, ot, 0, "Minutes the smaller team can work = attendants × shift. The minutes needed beyond that are overtime."));
+      ex += `\n\n**Overtime:** ${need - 1} × ${H} = ${commas((need - 1) * H)} minutes of shifts, so ${commas(total)} − ${commas((need - 1) * H)} = **${commas(ot)}** minutes.`;
+      kind = "hot-hsk2";
+      hints = ["Total minutes, then whole attendants.", "With one attendant fewer, compare the minutes they can work with the minutes needed."];
     } else if (tier === "expert") {
       const idle = need * H - total, extra = Math.floor(idle / m2);
       if (idle < m2 || idle / m2 - extra < 0.08 || idle / m2 - extra > 0.92) continue;
@@ -274,15 +277,17 @@ function genEvent(rng, tier) {
     const G = rng.pick([20, 25, 30, 40, 50, 60, 75, 80, 100, 120, 150, 200]), P = rng.int(35, 95), F = rng.pick([150, 200, 250, 300, 400, 500, 600, 800, 900]);
     const sub = G * P + F;
     if (tier === "medium") {
-      const dep = rng.pick([20, 25, 30, 40, 50]), dv = (sub * dep) / 100;
+      const dep = rng.pick([20, 25, 30, 40, 50]);
+      const dd = rng.pick([5, 10, 15, 20]), sub2 = (G * P * (100 - dd)) / 100 + F, dv = (sub2 * dep) / 100;
+      if (nearHalf(dv, 2)) continue;
       const parts = [
-        numPart("sub", "Quote", "Quote in $ (guests × price per head + room hire)", sub, 0, "Price per head × guests, then add the room hire."),
-        numPart("dep", "Deposit", `Deposit in $ (${dep}% of the quote)`, dv, 2, "Take the deposit percentage of the quote."),
+        numPart("sub", "Quote", `Quote in $ (guests × discounted price per head + room hire)`, sub2, 2, "Take the percentage off the price per head only, then multiply by the guests and add the room hire."),
+        numPart("dep", "Deposit", `Deposit in $ (${dep}% of the discounted quote)`, dv, 2, "Take the deposit percentage of the whole quote, hire fee included."),
       ];
-      const ex = `**Quote:** ${G} × $${P} + $${F} = $${commas(G * P)} + $${F} = **$${commas(sub)}**.\n\n**Deposit:** $${commas(sub)} × ${dep}% = **${money(dv)}**.`;
-      return finish(`A hotel quotes a banquet for **${G} guests** at **$${P} per head**, plus a room hire fee of **$${F}**. A deposit of **${dep}%** of the quote is due on booking.`,
-        parts, ex, "hot-evt1", { tier, G, P, F, dep }, [["_guests", G], ["_head", P], ["_hire", F], ["_deposit", dep]],
-        ["Per-head charges for all guests, plus the hire fee.", "The deposit is a percentage of the whole quote."]);
+      const ex = `**Quote:** price per head $${P} × ${100 - dd}% = ${money(P * (100 - dd) / 100)}; ${G} × ${money(P * (100 - dd) / 100)} + $${F} = **${money(sub2)}**.\n\n**Deposit:** ${money(sub2)} × ${dep}% = **${money(dv)}**.`;
+      return finish(`A hotel quotes a banquet for **${G} guests** at **$${P} per head**, plus a room hire fee of **$${F}**. The client is given **${dd}% off the price per head** (not the hire fee). A deposit of **${dep}%** of the discounted quote is due on booking.`,
+        parts, ex, "hot-evt1", { tier, G, P, F, dep, dd }, [["_guests", G], ["_head", P], ["_hire", F], ["_discount", dd], ["_deposit", dep]],
+        ["The discount applies to the per-head price only; add the hire fee afterwards.", "The deposit is a percentage of the whole discounted quote."]);
     }
     const c = Math.round(P * rng.pick([0.4, 0.45, 0.5, 0.55, 0.6])), X = rng.pick([100, 150, 200, 250, 300, 400, 500, 600, 700, 800]);
     if (c >= P - 8) continue;
@@ -370,7 +375,11 @@ function night(R, bookings, p, A, W) {
 
 const ALT = {
   "hot-occ1": (p) => ({ occ: (1 - (p.R - p.S) / p.R) * 100, adr: p.Rev / p.S }),
-  "hot-occ2": (p) => { const occ = (1 - (p.R - p.S) / p.R) * 100, adr = p.Rev / p.S; return { occ, adr, revpar: (occ / 100) * adr }; },
+  "hot-occ2": (p) => {
+    const occ = (1 - (p.R - p.S) / p.R) * 100, adr = p.Rev / p.S;
+    let rev2 = 0; for (let r = 1; r <= p.S - p.k; r++) rev2 += adr * (1 + p.d / 100);   // each remaining room sold at the raised rate
+    return { occ, adr, revpar2: rev2 / p.R };
+  },
   "hot-occ3": (p) => {
     const sold = p.s1 + p.s2, rev = sum([p.s1 * p.a1, p.s2 * p.a2]), occ = (1 - (p.R - sold) / p.R) * 100, adr = rev / sold;
     return { rev, occ, adr, revpar: (occ / 100) * adr };
@@ -399,7 +408,7 @@ const ALT = {
   "hot-hsk1": (p) => { const t = p.D * p.m1 + p.T * p.m2; return { mins: t, att: smallestK((k) => k * p.H >= t) }; },
   "hot-hsk2": (p) => {
     const t = p.D * p.m1 + p.T * p.m2, a = smallestK((k) => k * p.H >= t);
-    return { mins: t, att: a, cost: (a * p.Wg) / (p.D + p.T) };
+    return { mins: t, att: a, ot: Math.max(0, t - (a - 1) * p.H) };
   },
   "hot-hsk3": (p) => {
     const t = p.D * p.m1 + p.T * p.m2, a = smallestK((k) => k * p.H >= t), idle = a * p.H - t;
@@ -410,7 +419,7 @@ const ALT = {
     const D = (occ * p.c) / 100, t = D * p.m1 + (occ - D) * p.m2 + (p.R - occ) * p.m3, a = smallestK((k) => k * p.H >= t);
     return { co: D, mins: t, att: a, verdict: YN(p.k * p.H >= t) };
   },
-  "hot-evt1": (p) => ({ sub: p.F + p.P * p.G, dep: (p.F + p.P * p.G) * (p.dep / 100) }),
+  "hot-evt1": (p) => { let t = p.F; for (let g = 0; g < p.G; g++) t += p.P * (1 - p.dd / 100); return { sub: t, dep: t * (p.dep / 100) }; },
   "hot-evt2": (p) => {
     const sub = p.F + p.P * p.G, profit = p.G * (p.P - p.c) + p.F - p.X;
     return { sub, profit, margin: (profit * 100) / sub };

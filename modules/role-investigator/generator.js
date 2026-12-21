@@ -278,7 +278,6 @@ function genRecords(rng, tier) {
       const bi = brokenIndices(vals);
       if (bi.length !== 1 || bi[0] !== b) continue;
       const pct = (extra / exp[b]) * 100;
-      if (tier === "hard" && nearHalf(pct, 1, 0.1)) continue;
       const choices = shuffled(rng, vals.map((_, k) => `Invoice ${k + 1}`));
       const parts = [
         { id: "odd", label: "Odd one out", ask: "Which invoice breaks the pattern?", answerType: "choice", answer: `Invoice ${b + 1}`, choices, hint: "The other invoices rise by the same step each time. Find the step from the entries that agree, then see which one does not fit." },
@@ -287,9 +286,10 @@ function genRecords(rng, tier) {
       let ex = `**Pattern:** the entries that agree rise by **${usd(d)}** each time. Invoice ${b + 1} does not fit.\n\n**Expected:** ${usd(exp[b])} (recorded ${usd(vals[b])}), so **${usd(exp[b])}**.`;
       const hints = ["Find the common step from entries that agree.", "The expected value follows the same step."];
       if (tier === "hard") {
-        parts.push(numPart("pct", "Overstated by", "By what percentage is the recorded amount above the expected amount (%)", pct, 1, "Percentage = (recorded − expected) ÷ expected × 100."));
-        ex += `\n\n**Percentage:** (${f(vals[b])} − ${f(exp[b])}) ÷ ${f(exp[b])} × 100 = **${roundTo(pct, 1).toFixed(1)}%**.`;
-        hints.push("Divide the difference by the expected amount.");
+        const owed = (N * (exp[0] + exp[N - 1])) / 2;
+        parts.push(numPart("owed", "Total owed", `The total the ${N} invoices should have come to if every one followed the pattern ($)`, owed, 0, "The genuine amounts rise by a steady step, so their total is the number of invoices times the average of the first and the last."));
+        ex += `\n\n**Total owed:** ${N} × (${usd(exp[0])} + ${usd(exp[N - 1])}) ÷ 2 = **${usd(owed)}**.`;
+        hints.push("The pattern gives every genuine amount, so add them all up, including the corrected one.");
       }
       const table = `| Invoice | Amount |\n|---|---|\n${vals.map((v, k) => `| ${k + 1} | ${usd(v)} |`).join("\n")}`;
       return finish(`A supplier's invoices are meant to rise by the **same fixed amount** each time. These ${N} are on file, and exactly one has been altered upwards.\n\n${table}`,
@@ -495,7 +495,8 @@ const ALT = {
     const bi = brokenIndices(p.vals); if (bi.length !== 1) return {};
     const k = bi[0], [j, other] = p.vals.map((_, i) => i).filter((i) => i !== k);
     const step = (p.vals[other] - p.vals[j]) / (other - j), e = p.vals[j] + step * (k - j);
-    return { odd: `Invoice ${k + 1}`, exp: e, pct: ((p.vals[k] - e) / e) * 100 };
+    let owed = 0; for (let i = 0; i < p.vals.length; i++) owed += p.vals[j] + step * (i - j);   // every genuine amount from the line
+    return { odd: `Invoice ${k + 1}`, exp: e, owed };
   },
   "inv-rec3": (p) => {
     const c1 = p.vals.filter((v) => String(v).startsWith("1")).length, sh = (100 * c1) / p.vals.length;

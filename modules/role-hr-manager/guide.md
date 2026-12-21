@@ -9,7 +9,7 @@ HR scenarios chain simple steps, so work in order and keep the units straight (h
 
 ## Payroll and overtime
 
-Overtime hours = hours worked − the weekly limit. Gross = limit × rate + overtime hours × multiplier × rate. Net = gross × (100 − deduction)% ÷ 100. The deduction comes off gross pay.
+Overtime hours = hours worked − the weekly limit. Gross = limit × rate + overtime hours × multiplier × rate. Net = gross × (100 − deduction)% ÷ 100. The deduction comes off gross pay. To reach a target gross, take the basic-hours pay (limit × rate) off the target and divide what is left by the overtime rate per hour (multiplier × rate).
 
 The employer's cost starts from gross, not net: gross + on-cost % of gross, times the number of workers. Overtime share % = pay for overtime hours only ÷ combined gross × 100.
 
@@ -23,7 +23,7 @@ Work backwards through a funnel: people needed = people wanted ÷ the share that
 
 ## Leave and absence
 
-Entitlement = full-time days × (days a week ÷ 5), and × (months employed ÷ 12) for a part-year starter, rounded to the nearest half day. Use the rounded figure afterwards: days left = entitlement − days taken. Unused days paid out = days left × daily rate.
+Entitlement = full-time days × (days a week ÷ 5), and × (months employed ÷ 12) for a part-year starter, rounded to the nearest half day. Use the rounded figure afterwards: days left = entitlement − days taken. Unused days paid out = days left × daily rate. If the days per week change part-way through the year, scale each stretch by its months ÷ 12 (days a week ÷ 5 as well), add the stretches, then round once. Share used % = days taken ÷ the rounded entitlement × 100.
 
 Absence rate % = days absent ÷ (people × working days) × 100. Cover cost = days absent × cost per day.
 

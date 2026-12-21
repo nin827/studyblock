@@ -105,13 +105,22 @@ function genFunnel(rng, tier) {
     const pr = { tier, I, ctrT, s, b };
     if (tier === "medium") return finish(base, [pC, pT], `${exC}\n\n${exT}`, "mkm-fun1", pr, given, ["One stage at a time: views to clicks first.", "Then use the clicks for the next stage."]);
     const pB = numPart("buyers", "Paying customers", "Paying customers won", buyers, 0, "Free trials times the share of trials that become paying customers.", true);
-    if (tier === "hard") return finish(base, [pC, pT, pB], `${exC}\n\n${exT}\n\n${exB}`, "mkm-fun2", pr, given, ["Three stages in a row, each from the one before.", "Percentages become decimals when you multiply."]);
+    if (tier === "hard") {
+      const Cp = rng.pick([10, 20, 25, 40]), b2 = (b * 100) / (100 - Cp);
+      if (b2 >= 100 || nearHalf(b2, 1, 0.05)) continue;
+      const pR = numPart("rate2", "Rate needed", `Trial-to-paid rate needed to win the same number of paying customers with ${Cp}% fewer ad views (%, the other rates unchanged)`, b2, 1, "Fewer views means fewer clicks and fewer trials, so a bigger share of the trials has to pay. Divide the old rate by the share of views that are kept.");
+      return finish(`${base} Next campaign the same offer will be shown **${Cp}% fewer** times.`, [pC, pB, pR], `${exC}\n\n${exT}\n\n${exB}\n\n**Rate needed:** ${Cp}% fewer views keeps ${100 - Cp}% of the trials, so the paying share must be ${b}% ÷ ${f((100 - Cp) / 100)} = **${f(roundTo(b2, 1))}%**.`,
+        "mkm-fun2", { ...pr, Cp }, [...given, ["_fewer", Cp]], ["Work through the stages to the paying customers; the clicks and trials are steps on the way.", "With fewer views the same customers have to come from fewer trials: a higher share must pay."]);
+    }
     const B = 50 * rng.int(20, 400), cpc = B / buyers;
     if (cpc < 4 || cpc > 600 || nearHalf(cpc, 2, 0.05)) continue;
+    const mg = rng.pick(M_LIST), cpm = (mg * buyers) / (I / 1000);
+    if (nearHalf(cpm, 2, 0.05)) continue;
     const pCost = numPart("cost", "Cost per customer", "Campaign cost per paying customer ($)", cpc, 2, "Divide the whole campaign cost by the number of paying customers.");
-    return finish(`${base} The campaign cost **${moneyW(B)}** in total.`, [pC, pT, pB, pCost],
-      `${exC}\n\n${exT}\n\n${exB}\n\n**Cost per customer:** ${moneyW(B)} ÷ ${commas(buyers)} = ${money(cpc)}, about **${money(roundTo(cpc, 2))}**.`,
-      "mkm-fun3", { ...pr, B }, [...given, ["_cost", B]], ["Work through the three stages to the paying customers.", "Then spread the whole cost over them."]);
+    const pCpm = numPart("cpmmax", "Most per 1,000 views", `Most the campaign could pay per 1,000 ad views for each paying customer's first-month margin of ${money(mg)} to cover it ($)`, cpm, 2, "The margin from all the paying customers is what the views may cost in total. Spread that over the thousands of views shown.");
+    return finish(`${base} The campaign cost **${moneyW(B)}** in total. Each paying customer brings a first-month margin of **${money(mg)}**.`, [pC, pB, pCost, pCpm],
+      `${exC}\n\n${exT}\n\n${exB}\n\n**Cost per customer:** ${moneyW(B)} ÷ ${commas(buyers)} = ${money(cpc)}, about **${money(roundTo(cpc, 2))}**.\n\n**Most per 1,000 views:** margin ${commas(buyers)} × ${money(mg)} = ${money(buyers * mg)}; ${commas(I)} ÷ 1,000 = ${commas(I / 1000)} thousand views; ${money(buyers * mg)} ÷ ${commas(I / 1000)} = **${money(roundTo(cpm, 2))}**.`,
+      "mkm-fun3", { ...pr, B, mg }, [...given, ["_cost", B], ["_margin", mg]], ["Work through the stages to the paying customers; the trials are a step on the way.", "Total margin from the customers is the most the views may cost; divide by the number of thousands of views."]);
   }
   return tooMany();
 }
@@ -366,8 +375,14 @@ const smallestUnits = (needProfit, perUnit) => { let u = Math.max(0, Math.floor(
 
 const ALT = {
   "mkm-fun1": (p) => { const c = Math.floor((p.I * p.ctrT) / 1000), t = Math.floor((c * p.s) / 100); return { clicks: c, trials: t }; },
-  "mkm-fun2": (p) => { const c = Math.floor((p.I * p.ctrT) / 1000), t = Math.floor((c * p.s) / 100), b = Math.floor((t * p.b) / 100); return { clicks: c, trials: t, buyers: b }; },
-  "mkm-fun3": (p) => { const c = Math.floor((p.I * p.ctrT) / 1000), t = Math.floor((c * p.s) / 100), b = Math.floor((t * p.b) / 100); return { clicks: c, trials: t, buyers: b, cost: p.B / b }; },
+  "mkm-fun2": (p) => {
+    const c = Math.floor((p.I * p.ctrT) / 1000), t = Math.floor((c * p.s) / 100), b = Math.floor((t * p.b) / 100);
+    return { clicks: c, buyers: b, rate2: (b / (t * (1 - p.Cp / 100))) * 100 };   // buyers won from the smaller number of trials
+  },
+  "mkm-fun3": (p) => {
+    const c = Math.floor((p.I * p.ctrT) / 1000), t = Math.floor((c * p.s) / 100), b = Math.floor((t * p.b) / 100);
+    return { clicks: c, buyers: b, cost: p.B / b, cpmmax: p.mg * b / (p.I / 1000) };
+  },
   "mkm-fun4": (p) => {
     const tr = smallestStage(p.G, p.b, 100), cl = smallestStage(tr, p.s, 100), im = smallestStage(cl, p.ctrT, 1000);
     return { trials: tr, clicks: cl, views: im, fits: YN((im / 1000) * p.m <= p.Bd + 1e-9) };

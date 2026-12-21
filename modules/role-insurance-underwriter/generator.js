@@ -185,17 +185,24 @@ function genLoss(rng, tier) {
     const exCo = `**Combined ratio:** ${f(roundTo(lr, 1))}% + ${e}% = **${f(roundTo(comb, 1))}%**.`;
     const pCo = numPart("combined", "Combined ratio", "Combined ratio (%)", comb, 1, "Loss ratio plus the expense ratio.");
     const ruleE = ` Expenses are **${e}%** of premiums, and the **combined ratio** is the loss ratio plus the expense ratio.`;
-    if (tier === "hard") return finish(base + ruleE, [pC, pL, pCo], `${exC}\n\n${exL}\n\n${exCo}`, "uw-lr2", { tier, N, p, C, P, e }, [...given, ["_expense", e]],
-      ["Claims cost, then loss ratio, then add the expense ratio.", "Both ratios are percentages of premiums."]);
-    // expert
     const expenses = (prem * e) / 100, result = prem - claims - expenses;
+    if (tier === "hard") {
+      if (!isEx(expenses, 0)) continue;
+      const pRes = numPart("result", "Underwriting result", "Underwriting result: premiums − claims − expenses ($, whole dollars, negative if a loss)", result, 0, "Premiums less the expected claims cost less the expenses (a percentage of premiums).");
+      return finish(`${base} Expenses are **${e}%** of premiums, and the **underwriting result** is premiums − claims − expenses.`, [pC, pL, pRes],
+        `${exC}\n\n${exL}\n\n**Result:** ${dollars(prem)} − ${dollars(claims)} − ${dollars(expenses)} = **${dollars(result)}**.`, "uw-lr2", { tier, N, p, C, P, e }, [...given, ["_expense", e]],
+        ["Claims cost, then the loss ratio against the premiums.", "The expenses are a percentage of the premiums; the result is in dollars."]);
+    }
+    // expert
     if (!isEx(expenses, 0) || Math.abs(comb - 100) < 4 || (result > 0) !== wantProfit) continue;
+    const room = (prem - expenses) / C, maxN = Math.floor(room);
+    if (maxN < 1 || room - maxN < 0.08 || room - maxN > 0.92) continue;
     const parts = [pL, pCo,
       numPart("result", "Underwriting result", "Underwriting result: premiums − claims − expenses ($, whole dollars, negative if a loss)", result, 0, "Premiums less the expected claims cost less the expenses (a percentage of premiums)."),
-      yesNo("profit", "Underwriting profit?", "Is the portfolio expected to make an underwriting profit (a result above zero)?", result > 0, "A combined ratio under 100% leaves a profit; check it against the result.")];
-    return finish(base + ruleE, parts, `${exC}\n\n${exL}\n\n${exCo}\n\n**Result:** ${dollars(prem)} − ${dollars(claims)} − ${dollars(expenses)} = **${dollars(result)}**: **${YN(result > 0)}**.`,
+      numPart("maxclaims", "Most claims", "Most claims the portfolio could have in the year and still not make an underwriting loss (round down to a whole number of claims)", maxN, 0, "Premiums less expenses is the most that can be spent on claims; divide by the average claim and round down.")];
+    return finish(base + ruleE, parts, `${exC}\n\n${exL}\n\n${exCo}\n\n**Result:** ${dollars(prem)} − ${dollars(claims)} − ${dollars(expenses)} = **${dollars(result)}**.\n\n**Most claims:** (${dollars(prem)} − ${dollars(expenses)}) ÷ ${dollars(C)} = ${f(roundTo(room, 2))}, down to **${maxN}**.`,
       "uw-lr3", { tier, N, p, C, P, e }, [...given, ["_expense", e]],
-      ["The two ratios first, as in a plain loss review.", "The result is in dollars: premiums less claims less expenses."]);
+      ["The two ratios first, as in a plain loss review.", "The result is in dollars; the claims the premiums can pay for come after expenses are taken off."]);
   }
   return tooMany();
 }
@@ -432,11 +439,12 @@ const ALT = {
     return { cara: a / 100, carb: b / 100, monthly: monthly / 100, budget: YN(monthly <= p.Bm * 100) };
   },
   "uw-lr1": (p) => { const c = Math.round((p.N * p.p) / 100) * p.C; return { cost: c, lossratio: (c * 100) / (p.N * p.P) }; },
-  "uw-lr2": (p) => { const c = Math.round((p.N * p.p) / 100) * p.C, lr = (c * 100) / (p.N * p.P); return { cost: c, lossratio: lr, combined: lr + p.e }; },
+  "uw-lr2": (p) => { const c = Math.round((p.N * p.p) / 100) * p.C, prem = p.N * p.P; return { cost: c, lossratio: (c * 100) / prem, result: prem * (1 - p.e / 100) - c }; },
   "uw-lr3": (p) => {
     const c = Math.round((p.N * p.p) / 100) * p.C, prem = p.N * p.P, lr = (c * 100) / prem;
     const res = prem * (1 - p.e / 100) - c;
-    return { lossratio: lr, combined: lr + p.e, result: res, profit: YN(res > 1e-9) };
+    let n = 0; while ((n + 1) * p.C <= prem * (1 - p.e / 100) + 1e-9) n++;   // claims one at a time until the premiums are used up
+    return { lossratio: lr, combined: lr + p.e, result: res, maxclaims: n };
   },
   "uw-lr4": (p) => {
     const per = (p.p * p.C) / 100;

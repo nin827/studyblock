@@ -73,18 +73,27 @@ function genPay(rng, tier) {
       const exG = `**Gross:** ${T} × ${rate2(r)} + ${f(e)} × ${f(m)} × ${rate2(r)} = **${money(gross)}**.`;
       const exN = `**Net:** ${money(gross)} × (100 − ${d})% = **${money(net)}**.`;
       const pOt = numPart("ot", "Overtime hours", "Overtime hours worked this week", e, 1, "Hours worked beyond the weekly limit.");
+      // hard / expert: overtime hours needed to reach a target gross (e2 is drawn after every other draw of the tier)
+      const needPart = (e2, G2) => numPart("otneed", "Overtime needed", `Overtime hours needed next week to reach a gross pay of ${money(G2)} (the first ${T} hours are paid at the basic rate)`, e2, 1, "Take the basic-hours pay off the target, then divide by the overtime rate per hour (rate × multiplier).");
+      const needEx = (e2, G2) => `**Overtime needed:** ${money(G2)} − ${T} × ${rate2(r)} = ${money(G2 - T * r)}, and ${money(G2 - T * r)} ÷ (${f(m)} × ${rate2(r)}) = **${f(e2)}** hours.`;
       const pG = numPart("gross", "Gross pay", "Gross pay for the week ($)", gross, 2, "Basic hours at the rate, plus the overtime hours at the rate times the multiplier.");
       const pN = numPart("net", "Net pay", "Net pay for the week after the deduction ($)", net, 2, "Take the stated percentage off the gross pay.");
       if (tier === "medium") return finish(base, [pG, pN], `${exG}\n\n${exN}`, "hr-pay1", { tier, r, T, m, d, h }, given,
         ["Split the hours into basic and overtime first.", "The deduction comes off the gross pay."]);
-      if (tier === "hard") return finish(base, [pOt, pG, pN], `${exOt}\n\n${exG}\n\n${exN}`, "hr-pay2", { tier, r, T, m, d, h }, given,
-        ["Overtime hours, then the pay for each kind of hour.", "Deduct the percentage from the gross, not from the net."]);
+      if (tier === "hard") {
+        const e2 = rng.int(2, 14) + (rng.next() < 0.3 ? 0.5 : 0), G2 = grossOf(r, T, m, T + e2);
+        if (e2 === e || !isEx(G2, 2)) continue;
+        return finish(base + ` Next week the worker wants a gross pay of **${money(G2)}**.`, [pG, pN, needPart(e2, G2)], `${exG}\n\n${exN}\n\n${needEx(e2, G2)}`, "hr-pay2", { tier, r, T, m, d, h, G2 }, [...given, ["_target", G2]],
+          ["Pay for the basic hours and the overtime hours separately; deduct from the gross, not from the net.", "For the target, take off the basic-hours pay and see how many overtime hours the rest buys."]);
+      }
       const k = rng.int(3, 8), c = rng.pick([8, 10, 12, 15]), crew = k * gross * (1 + c / 100);
       if (!isEx(crew, 2)) continue;
+      const e2 = rng.int(2, 14) + (rng.next() < 0.3 ? 0.5 : 0), G2 = grossOf(r, T, m, T + e2);
+      if (e2 === e || !isEx(G2, 2)) continue;
       const pC = numPart("crew", "Crew cost", `Cost to the employer of ${k} such workers for the week, each with the same hours, including the on-cost ($)`, crew, 2, "Each worker's gross pay plus the on-cost percentage on top of it; then multiply for the crew. The deduction is paid by the worker, not the employer.");
-      return finish(`${base} The employer also pays an on-cost of **${c}%** of gross pay for each worker (made-up rate), on top of the gross.`, [pOt, pG, pN, pC],
-        `${exOt}\n\n${exG}\n\n${exN}\n\n**Crew cost:** ${k} × ${money(gross)} × ${f(1 + c / 100)} = **${money(crew)}**.`,
-        "hr-pay3", { tier, r, T, m, d, h, k, c }, [...given, ["_oncost", c], ["_crew", k]],
+      return finish(`${base} Next week the worker wants a gross pay of **${money(G2)}**. The employer also pays an on-cost of **${c}%** of gross pay for each worker (made-up rate), on top of the gross.`, [pG, pN, needPart(e2, G2), pC],
+        `${exG}\n\n${exN}\n\n${needEx(e2, G2)}\n\n**Crew cost:** ${k} × ${money(gross)} × ${f(1 + c / 100)} = **${money(crew)}**.`,
+        "hr-pay3", { tier, r, T, m, d, h, k, c, G2 }, [...given, ["_target", G2], ["_oncost", c], ["_crew", k]],
         ["Net pay is the worker's take-home; the employer's cost starts from gross.", "Add the on-cost as a percentage of the gross."]);
     }
     // expert-plus: two workers, overtime share and a weekly budget
@@ -228,18 +237,30 @@ function genLeave(rng, tier) {
     const taken = rng.int(1, Math.max(1, Math.floor(entR) - 1)) + (rng.next() < 0.3 ? 0.5 : 0), left = entR - taken;
     if (left < 1) continue;
     const who = rng.pick(STAFF);
-    const base = `A **${who}** works **${k} days a week** for the whole year and has taken **${f(taken)} days** of holiday so far. ${leaveRule(D)}`;
-    const given = [["_full", D], ["_dpw", k], ["_taken", taken]];
-    const exE = `**Entitlement:** ${D} × ${k}/5 = ${f(roundTo(ent, 3))}, to the nearest half day **${f(entR)}**.`;
-    const exL = `**Days left:** ${f(entR)} − ${f(taken)} = **${f(left)}**.`;
-    const pE = numPart("ent", "Entitlement", "Holiday entitlement for the year, to the nearest half day (days)", entR, 1, "Full-time days scaled by days worked per week ÷ 5, then rounded to a half day.");
-    const pL = numPart("left", "Days left", "Days of holiday not yet taken (use the rounded entitlement)", left, 1, "Rounded entitlement minus the days already taken.");
+    let entR2 = entR, k2 = 0, m1 = 0;
+    if (tier === "hard") {
+      k2 = rng.pick([2, 3, 4, 5].filter((x) => x !== k)); m1 = rng.int(3, 9);
+      const ent2 = (D * (k * m1 + k2 * (12 - m1))) / 60;
+      if (nearHalf(ent2 * 2, 0, 0.08)) continue;
+      entR2 = halfDay(ent2);
+      if (taken > entR2 - 1 || entR2 - taken < 1 || nearHalf((taken / entR2) * 100, 1, 0.1)) continue;
+    }
+    const base = tier === "hard"
+      ? `A **${who}** worked **${k} days a week** for the first **${m1} months** of the year, then **${k2} days a week** for the remaining **${12 - m1} months**, and has taken **${f(taken)} days** of holiday so far. ${leaveRule(D)} Where the pattern changes part-way through the year, scale each stretch by its months ÷ 12 and round once, at the end.`
+      : `A **${who}** works **${k} days a week** for the whole year and has taken **${f(taken)} days** of holiday so far. ${leaveRule(D)}`;
+    const given = tier === "hard" ? [["_full", D], ["_dpw1", k], ["_months1", m1], ["_dpw2", k2], ["_taken", taken]] : [["_full", D], ["_dpw", k], ["_taken", taken]];
+    const exE = tier === "hard"
+      ? `**Entitlement:** ${D} × (${k} × ${m1} + ${k2} × ${12 - m1}) ÷ 60 = ${f(roundTo((D * (k * m1 + k2 * (12 - m1))) / 60, 3))}, to the nearest half day **${f(entR2)}**.`
+      : `**Entitlement:** ${D} × ${k}/5 = ${f(roundTo(ent, 3))}, to the nearest half day **${f(entR)}**.`;
+    const exL = `**Days left:** ${f(entR2)} − ${f(taken)} = **${f(entR2 - taken)}**.`;
+    const pE = numPart("ent", "Entitlement", "Holiday entitlement for the year, to the nearest half day (days)", entR2, 1, tier === "hard" ? "Scale the full-time days for each stretch by days per week ÷ 5 and months ÷ 12, add the two stretches, then round to a half day." : "Full-time days scaled by days worked per week ÷ 5, then rounded to a half day.");
+    const pL = numPart("left", "Days left", "Days of holiday not yet taken (use the rounded entitlement)", entR2 - taken, 1, "Rounded entitlement minus the days already taken.");
     if (tier === "medium") return finish(base, [pE, pL], `${exE}\n\n${exL}`, "hr-le1", { tier, D, k, taken }, given,
       ["Scale the full-time days by the share of the week worked.", "Round to a half day before subtracting."]);
-    const fte = (k / 5) * 100;
-    const pF = numPart("fte", "Share of full time", "Share of a full-time week worked (%)", fte, 0, "Days worked per week divided by the full-time 5, as a percentage.");
-    return finish(base, [pF, pE, pL], `**Share of full time:** ${k} ÷ 5 × 100 = **${f(fte)}%**.\n\n${exE}\n\n${exL}`, "hr-le2", { tier, D, k, taken }, given,
-      ["The share of full time is the scaling factor, as a percentage.", "Entitlement is the full-time days times that share."]);
+    const used = (taken / entR2) * 100;
+    const pU = numPart("used", "Share used", "Share of the rounded entitlement already taken (%)", used, 1, "Days taken divided by the rounded entitlement, as a percentage.");
+    return finish(base, [pE, pL, pU], `${exE}\n\n${exL}\n\n**Share used:** ${f(taken)} ÷ ${f(entR2)} × 100 = **${f(roundTo(used, 1))}%**.`, "hr-le2", { tier, D, k, k2, m1, taken }, given,
+      ["Each stretch of the year has its own days per week and its own months; add the two scaled amounts before rounding.", "Days left uses the rounded entitlement; the share used divides the days taken by that same figure."]);
   }
   return tooMany();
 }
@@ -352,6 +373,8 @@ const near = (cand, truth, tol) => Number.isFinite(cand) && Math.abs(cand - trut
 
 // pay accumulated half an hour at a time
 const payByHalfHours = (r, T, m, h) => { let g = 0; for (let t = 0; t < h * 2; t++) g += (t < T * 2 ? 0.5 : 0.5 * m) * r; return g; };
+// overtime hours needed to reach a target gross, adding half an hour of overtime at a time
+const hoursFor = (r, T, m, G) => { let t = 0; while (payByHalfHours(r, T, m, T + t / 2) < G - 1e-9) t++; return t / 2; };
 const otByHalfHours = (r, T, m, h) => { let g = 0; for (let t = T * 2; t < h * 2; t++) g += 0.5 * m * r; return g; };
 // people needed, counting up from zero (a funnel stage with a percentage yield)
 const keptOf = (k, pct) => (k * pct) / 100;
@@ -361,8 +384,8 @@ const gapsBelow = (pays, mn) => pays.map((x) => (x < mn ? mn - x : 0));
 
 const ALT = {
   "hr-pay1": (p) => { const g = payByHalfHours(p.r, p.T, p.m, p.h); return { gross: g, net: g - (g * p.d) / 100 }; },
-  "hr-pay2": (p) => { const g = payByHalfHours(p.r, p.T, p.m, p.h); return { ot: p.h - p.T, gross: g, net: g - (g * p.d) / 100 }; },
-  "hr-pay3": (p) => { const g = payByHalfHours(p.r, p.T, p.m, p.h); return { ot: p.h - p.T, gross: g, net: g - (g * p.d) / 100, crew: g * p.k + (g * p.k * p.c) / 100 }; },
+  "hr-pay2": (p) => { const g = payByHalfHours(p.r, p.T, p.m, p.h); return { gross: g, net: g - (g * p.d) / 100, otneed: hoursFor(p.r, p.T, p.m, p.G2) }; },
+  "hr-pay3": (p) => { const g = payByHalfHours(p.r, p.T, p.m, p.h); return { gross: g, net: g - (g * p.d) / 100, otneed: hoursFor(p.r, p.T, p.m, p.G2), crew: g * p.k + (g * p.k * p.c) / 100 }; },
   "hr-pay4": (p) => {
     const ga = payByHalfHours(p.r, p.T, p.m, p.h), gb = payByHalfHours(p.r2, p.T, p.m, p.h2);
     const ot = otByHalfHours(p.r, p.T, p.m, p.h) + otByHalfHours(p.r2, p.T, p.m, p.h2);
@@ -380,7 +403,11 @@ const ALT = {
     return { hires: H, starters: St, offers: O, cap: YN(O <= p.C) };
   },
   "hr-le1": (p) => { const e = halfDaysOf(p.D, p.k, 12) / 2; return { ent: e, left: e - p.taken }; },
-  "hr-le2": (p) => { const e = halfDaysOf(p.D, p.k, 12) / 2; return { fte: 20 * p.k, ent: e, left: e - p.taken }; },
+  "hr-le2": (p) => {
+    let q = 0; for (let mo = 1; mo <= 12; mo++) q += mo <= p.m1 ? p.k : p.k2;   // days a week, month by month
+    const e = Math.round((p.D * 2 * q) / 60 + 1e-9) / 2;
+    return { ent: e, left: e - p.taken, used: (p.taken / e) * 100 };
+  },
   "hr-le3": (p) => {
     const tot = p.days.reduce((s, x) => s + x, 0), perPerson = p.days.map((x) => (x / p.W) * 100);
     const rate = perPerson.reduce((s, x) => s + x, 0) / p.n;

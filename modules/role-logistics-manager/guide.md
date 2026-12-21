@@ -11,7 +11,7 @@ Logistics scenarios chain simple steps, so work in order and keep the units stra
 
 EOQ = √(2 × yearly demand × cost per order ÷ holding cost per unit). Orders per year = demand ÷ order size.
 
-Yearly ordering cost = orders per year × cost per order. Yearly holding cost = half the order size × holding cost per unit (on average, half the order is in stock). At the EOQ the two are equal, so the yearly cost is twice either one.
+Yearly ordering cost = orders per year × cost per order. Yearly holding cost = half the order size × holding cost per unit (on average, half the order is in stock). At the EOQ the two are equal, so the yearly cost is twice either one. To compare with another habit (such as 12 equal orders a year), cost it the same way: orders × cost per order, plus half of one order's size × holding cost; the saving is the difference.
 
 When orders must be whole cases, divide the EOQ by the case size, round up, and multiply back. Cost the new size in the same way, and the extra cost is the difference from the cost at the exact EOQ.
 
@@ -37,6 +37,6 @@ A delay cost adds (cost per unit per day × lead time days) to each supplier's l
 
 Along each side of the pallet: how many cartons fit = side ÷ carton side, rounded down. Cartons per layer = the two counts multiplied. Layers = height limit ÷ carton height, rounded down. Cartons per pallet = per layer × layers.
 
-Pallets needed = cartons ÷ cartons per pallet, rounded up. Trailers = pallets ÷ pallets per trailer, rounded up. Space used = pallets ÷ (trailers × spaces per trailer) × 100.
+A carton turned a quarter turn swaps which side lies along which pallet side (length along the 100 cm side), so count both ways and use the layout that holds more. Pallets needed = cartons ÷ cartons per pallet, rounded up. Trailers = pallets ÷ pallets per trailer, rounded up. Space used = pallets ÷ (trailers × spaces per trailer) × 100.
 
 At the dock: total pallets = trucks × pallets per truck. All doors together unload doors × rate pallets an hour, so hours = total ÷ that. To finish in the shift, one door unloads rate × shift hours, so doors needed = total ÷ that, rounded up.
