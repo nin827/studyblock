@@ -206,6 +206,22 @@ function whyWrong(m, opt, spec, lang, show) {
   return `prints ${r.output.join(', ') || 'nothing'} instead`;
 }
 const fmtVal = v => (typeof v === 'string' ? `"${v}"` : String(v));
+// Explanations are numbered steps (markdown list, one idea per step, at most 6).
+const steps = (...xs) => xs.filter(Boolean).slice(0, 6).map((x, i) => `${i + 1}. ${x}`).join('\n');
+// Why a wrong option fails, as a short sentence for `choiceWhy` (keyed by the stored choice string).
+function whySentence(fn) {
+  try {
+    const w = fn();
+    if (!w) return null;
+    const t = w.charAt(0).toUpperCase() + w.slice(1) + '.';
+    return t.length > 200 ? t.slice(0, 197) + '...' : t;
+  } catch { return null; }
+}
+function choiceWhyFor(choices, opts, ci, why) {
+  const out = {};
+  opts.forEach((o, i) => { if (i === ci) return; const w = whySentence(() => why(o)); if (w) out[choices[i]] = w; });
+  return out;
+}
 
 function numberQ({ m, solution, smallest = false, floor = 0, lo, hi, spec, prompt, explanation, lang, hints }) {
   const part = { kind: 'blank', spec, smallest, floor };
@@ -217,11 +233,13 @@ function numberQ({ m, solution, smallest = false, floor = 0, lo, hi, spec, promp
   };
 }
 
-function choiceQ({ rng, m, correct, pool, spec, renderOpt, prompt, explain, lang, hints }) {
+function choiceQ({ rng, m, correct, pool, spec, renderOpt, prompt, explain, lang, hints, show, why }) {
   const { opts, correctIndex } = pickOptions(rng, m, correct, pool, spec, renderOpt, lang);
   const choices = opts.map(o => tk(renderOpt(o, lang)));
+  const choiceWhy = choiceWhyFor(choices, opts, correctIndex, why || (o => whyWrong(m, o, spec, lang, show)));
   return {
     prompt, answer: choices[correctIndex], answerType: 'choice', choices, explanation: explain(opts, correctIndex), lang,
+    ...(Object.keys(choiceWhy).length ? { choiceWhy } : {}),
     meta: { t: m.t, p: m.p, lang, correctIndex, main: { kind: 'choice', spec, opts } },
     ...(hints ? { hints: typeof hints === 'function' ? hints(opts) : hints } : {}),
   };
@@ -305,7 +323,11 @@ function exprBlankEasy(rng, lang) {
   const m = { t: 'exprBlank', p };
   return numberQ({ m, solution: ans, lo: -60, hi: 200, spec: { out: [String(out)] }, lang,
     prompt: `Fill in the blank ${tk(BLANK)} with a whole number so that this program prints ${tk(out)}.\n\n${code(MAKE.exprBlank(p, bl()), lang)}`,
-    explanation: `${tk(vn(r, lang))} is ${tk(`${vn(a, lang)} ${op} ${vn(b, lang)}`)}, so ${A} ${op} ${tk(BLANK)} must be ${out}: ${A} ${op} ${ans} = ${out}. The blank is **${ans}**.`,
+    explanation: steps(
+      `Trace the program: ${tk(vn(a, lang))} is ${A}, ${tk(vn(b, lang))} is the blank, and ${tk(vn(r, lang))} is ${tk(`${vn(a, lang)} ${op} ${vn(b, lang)}`)}, which is printed.`,
+      `So ${A} ${op === '*' ? '×' : op === '-' ? '−' : '+'} ${tk(BLANK)} = ${out}.`,
+      op === '+' ? `Undo the addition: ${out} − ${A} = ${ans}.` : op === '-' ? `Undo the subtraction: ${A} − ${out} = ${ans}.` : `Undo the multiplication: ${out} ÷ ${A} = ${ans}.`,
+      `Check: ${A} ${op === '*' ? '×' : op === '-' ? '−' : '+'} ${ans} = ${out}. The blank is **${ans}**.`),
     hints: [
       `The blank is the value of ${tk(vn(b, lang))}. The program prints ${tk(vn(r, lang))}, which is ${tk(`${vn(a, lang)} ${op} ${vn(b, lang)}`)}, and ${tk(vn(a, lang))} is ${A}.`,
       `So ${A} ${op === '*' ? '×' : op === '-' ? '−' : '+'} ${tk(BLANK)} = ${out}. ` +
@@ -331,7 +353,16 @@ function exprPrec(rng, lang) {
   const rule = shape === 1 ? 'The brackets are worked out first' : 'Multiplication happens before addition and subtraction';
   return numberQ({ m, solution: ans, lo: -60, hi: 200, spec: { out: [String(out)] }, lang,
     prompt: `Fill in the blank ${tk(BLANK)} with a whole number so that this program prints ${tk(out)}.\n\n${code(MAKE.exprPrec(p, bl()), lang)}`,
-    explanation: `${rule}. With ${tk(vn(a, lang))} = ${A} and ${tk(vn(b, lang))} = ${B}, ${tk(line)} gives ${out}, so the blank is **${ans}**.`,
+    explanation: steps(
+      `${rule}.`,
+      shape === 0 ? `With ${tk(vn(a, lang))} = ${A} and ${tk(vn(b, lang))} = ${B}: ${A} + ${B} × ${tk(BLANK)} = ${out}.`
+        : shape === 1 ? `With ${tk(vn(a, lang))} = ${A} and ${tk(vn(b, lang))} = ${B}: (${A} + ${tk(BLANK)}) × ${B} = ${out}.`
+          : `With ${tk(vn(a, lang))} = ${A} and ${tk(vn(b, lang))} = ${B}: ${A} × ${tk(BLANK)} − ${B} = ${out}.`,
+      shape === 0 ? `Take ${A} away first: ${out} − ${A} = ${out - A}, so ${B} × ${tk(BLANK)} = ${out - A}.`
+        : shape === 1 ? `Undo the × ${B} first: ${out} ÷ ${B} = ${out / B}, so ${A} + ${tk(BLANK)} = ${out / B}.`
+          : `Add ${B} back first: ${out} + ${B} = ${out + B}, so ${A} × ${tk(BLANK)} = ${out + B}.`,
+      shape === 0 ? `Divide by ${B}: ${out - A} ÷ ${B} = ${ans}.` : shape === 1 ? `Take away ${A}: ${out / B} − ${A} = ${ans}.` : `Divide by ${A}: ${out + B} ÷ ${A} = ${ans}.`,
+      `Check: ${tk(line)} gives ${out}. The blank is **${ans}**.`),
     hints: [
       `Put in the values: ${tk(vn(a, lang))} = ${A} and ${tk(vn(b, lang))} = ${B}. ${rule}.`,
       shape === 0 ? `${A} + ${B} × ${tk(BLANK)} = ${out}. Take ${A} off first: ${B} × ${tk(BLANK)} must be ${out - A}. Then divide by ${B}.`
@@ -356,7 +387,12 @@ function exprDiv(rng, lang) {
   const m = { t: 'exprDivA', p };
   return numberQ({ m, solution: ans, smallest: true, floor: 0, spec: { out: [String(out)] }, lang,
     prompt: `What is the **smallest** whole number (0 or more) that can fill the blank ${tk(BLANK)} so that this program prints ${tk(out)}?\n\n${code(make(p, bl()), lang)}`,
-    explanation: `${intDivNote(lang)} ${tk(divText(BLANK, vn(d, lang), lang))} must be ${q}, and the smallest number that gives ${q} when divided by ${D} is ${q} × ${D} = **${ans}** (values up to ${ans + D - 1} give ${q} too).`,
+    explanation: steps(
+      intDivNote(lang),
+      shape === 0 ? `${tk(vn(d, lang))} is ${D}, and the program prints ${tk(divText(BLANK, vn(d, lang), lang))}, so that must be ${q}.`
+        : `${tk(vn(a, lang))} is ${A}, so ${tk(divText(BLANK, vn(d, lang), lang))} must be ${out} − ${A} = ${q}, with ${tk(vn(d, lang))} = ${D}.`,
+      `Every number from ${q} × ${D} = ${ans} up to ${ans + D - 1} gives ${q} when divided by ${D}.`,
+      `The smallest is ${q} × ${D} = **${ans}** (check: ${ans} ÷ ${D} = ${q}, and ${ans - 1} would give ${q - 1}).`),
     hints: [
       intDivNote(lang),
       shape === 0 ? `The program prints ${tk(divText(BLANK, vn(d, lang), lang))} with ${tk(vn(d, lang))} = ${D}, so ${tk(BLANK)} divided by ${D}, rounded down, must be ${q}.`
@@ -380,8 +416,11 @@ function exprOpChoice(rng, lang, difficulty) {
   const renderOpt = (o, l) => renderExpr(o, l, { program: prog });
   return choiceQ({ rng, m, lang, correct: mk(op), pool: ops.filter(o => o !== op).map(mk), spec: { out: [String(val)] }, renderOpt,
     prompt: `Which expression fills the blank ${tk(BLANK)} so that this program prints ${tk(val)}?\n\n${code(prog, lang)}`,
-    explain: (opts, ci) => `${tk(renderOpt(opts[ci], lang))} with ${A} and ${B} gives ${val}.${op === '/' || op === '%' ? ' ' + intDivNote(lang) : ''} ` +
-      opts.filter((_, i) => i !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { out: [String(val)] }, lang)}.`).join(' '),
+    explain: (opts, ci) => steps(
+      `Put ${tk(vn(x, lang))} = ${A} and ${tk(vn(y, lang))} = ${B} into each option and compare with ${val}.`,
+      op === '/' || op === '%' ? `${intDivNote(lang)} ${A} = ${B} × ${Math.floor(A / B)} + ${A % B}, so the whole-number quotient is ${Math.floor(A / B)} and the remainder is ${A % B}.` : null,
+      `${tk(renderOpt(opts[ci], lang))} gives ${val}, which is what the program must print.`,
+      `The other options fail: ` + opts.filter((_, i) => i !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { out: [String(val)] }, lang)}.`).join(' ')),
     hints: [
       `Put the values into each option: ${tk(vn(x, lang))} is ${A} and ${tk(vn(y, lang))} is ${B}. Only one option gives ${val}.`,
       difficulty === 'easy' ? 'Work out each one in turn: add, subtract, multiply… and compare with the number the program should print.'
@@ -410,8 +449,11 @@ function exprOpMix(rng, lang) {
   const spec = { out: [String(js[c])] };
   return choiceQ({ rng, m, lang, correct: shapes[c], pool: shapes.filter((_, i) => i !== c), spec, renderOpt,
     prompt: `Every option below uses ${tk(vn(x, lang))}, ${tk(vn(y, lang))} and ${K} with two operators. Which one fills the blank ${tk(BLANK)} so that this program prints ${tk(js[c])}?\n\n${code(prog, lang)}`,
-    explain: (opts, ci) => `Brackets first, then ${tk('*')}, ${tk(langNotes(lang).intDiv)} and ${tk('%')}, then ${tk('+')} and ${tk('-')}. ${intDivNote(lang)} ` +
-      `${tk(renderOpt(opts[ci], lang))} gives ${js[c]}. ` + opts.filter((_, i) => i !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, spec, lang)}.`).join(' '),
+    explain: (opts, ci) => steps(
+      `Order of work: brackets first, then ${tk('*')}, ${tk(langNotes(lang).intDiv)} and ${tk('%')}, then ${tk('+')} and ${tk('-')}.`,
+      intDivNote(lang),
+      `With ${tk(vn(x, lang))} = ${A} and ${tk(vn(y, lang))} = ${B}, ${tk(renderOpt(opts[ci], lang))} gives ${js[c]}, the number the program must print.`,
+      `The others work out differently (same values, different order of operations): ` + opts.filter((_, i) => i !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, spec, lang)}.`).join(' ')),
     hints: [
       `Put the values into each option: ${tk(vn(x, lang))} is ${A} and ${tk(vn(y, lang))} is ${B}. Only one option gives ${js[c]}.`,
       `Order matters: brackets first, then ${tk('*')}, ${tk(langNotes(lang).intDiv)} and ${tk('%')}, then ${tk('+')} and ${tk('-')}. ${intDivNote(lang)}`,
@@ -438,8 +480,11 @@ function exprCompound(rng, lang) {
   const spec = { out: [String(js[k])] };
   return choiceQ({ rng, m, lang, correct: shapes[k], pool: shapes.filter((_, i) => i !== k), spec, renderOpt,
     prompt: `Which expression fills the blank ${tk(BLANK)} so that this program prints ${tk(js[k])}?\n\n${code(prog, lang)}`,
-    explain: (opts, ci) => `Brackets first, then ${tk('*')}, ${tk(langNotes(lang).intDiv)} and ${tk('%')}, then ${tk('+')} and ${tk('-')}, left to right. ` +
-      `${tk(renderOpt(opts[ci], lang))} gives ${js[k]}. ` + opts.filter((_, i) => i !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, spec, lang)}.`).join(' '),
+    explain: (opts, ci) => steps(
+      `Order of work: brackets first, then ${tk('*')}, ${tk(langNotes(lang).intDiv)} and ${tk('%')}, then ${tk('+')} and ${tk('-')}, left to right.`,
+      divNoteFor(opts, lang).trim() || null,
+      `With ${tk(vn(a, lang))} = ${A}, ${tk(vn(b, lang))} = ${B} and ${tk(vn(c, lang))} = ${C}, ${tk(renderOpt(opts[ci], lang))} gives ${js[k]}, the number the program must print.`,
+      `The others give other values: ` + opts.filter((_, i) => i !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, spec, lang)}.`).join(' ')),
     hints: opts => [
       `Put the values into each option: ${tk(vn(a, lang))} = ${A}, ${tk(vn(b, lang))} = ${B}, ${tk(vn(c, lang))} = ${C}. Only one gives ${js[k]}.`,
       `Order matters: brackets first, then ${tk('*')}, ${tk(langNotes(lang).intDiv)} and ${tk('%')}, then ${tk('+')} and ${tk('-')}.${divNoteFor(opts, lang)}`,
@@ -466,7 +511,14 @@ function exprMulti(rng, lang) {
     prompt: `The first line this program prints is ${tk(t1)}.\n\n${code(prog, lang)}`,
     askBlank: `Which whole number fills the blank ${tk(BLANK)}?`,
     askOut: 'What does the second line print?',
-    explanation: `${A} ${sign} **${ans}** = ${t1}, so the first line is ${t1}. Then ${tk(updLine)} makes it **${t2}**. ${intDivNote(lang)}`,
+    explanation: steps(
+      `${tk(vn(t, lang))} starts at ${A}, and the blank is ${sign === '+' ? 'added to' : 'taken away from'} it before the first print.`,
+      sign === '+' ? `${A} + ${tk(BLANK)} = ${t1}, so the blank is ${t1} − ${A} = **${ans}**.` : `${A} − ${tk(BLANK)} = ${t1}, so the blank is ${A} − ${t1} = **${ans}**.`,
+      `The first line is ${t1}. Now ${tk(updLine)} runs on ${t1}.`,
+      upd === 0 ? `Multiply by ${K}: ${t1} × ${K} = ${t1 * K}, then the remainder after dividing by ${M} is ${t2}.`
+        : upd === 1 ? `Divide by ${K} and drop the remainder: ${t1} ÷ ${K} = ${t2}.`
+          : `The remainder after dividing ${t1} by ${M} is ${t1 % M}, and adding ${K} gives ${t2}.`,
+      `The second line prints **${t2}**. ${intDivNote(lang)}`),
     hintBlank: `${tk(vn(t, lang))} starts at ${A}, and the blank is ${sign === '+' ? 'added to' : 'taken away from'} it before the first print. ` +
       `So ${A} ${sign === '+' ? '+' : '−'} ${tk(BLANK)} = ${t1}: ${sign === '+' ? `work out ${t1} − ${A}` : `work out ${A} − ${t1}`}.`,
     hintOut: `Start from ${t1} (the first line) and apply ${tk(updLine)}: ` +
@@ -504,8 +556,12 @@ function condCmpChoice(rng, lang) {
   return choiceQ({ rng, m, lang, correct: mk(op), pool: ['>=', '>', '<=', '<', '==', '!='].filter(o => o !== op).map(mk), spec: { tests }, renderOpt,
     prompt: `${tk(fnName(fn, lang))} should return ${tk(`"${yes}"`)} when ${P} is ${CMP_WORDS[op]} ${K}, and ${tk(`"${no}"`)} otherwise. ` +
       `For example: ${examplesText(prog, fn, tests, lang)}. Which condition fills the blank ${tk(BLANK)}?\n\n${code(prog, lang)}`,
-    explain: (opts, ci) => `"${CMP_WORDS[op]} ${K}" is ${tk(renderOpt(opts[ci], lang))}. ` +
-      opts.filter((_, i) => i !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { tests }, lang, showCall(prog, fn, lang))}.`).join(' '),
+    show: showCall(prog, fn, lang),
+    explain: (opts, ci) => steps(
+      `The condition must be true exactly when ${P} is ${CMP_WORDS[op]} ${K}.`,
+      `The deciding case is ${P} = ${K} itself: the examples say it returns ${tk(`"${tests[1].expect}"`)}, so the comparison must ${cmpJs(op, K, K) ? 'include' : 'leave out'} ${K}.`,
+      `${K - 1} → ${tk(`"${tests[0].expect}"`)}, ${K} → ${tk(`"${tests[1].expect}"`)}, ${K + 1} → ${tk(`"${tests[2].expect}"`)}: ${tk(renderOpt(opts[ci], lang))} gives exactly these.`,
+      `The others get an example wrong: ` + opts.filter((_, i) => i !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { tests }, lang, showCall(prog, fn, lang))}.`).join(' ')),
     hints: [
       `The condition must be true exactly when the function should return ${tk(`"${yes}"`)}. Test each option with the three examples: ${P} = ${K - 1}, ${K} and ${K + 1}.`,
       `The deciding case is ${P} = ${K} itself: the examples say it returns ${tk(`"${tests[1].expect}"`)}. ${tk('>=')} and ${tk('<=')} include the number; ${tk('>')} and ${tk('<')} do not.`,
@@ -534,7 +590,13 @@ function condThreshold(rng, lang, difficulty) {
   const line = renderExpr(E.bin(op, V(th.par), ans), lang, { program: prog, fn });
   return numberQ({ m, solution: ans, lo: K - 30, hi: K + 30, spec: { tests }, lang,
     prompt: `${tk(fnName(fn, lang))} should return ${tk(`"${yes}"`)} when ${P} is ${CMP_WORDS[word]} ${K}, and ${tk(`"${no}"`)} otherwise. Which whole number fills the blank ${tk(BLANK)}?\n\n${code(prog, lang)}`,
-    explanation: `"${CMP_WORDS[word]} ${K}" means the ${up ? 'first' : 'last'} ${tk(`"${yes}"`)} value is ${edge}. Reading the code's ${tk(op)}, ${tk(line)} is true for exactly those values, so the blank is **${ans}**. Watch the difference between ${tk(op.length === 2 ? op : op + '=')} (includes the number) and ${tk(op[0])} (does not).`,
+    explanation: steps(
+      `"${CMP_WORDS[word]} ${K}" means the ${up ? 'first' : 'last'} ${tk(`"${yes}"`)} value of ${P} is ${edge}.`,
+      `The code tests ${tk(renderExpr(E.bin(op, V(th.par), bl()), lang, { program: prog, fn }))}, which must be true for ${edge} and false for the value just ${up ? 'below' : 'above'} it.`,
+      op.length === 2 ? `${tk(op)} includes the number in the blank, so the blank is ${edge} itself.`
+        : `${tk(op)} does not include the number in the blank, so the blank is one step ${up ? 'below' : 'above'} ${edge}: ${ans}.`,
+      `Check: ${tk(line)} is true for exactly the values that should return ${tk(`"${yes}"`)}. The blank is **${ans}**.`,
+      `Watch the difference between ${tk(op.length === 2 ? op : op + '=')} (includes the number) and ${tk(op[0])} (does not).`),
     hints: [
       `"${CMP_WORDS[word]} ${K}" decides which values of ${P} return ${tk(`"${yes}"`)}. Check ${K} itself, then the numbers just below and just above it.`,
       `Find the ${up ? 'first (smallest)' : 'last (largest)'} value of ${P} that should return ${tk(`"${yes}"`)}.`,
@@ -561,8 +623,12 @@ function condRangeChoice(rng, lang) {
   return choiceQ({ rng, m, lang, correct, pool, spec: { tests }, renderOpt,
     prompt: `${tk(fnName(fn, lang))} should return ${tk(`"${yes}"`)} when ${Pn} is ${want}, and ${tk(`"${no}"`)} otherwise. ` +
       `For example: ${examplesText(prog, fn, tests, lang)}. Which condition fills the blank ${tk(BLANK)}?\n\n${code(prog, lang)}`,
-    explain: (opts, ci) => `${inside ? `Both checks must hold, so join them with ${tk(notes.and)}` : `Either check is enough, so join them with ${tk(notes.or)}`}: ${tk(renderOpt(opts[ci], lang))}. ` +
-      opts.filter((_, i) => i !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { tests }, lang, showCall(prog, fn, lang))}.`).join(' '),
+    show: showCall(prog, fn, lang),
+    explain: (opts, ci) => steps(
+      `${tk(`"${yes}"`)} is returned when ${Pn} is ${want}.`,
+      inside ? `Both checks must hold (not below ${L} and not above ${H}), so join them with ${tk(notes.and)}.` : `Either check is enough (below ${L}, or above ${H}), so join them with ${tk(notes.or)}.`,
+      `Check the edges: ${tests.map(t => `${Pn} = ${t.args[0]} → ${tk(`"${t.expect}"`)}`).join(', ')}. ${tk(renderOpt(opts[ci], lang))} gives all four.`,
+      `The others get an edge wrong: ` + opts.filter((_, i) => i !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { tests }, lang, showCall(prog, fn, lang))}.`).join(' ')),
     hints: [
       `Decide how the two checks combine. ${tk(notes.and)} needs both to be true (inside a range); ${tk(notes.or)} needs only one (outside it).`,
       `Then check the edges, where most options go wrong: ${Pn} = ${L - 1}, ${L}, ${H} and ${H + 1} should give ${tests.map(t => tk(`"${t.expect}"`)).join(', ')}.`,
@@ -587,8 +653,12 @@ function condDivChoice(rng, lang) {
   return choiceQ({ rng, m, lang, correct, pool, spec: { tests }, renderOpt,
     prompt: `${tk(fnName(fn, lang))} should return ${tk(`"${yes}"`)} when ${tk(vn(par, lang))} is ${spec}, and ${tk(`"${no}"`)} otherwise. ` +
       `For example: ${examplesText(prog, fn, tests, lang)}. Which condition fills the blank ${tk(BLANK)}?\n\n${code(prog, lang)}`,
-    explain: (opts, ci) => `A number is ${spec} when dividing it by ${k} leaves remainder 0: ${tk(renderOpt(opts[ci], lang))}. ` +
-      opts.filter((_, i) => i !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { tests }, lang, showCall(prog, fn, lang))}.`).join(' '),
+    show: showCall(prog, fn, lang),
+    explain: (opts, ci) => steps(
+      `A number is ${spec} when dividing it by ${k} leaves remainder 0. ${intDivNote(lang)}`,
+      `Remainders by ${k}: ${xs.map(n => `${n} % ${k} = ${n % k}`).join(', ')}.`,
+      `So the check is "remainder equals 0": ${tk(renderOpt(opts[ci], lang))}.`,
+      `The others get an example wrong: ` + opts.filter((_, i) => i !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { tests }, lang, showCall(prog, fn, lang))}.`).join(' ')),
     hints: [
       `A number is ${spec} when ${k} goes into it exactly, with nothing left over. ${intDivNote(lang)}`,
       `Test each option on the examples, e.g. ${tk(vn(par, lang))} = ${xs[0]} should give ${tk(`"${tests[0].expect}"`)} and ${tk(vn(par, lang))} = ${xs[xs.length - 1]} should give ${tk(`"${tests[tests.length - 1].expect}"`)}.`,
@@ -623,8 +693,13 @@ function condHardChoice(rng, lang) {
   return choiceQ({ rng, m, lang, correct, pool, spec: { tests }, renderOpt,
     prompt: `${tk(fnName(fn, lang))} should return ${tk(`"${yes}"`)} when ${tk(vn(th.par, lang))} is ${want}, and ${tk(`"${no}"`)} otherwise. ` +
       `For example: ${examplesText(prog, fn, tests, lang)}. Which condition fills the blank ${tk(BLANK)}?\n\n${code(prog, lang)}`,
-    explain: (opts, ci) => `${tk(renderOpt(opts[ci], lang))} matches every example. ${tk(notes.and)} is checked before ${tk(notes.or)}, so brackets change the meaning. ` +
-      opts.filter((_, i) => i !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { tests }, lang, showCall(prog, fn, lang))}.`).join(' '),
+    show: showCall(prog, fn, lang),
+    explain: (opts, ci) => steps(
+      kind === 0 ? `There are two separate ways to get ${tk(`"${yes}"`)} (${want}), so the checks are joined with ${tk(notes.or)}.`
+        : `Three things must all hold (${want}), so they are joined with ${tk(notes.and)}.`,
+      `Edge by edge: ${tests.map(t => `${t.args[0]} → ${tk(`"${t.expect}"`)}`).join(', ')}.`,
+      `${tk(renderOpt(opts[ci], lang))} matches every example. ${tk(notes.and)} is worked out before ${tk(notes.or)}, so brackets change the meaning.`,
+      `The others get an example wrong: ` + opts.filter((_, i) => i !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { tests }, lang, showCall(prog, fn, lang))}.`).join(' ')),
     hints: [
       kind === 0 ? `There are two separate ways to get ${tk(`"${yes}"`)}, so the checks are joined with ${tk(notes.or)}. Look at each edge: is ${L} included? Is ${H}?`
         : `Three things must all be true: at least ${L}, at most ${H}, and not ${M}. Things that must all hold are joined with ${tk(notes.and)}.`,
@@ -657,8 +732,11 @@ function condElif(rng, lang) {
     prompt: `${tk(fnName(fn, lang))} should return 3 when ${P} is ${A} or more, 2 when ${P} is from ${B} to ${A - 1}, and 1 when ${P} is below ${B}.\n\n${code(prog, lang)}`,
     askBlank: `Which whole number fills the blank ${tk(BLANK)}?`,
     askOut: 'With the blank filled in correctly, what does the program print?',
-    explanation: `The ${tk(langNotes(lang).elseIf)} branch must start at ${B}; with ${tk(op)} that is ${tk(renderExpr(E.bin(op, V(th.par), ans), lang, { program: prog, fn }))}, so the blank is **${ans}**. ` +
-      `The calls give ${vals.map(pts).join(' + ')} = **${total}**.`,
+    explanation: steps(
+      `Values from ${A} up return 3 at the first check. The ${tk(langNotes(lang).elseIf)} branch must catch ${B} to ${A - 1} (2 points) and nothing lower.`,
+      `${tk(op)} ${op === '>=' ? 'includes' : 'leaves out'} the number in the blank, so the blank is **${ans}**: ${tk(renderExpr(E.bin(op, V(th.par), ans), lang, { program: prog, fn }))}.`,
+      `Score each call: ${vals.map(v => `${v} → ${pts(v)}`).join(', ')}.`,
+      `Add them: ${vals.map(pts).join(' + ')} = **${total}**.`),
     hintBlank: `The first check already handles ${A} and more. The ${tk(langNotes(lang).elseIf)} line must be true from ${B} upward but false for anything below ${B}. ` +
       (op === '>=' ? `${tk('>=')} includes the number in the blank, so the blank is where 2 points start.` : `${tk('>')} does not include the number in the blank, so the blank sits one below where 2 points start.`),
     hintOut: `Score each call with the rule (3 for ${A} or more, 2 for ${B} to ${A - 1}, 1 below ${B}): ${vals.map(v => tk(callText(prog, fn, [v], lang))).join(', ')}. Then add the three results.` });
@@ -685,8 +763,11 @@ function loopRange(rng, lang) {
   const lo = blankEnd ? St - 10 : -10, hi = blankEnd ? En + 40 : En + 10;
   return numberQ({ m, solution: ans, lo, hi, spec: { out: [String(out)] }, lang,
     prompt: `Fill in the blank ${tk(BLANK)} with a whole number so that this program prints ${tk(out)}.\n\n${code(prog, lang)}`,
-    explanation: (lua ? `A Lua ${tk('for')} loop includes its limit: ${rangeText(lang)}. ` : `A range loop stops before its end value: ${rangeText(lang)}. `) +
-      `With the blank as **${ans}**, ${tk(vn(i, lang))} takes ${len} values from ${St} to ${En - 1}, and ${addI ? `${St} + … + ${En - 1}` : `${len} × ${K}`} = ${out}.`,
+    explanation: steps(
+      lua ? `A Lua ${tk('for')} loop includes its limit: ${rangeText(lang)}.` : `A range loop stops before its end value: ${rangeText(lang)}.`,
+      `The program prints ${out}, so ${tk(vn(i, lang))} must take ${len} values: from ${St} to ${En - 1}.`,
+      addI ? `Each pass adds ${tk(vn(i, lang))}: ${Array.from({ length: len }, (_, j) => St + j).join(' + ')} = ${out}.` : `Each pass adds ${K}, so ${len} passes give ${len} × ${K} = ${out}.`,
+      blankEnd ? (lua ? `The limit is the last value used: **${ans}**.` : `The end is one more than the last value used (${En - 1} + 1): **${ans}**.`) : `The start is the first value used: **${ans}**.`),
     hints: [
       `The blank is the loop's ${blankEnd ? (lua ? 'limit (last)' : 'end') : 'start'} value. Remember: ${rangeText(lang)}.`,
       addI
@@ -716,8 +797,11 @@ function whileStep(rng, lang) {
   const prog = MAKE.whileStep(p, bl());
   return numberQ({ m, solution: step, lo: -10, hi: 60, spec: { out: [String(T), String(final)] }, lang,
     prompt: `Fill in the blank ${tk(BLANK)} with a whole number so that this program prints ${tk(T)} and then ${tk(final)}.\n\n${code(prog, lang)}`,
-    explanation: `The loop ran ${T} times and ${tk(vn(n, lang))} went from ${St} to ${final}, so each pass added (${final} − ${St}) ÷ ${T} = **${step}**. ` +
-      `After ${T - 1} passes it was ${St + (T - 1) * step}, still below ${LIM}, so the loop ran once more.`,
+    explanation: steps(
+      `The first line is the number of passes: the loop body ran ${T} times.`,
+      `The second line is the final ${tk(vn(n, lang))}: it went from ${St} to ${final} in ${T} equal steps.`,
+      `Each pass added (${final} − ${St}) ÷ ${T} = **${step}**.`,
+      `Check: ${Array.from({ length: T + 1 }, (_, j) => St + j * step).join(' → ')}. After ${T - 1} passes it was ${St + (T - 1) * step}, still below ${LIM}, so the loop ran once more; at ${final} it stopped.`),
     hints: [
       `The first line is ${tk(vn(c, lang))}: the loop body ran ${T} times. The second is the final ${tk(vn(n, lang))}.`,
       `${tk(vn(n, lang))} went from ${St} to ${final} in ${T} equal steps, so each step adds (${final} − ${St}) ÷ ${T}.`,
@@ -740,8 +824,12 @@ function loopMultiples(rng, lang) {
   const mult = Array.from({ length: cnt }, (_, j) => (j + 1) * k);
   return numberQ({ m, solution: k, lo: -5, hi: N + 5, spec: { out: [String(out)] }, lang,
     prompt: `Fill in the blank ${tk(BLANK)} with a whole number so that this program prints ${tk(out)}.\n\n${code(prog, lang)}`,
-    explanation: `${tk(vn(i, lang))} runs from 1 to ${N - 1} (${rangeText(lang)}). The multiples of **${k}** in that range are ${mult.join(', ')}, ` +
-      `${add ? `which add up to ${out}` : `which is ${cnt} of them`}. No other divisor gives ${out}.`,
+    explanation: steps(
+      `${tk(vn(i, lang))} runs from 1 to ${N - 1} (${rangeText(lang)}).`,
+      `${tk(`${vn(i, lang)} % ${BLANK} ${langNotes(lang).equals} 0`)} is true when ${tk(vn(i, lang))} is a multiple of the blank.`,
+      `With the blank as **${k}**, the multiples in that range are ${mult.join(', ')}: ${cnt} of them.`,
+      add ? `The program adds them up: ${mult.join(' + ')} = ${out}.` : `The program counts them, so it prints ${out}.`,
+      `No other divisor gives ${out}, so the blank is **${k}**.`),
     hints: [
       `${tk(vn(i, lang))} runs from 1 to ${N - 1} (${rangeText(lang)}). ${tk(`${vn(i, lang)} % ${BLANK} ${langNotes(lang).equals} 0`)} is true when ${tk(vn(i, lang))} is a multiple of the blank.`,
       add ? `The program adds up every multiple of the blank below ${N} and gets ${out}. Try small numbers: what do the multiples of 2 below ${N} add up to? Of 3?`
@@ -762,9 +850,12 @@ function loopStepEnd(rng, lang) {
   const m = { t: 'loopStepEnd', p };
   return numberQ({ m, solution: ans, smallest: true, floor: 0, spec: { out: [String(out)] }, lang,
     prompt: `What is the **smallest** whole number (0 or more) that can fill the blank ${tk(BLANK)} so that this program prints ${tk(out)}?\n\n${code(MAKE.loopStepEnd(p, bl()), lang)}`,
-    explanation: lua
-      ? `${tk(vn(i, lang))} counts up by ${K}: ${vals.join(', ')} add up to ${out}. A Lua ${tk('for')} loop includes its limit (${rangeText(lang)}) and stops before going past it, so the limit must be at least ${last} and below ${last + K}; the smallest is **${ans}**.`
-      : `${tk(vn(i, lang))} counts up by ${K}: ${vals.join(', ')} add up to ${out}. The range stops before its end (${rangeText(lang)}), so the end must be more than ${last}; the smallest is **${ans}**.`,
+    explanation: steps(
+      `${tk(vn(i, lang))} starts at ${St} and goes up by ${K}.`,
+      `The values ${vals.join(', ')} add up to ${out}, so ${last} is the last value used.`,
+      lua ? `A Lua ${tk('for')} loop includes its limit (${rangeText(lang)}) and stops before going past it, so the limit must be at least ${last} and below ${last + K}.`
+        : `The range stops before its end (${rangeText(lang)}), so the end must be more than ${last} (and at most ${last + K}, or ${last + K} would be used).`,
+      `The smallest such number is **${ans}**.`),
     hints: [
       `${tk(vn(i, lang))} starts at ${St} and goes up by ${K} each pass: ${lua ? vals.slice(0, Math.min(3, cnt - 1)).join(', ') : `${St}, ${St + K}, ${St + 2 * K}`}, … Add them up until the total is ${out}.`,
       lua ? `The loop must stop right after the last value you added. ${rangeText(lang)}, so the limit must be at least that value. Which is the smallest such limit?`
@@ -791,8 +882,12 @@ function whileLimit(rng, lang) {
     prompt: `The first line this program prints is ${tk(T)}.\n\n${code(prog, lang)}`,
     askBlank: `What is the smallest whole number (0 or more) that can fill the blank ${tk(BLANK)}?`,
     askOut: 'What does the second line print?',
-    explanation: `${tk(vn(n, lang))} goes ${seq.join(' → ')}. For exactly ${T} passes the loop must still run at ${seq[T - 1]} and stop at ${final}, ` +
-      `so the limit must be more than ${seq[T - 1]}: the smallest is **${ans}**. The second line prints **${final}**.`,
+    explanation: steps(
+      `Each pass ${mul ? `multiplies ${tk(vn(n, lang))} by ${F}` : `adds ${F} to ${tk(vn(n, lang))}`}, so ${tk(vn(n, lang))} goes ${seq.join(' → ')}.`,
+      `The first line is ${T}: the body ran ${T} times, so the check was still true at ${seq[T - 1]} and false at ${final}.`,
+      `The check is ${tk(`${vn(n, lang)} < ${BLANK}`)}: it must be true for ${seq[T - 1]}, so the blank is more than ${seq[T - 1]}.`,
+      `The smallest such number is **${ans}**.`,
+      `The loop ends with ${tk(vn(n, lang))} = ${final}, so the second line prints **${final}**.`),
     hintBlank: `The first line says the loop body ran ${T} times. ${tk(vn(n, lang))} starts at ${St} and each pass ${mul ? `multiplies it by ${F}` : `adds ${F}`}: ` +
       `${seq.slice(0, T).join(' → ')} → … The condition ${tk(`${vn(n, lang)} < ${BLANK}`)} must still be true when ${tk(vn(n, lang))} is ${seq[T - 1]}, and false after the next pass.`,
     hintOut: `The second line prints ${tk(vn(n, lang))} after the loop. Before the last pass it was ${seq[T - 1]}; apply one more pass (${mul ? `× ${F}` : `+ ${F}`}).` });
@@ -829,7 +924,10 @@ function nested(rng, lang) {
   const m = { t: 'nested', p };
   return numberQ({ m, solution: ans, lo: -5, hi: 60, spec: { out: [String(out)] }, lang,
     prompt: `Fill in the blank ${tk(BLANK)} with a whole number so that this program prints ${tk(out)}.\n\n${code(MAKE.nested(p, bl()), lang)}`,
-    explanation: `${how} (${rangeText(lang)}.)`,
+    explanation: steps(
+      `${rangeText(lang)}.`,
+      how,
+      `The program prints ${out}, so the blank is **${ans}**.`),
     hints: [
       `Count how many times ${tk(lua ? `${vn(c, lang)} = ${vn(c, lang)} + 1` : `${vn(c, lang)} += 1`)} runs in total: that is ${out}. Remember: ${rangeText(lang)}.`,
       shape === 0 ? `The outer loop runs ${A} times (${tk(vn(i, lang))} = ${lua ? `1 to ${A}` : `0 to ${A - 1}`}), and the inner loop runs the same number of times on every pass. So ${A} × (inner passes) = ${out}.`
@@ -881,8 +979,11 @@ function indexPick(rng, lang) {
   const m = { t: 'indexPick', p };
   return numberQ({ m, solution: ans, lo: -10, hi: 30, spec: { out: [String(out)] }, lang,
     prompt: `Fill in the blank ${tk(BLANK)} with a whole number so that this program prints ${tk(out)}.\n\n${code(MAKE.indexPick(p, bl()), lang)}`,
-    explanation: lua ? `In Lua, positions (indexes) start at 1, not 0. ${word ? `${tk(`${vn(p.xs, lang)}:sub(${vn(pos, lang)}, ${vn(pos, lang)})`)} is the letter at that position. ` : ''}${extra}`
-      : `Positions (indexes) start at 0, not 1. ${extra}`,
+    explanation: lua ? steps(
+      'In Lua, positions (indexes) start at 1, not 0.',
+      word ? `${tk(`${vn(p.xs, lang)}:sub(${vn(pos, lang)}, ${vn(pos, lang)})`)} is the letter at that position.` : null,
+      extra)
+      : steps('Positions (indexes) start at 0, not 1.', extra),
     hints: lua ? [
       `In Lua, positions (indexes) start at 1: the first ${word ? 'letter' : 'item'} is at position 1, the second at 2, and so on.`,
       word ? `Find ${tk(out)} in ${tk(`"${p.word}"`)} and count along from the first letter. That count is its position.`
@@ -919,12 +1020,20 @@ function listFnChoice(rng, lang) {
   return choiceQ({ rng, m, lang, correct, pool: exprs.filter((_, i) => i !== g), spec: { tests }, renderOpt,
     prompt: `${tk(fnName(goal.fn, lang))} should return ${goal.words} of any list ${tk(vn(xs, lang))} (lists have at least 3 items). ` +
       `For example, it returns ${tests[0].expect} for a list holding ${lists[0].join(', ')}, and ${tests[1].expect} for ${lists[1].join(', ')}. Which expression fills the blank ${tk(BLANK)}?\n\n${code(prog, lang)}`,
-    explain: (opts, ci) => `Indexes run from ${isLua(lang) ? '1 to the length' : '0 to length − 1'} (length is ${tk(renderExpr(E.len(xs), lang, { program: prog, fn: goal.fn }))}). ${tk(renderOpt(opts[ci], lang))} works for every length. ` +
-      opts.filter((_, i) => i !== ci).map(o => {
+    why: o => {
+      const pr = buildWith(m, o), bad = tests.find(t => { const r = exec(pr, t); return !r.ok || r.returned !== t.expect; });
+      const r = exec(pr, bad);
+      return `${r.ok ? `gives ${r.returned}` : 'goes past the end'} for ${show(bad)}`;
+    },
+    explain: (opts, ci) => steps(
+      `Indexes run from ${isLua(lang) ? '1 to the length' : '0 to length − 1'} (length is ${tk(renderExpr(E.len(xs), lang, { program: prog, fn: goal.fn }))}).`,
+      `For the first example (${lists[0].length} items) ${goal.words} is ${tests[0].expect}; for the second (${lists[1].length} items) it is ${tests[1].expect}.`,
+      `${tk(renderOpt(opts[ci], lang))} gives both, and works for every length.`,
+      `The others fail on at least one example: ` + opts.filter((_, i) => i !== ci).map(o => {
         const pr = buildWith(m, o), bad = tests.find(t => { const r = exec(pr, t); return !r.ok || r.returned !== t.expect; });
         const r = exec(pr, bad);
         return `${tk(renderOpt(o, lang))} ${r.ok ? `gives ${r.returned}` : 'goes past the end'} for ${show(bad)}.`;
-      }).join(' '),
+      }).join(' ')),
     hints: [
       isLua(lang) ? `Lua indexes run from 1 to the length, so the first item is at 1 and the last is at the length. In Lua the length of a list is written like ${tk('#list')}.`
         : `Indexes run from 0 to length − 1, so the first item is at 0 and the last is at length − 1. In this language the length of a list is written like ${tk(langNotes(lang).len.split(' (')[0].replace('xs', 'list'))}.`,
@@ -956,8 +1065,11 @@ function appendLine(rng, lang) {
   const spec = { out };
   return choiceQ({ rng, m, lang, correct: mk(fams[g].e), pool: fams.filter((_, j) => j !== g).map(f => mk(f.e)), spec, renderOpt,
     prompt: `This program should print ${out.join(', ')} (one per line). Which line fills the blank ${tk(BLANK)}?\n\n${codeLineBlank(full, lang, 'fill')}`,
-    explain: (opts, ci) => `${tk(vn(i, lang))} takes the values 1 to ${N} (${rangeText(lang)}), and ${tk(renderOpt(opts[ci], lang))} adds ${out.join(', ')}. ` +
-      opts.filter((_, j) => j !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, spec, lang)}.`).join(' '),
+    explain: (opts, ci) => steps(
+      `${tk(vn(i, lang))} takes the values 1 to ${N} (${rangeText(lang)}), and each pass adds one number to ${tk(vn(xs, lang))}.`,
+      `The program must print ${out.join(', ')}: for ${tk(vn(i, lang))} = 1, 2, 3, … the line must add ${out.join(', ')}.`,
+      `${tk(renderOpt(opts[ci], lang))} adds exactly ${out.join(', ')}.`,
+      `The others add other numbers: ` + opts.filter((_, j) => j !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, spec, lang)}.`).join(' ')),
     hints: [
       `${tk(vn(i, lang))} takes the values 1 to ${N} (${rangeText(lang)}), and each pass adds one number to ${tk(vn(xs, lang))}.`,
       `When ${tk(vn(i, lang))} is 1 the line must add ${out[0]}; when it is 2, ${out[1]}; when it is 3, ${out[2]}. Put those values into each option.`,
@@ -984,7 +1096,11 @@ function suffixSum(rng, lang) {
     prompt: `The first line this program prints is ${tk(total)}.\n\n${code(MAKE.suffixSum(p, bl()), lang)}`,
     askBlank: `Which whole number fills the blank ${tk(BLANK)}?`,
     askOut: 'What does the second line print?',
-    explanation: `Starting at position **${ans}** adds ${used.join(' + ')} = ${total} (${from} ${tk(renderExpr(E.len(xs), lang, { program: MAKE.suffixSum(p, bl()) }))}). That is ${used.length} items, so the second line is **${used.length}**.`,
+    explanation: steps(
+      `The loop adds every item from position ${tk(BLANK)} to the end of ${tk(vn(xs, lang))} (${from} ${tk(renderExpr(E.len(xs), lang, { program: MAKE.suffixSum(p, bl()) }))}).`,
+      `Add the items from the end backwards until the total is ${total}: ${used.slice().reverse().join(' + ')} = ${total}.`,
+      `The last item added is at position **${ans}**, so the blank is **${ans}**.`,
+      `The loop added ${used.length} items (${used.join(', ')}), and the counter goes up by 1 for each, so the second line is **${used.length}**.`),
     hintBlank: `The loop adds every item from position ${tk(BLANK)} up to the end of ${tk(vn(xs, lang))} (positions start at ${lua ? 1 : 0}, and ${rangeText(lang)}). ` +
       `Add the items from the end backwards: ${items[items.length - 1]} + ${items[items.length - 2]} + … until the total is ${total}. The blank is the position of the last item you added.`,
     hintOut: `${tk(vn(c, lang))} goes up by 1 for each item the loop adds. The list has ${items.length} items; count the positions from the blank up to the last one.` });
@@ -1018,8 +1134,12 @@ function countLetter(rng, lang) {
   return choiceQ({ rng, m, lang, correct, pool, spec: { tests }, renderOpt,
     prompt: `${tk(fnName(fn, lang))} should return how many times the letter ${tk(ch)} appears in ${tk(vn(w, lang))}. ` +
       `For example: ${examplesText(prog, fn, tests, lang)}. Which condition fills the blank ${tk(BLANK)}?\n\n${code(prog, lang)}`,
-    explain: (opts, ci) => `The loop visits every position ${tk(vn(i, lang))}, so the check must look at the letter at that position: ${tk(renderOpt(opts[ci], lang))}. ` +
-      opts.filter((_, j) => j !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { tests }, lang, showCall(prog, fn, lang))}.`).join(' '),
+    show: showCall(prog, fn, lang),
+    explain: (opts, ci) => steps(
+      `The loop visits every position ${tk(vn(i, lang))} of ${tk(vn(w, lang))}, and the condition decides whether that pass adds 1 to ${tk(vn(c, lang))}.`,
+      `So the check must compare the letter at the current position with ${tk(`"${ch}"`)}: ${tk(renderOpt(opts[ci], lang))}.`,
+      `Trace ${tk(`"${ws[0]}"`)}: the letter ${tk(ch)} is at position${[...ws[0]].filter(y => y === ch).length === 1 ? '' : 's'} ${[...ws[0]].map((y, k) => (y === ch ? k + (lua ? 1 : 0) : -1)).filter(k => k >= 0).join(', ')}, so the count is ${tests[0].expect}.`,
+      `The others count the wrong thing: ` + opts.filter((_, j) => j !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { tests }, lang, showCall(prog, fn, lang))}.`).join(' ')),
     hints: [
       `The loop visits every position ${tk(vn(i, lang))} of ${tk(vn(w, lang))}, from ${lua ? `1 to ${tk(`#${vn(w, lang)}`)}` : '0 to length − 1'}. The condition decides whether that pass counts.`,
       `${tk(`"${ws[0]}"`)} has the letter ${tk(ch)} ${tests[0].expect} times. For each option, ask which positions of that word it is true at, and count them.`,
@@ -1043,7 +1163,12 @@ function fnConst(rng, lang, difficulty) {
   const prog = MAKE.fnConst(p, bl());
   return numberQ({ m, solution: ans, lo: -60, hi: 200, spec: { out: [String(out)] }, lang,
     prompt: `Fill in the blank ${tk(BLANK)} with a whole number so that this program prints ${tk(out)}.\n\n${code(prog, lang)}`,
-    explanation: `The call passes ${A} as ${tk(vn(par, lang))}. ${med ? `${A} × ${tk(BLANK)} + ${fee} = ${out}, so ${A} × ${tk(BLANK)} = ${out - fee}` : `${A} ${op === '*' ? '×' : '+'} ${tk(BLANK)} = ${out}`}, and the blank is **${ans}**.`,
+    explanation: steps(
+      `The call passes ${A} as ${tk(vn(par, lang))}, so inside the function ${tk(vn(par, lang))} is ${A}.`,
+      med ? `The function returns ${A} × ${tk(BLANK)} + ${fee}, and that is printed: ${A} × ${tk(BLANK)} + ${fee} = ${out}.` : `The function returns ${A} ${op === '*' ? '×' : '+'} ${tk(BLANK)} = ${out}.`,
+      med ? `Take away ${fee}: ${out} − ${fee} = ${out - fee}, so ${A} × ${tk(BLANK)} = ${out - fee}.` : null,
+      med ? `Divide by ${A}: ${out - fee} ÷ ${A} = ${ans}.` : op === '*' ? `Divide by ${A}: ${out} ÷ ${A} = ${ans}.` : `Take away ${A}: ${out} − ${A} = ${ans}.`,
+      `The blank is **${ans}**.`),
     hints: [
       `The program prints ${tk(callText(prog, fn, [A], lang))}, so inside the function ${tk(vn(par, lang))} is ${A}.`,
       med ? `So ${A} × ${tk(BLANK)} + ${fee} = ${out}. Take away the ${fee} first: ${A} × ${tk(BLANK)} must be ${out - fee}. Then divide by ${A}.`
@@ -1064,7 +1189,11 @@ function fnLoopConst(rng, lang) {
   const m = { t: 'fnLoopConst', p };
   return numberQ({ m, solution: ans, lo: -60, hi: 200, spec: { out: [String(out)] }, lang,
     prompt: `Fill in the blank ${tk(BLANK)} with a whole number so that this program prints ${tk(out)}.\n\n${code(MAKE.fnLoopConst(p, bl()), lang)}`,
-    explanation: `The loop body runs ${A} times (once for each value from ${lua ? `1 to ${A}` : `0 to ${A - 1}`}). ${start} + ${A} × ${tk(BLANK)} = ${out}, so the blank is **${ans}**.`,
+    explanation: steps(
+      `The call passes ${A} as ${tk(vn(par, lang))}, so the loop body runs ${A} times (once for each value from ${lua ? `1 to ${A}` : `0 to ${A - 1}`}).`,
+      `${tk(vn(t, lang))} starts at ${start} and gains the blank each pass: ${start} + ${A} × ${tk(BLANK)} = ${out}.`,
+      start ? `Take away ${start}: ${out} − ${start} = ${out - start}, so ${A} × ${tk(BLANK)} = ${out - start}.` : null,
+      `Divide by ${A}: ${out - start} ÷ ${A} = ${ans}. The blank is **${ans}**.`),
     hints: [
       `The call passes ${A} as ${tk(vn(par, lang))}, so the loop runs ${A} times (${rangeText(lang)}). ${tk(vn(t, lang))} starts at ${start}.`,
       `So ${start} + ${A} × ${tk(BLANK)} = ${out}.${start ? ` Take away the ${start} first: ${A} × ${tk(BLANK)} must be ${out - start}.` : ''} Then divide by ${A}.`,
@@ -1095,8 +1224,12 @@ function fnReturnChoice(rng, lang) {
   const words = goal.words.replace(new RegExp('`' + par + '`', 'g'), tk(vn(par, lang)));
   return choiceQ({ rng, m, lang, correct: goal.e, pool: [...fams.filter((_, i) => i !== g).map(f => f.e), ...extra], spec: { tests }, renderOpt,
     prompt: `${tk(fnName(goal.fn, lang))} should return ${words}. For example: ${examplesText(prog, goal.fn, tests, lang)}. Which expression fills the blank ${tk(BLANK)}?\n\n${code(prog, lang)}`,
-    explain: (opts, ci) => `${tk(renderOpt(opts[ci], lang))} gives ${tests.map(t => t.expect).join(' and ')}.${goal.fn === 'half' || goal.fn === 'parity' ? ' ' + intDivNote(lang) : ''} ` +
-      opts.filter((_, i) => i !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { tests }, lang, showCall(prog, goal.fn, lang))}.`).join(' '),
+    show: showCall(prog, goal.fn, lang),
+    explain: (opts, ci) => steps(
+      `Work out the rule on the examples: ${tk(vn(par, lang))} = ${a} must give ${tests[0].expect}, and ${tk(vn(par, lang))} = ${b} must give ${tests[1].expect}.`,
+      goal.fn === 'half' || goal.fn === 'parity' ? intDivNote(lang) : null,
+      `${tk(renderOpt(opts[ci], lang))} gives ${tests[0].expect} and ${tests[1].expect}, so it matches both.`,
+      `The others fail an example: ` + opts.filter((_, i) => i !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { tests }, lang, showCall(prog, goal.fn, lang))}.`).join(' ')),
     hints: opts => [
       `Put each example into every option: with ${tk(vn(par, lang))} = ${a} the function must return ${tests[0].expect}, and with ${tk(vn(par, lang))} = ${b} it must return ${tests[1].expect}.`,
       `An option has to match both examples, not just one.${divNoteFor(opts, lang)}`,
@@ -1126,8 +1259,12 @@ function fn2Choice(rng, lang) {
   const w = words.replace(/`(\w+)`/g, (_, x) => tk(vn(x, lang)));
   return choiceQ({ rng, m, lang, correct, pool: all.filter((_, i) => i !== kind), spec: { tests }, renderOpt,
     prompt: `${tk(fnName(fn, lang))} should return ${w}. For example: ${examplesText(prog, fn, tests, lang)}. Which expression fills the blank ${tk(BLANK)}?\n\n${code(prog, lang)}`,
-    explain: (opts, ci) => `${tk(renderOpt(opts[ci], lang))} gives ${tests.map(t => t.expect).join(' and ')}. Remember: brackets first, then ${tk('*')} and ${tk(langNotes(lang).intDiv)}, then ${tk('+')} and ${tk('-')}. ` +
-      opts.filter((_, i) => i !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { tests }, lang, showCall(prog, fn, lang))}.`).join(' '),
+    show: showCall(prog, fn, lang),
+    explain: (opts, ci) => steps(
+      `Say the rule in words: ${w}.`,
+      `First example: ${tk(vn(a, lang))} = ${pairs[0][0]} and ${tk(vn(b, lang))} = ${pairs[0][1]} must give ${tests[0].expect}; second: ${pairs[1][0]} and ${pairs[1][1]} give ${tests[1].expect}.`,
+      `${tk(renderOpt(opts[ci], lang))} gives ${tests.map(t => t.expect).join(' and ')}. Remember: brackets first, then ${tk('*')} and ${tk(langNotes(lang).intDiv)}, then ${tk('+')} and ${tk('-')}.`,
+      `The others fail an example: ` + opts.filter((_, i) => i !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { tests }, lang, showCall(prog, fn, lang))}.`).join(' ')),
     hints: [
       `Say the rule in words first, then look for the option that does the same steps in the same order. Brackets come first, then ${tk('*')} and ${tk(langNotes(lang).intDiv)}, then ${tk('+')} and ${tk('-')}.`,
       `Check each option with the first example: ${tk(vn(a, lang))} = ${pairs[0][0]} and ${tk(vn(b, lang))} = ${pairs[0][1]} must give ${tests[0].expect}. Then confirm with the second example.`,
@@ -1150,8 +1287,12 @@ function fnChain(rng, lang) {
     prompt: `The first line this program prints is ${tk(t1)}.\n\n${code(prog, lang)}`,
     askBlank: `Which whole number fills the blank ${tk(BLANK)}?`,
     askOut: 'What does the second line print?',
-    explanation: `${tk(callText(prog, f1, [A], lang))} returns ${A * K}, and ${A * K} ${op} **${ans}** = ${t1}. ` +
-      `Then ${tk(callText(prog, f2, [B], lang))} is ${B * K} ${op} ${ans} = **${t2}**.`,
+    explanation: steps(
+      `The first line comes from ${tk(callText(prog, f2, [A], lang))}, which calls ${tk(callText(prog, f1, [A], lang))}: that returns ${A} × ${K} = ${A * K}.`,
+      `Then ${A * K} ${op === '+' ? '+' : '−'} ${tk(BLANK)} = ${t1}.`,
+      op === '+' ? `The blank is ${t1} − ${A * K} = **${ans}**.` : `The blank is ${A * K} − ${t1} = **${ans}**.`,
+      `The second line comes from ${tk(callText(prog, f2, [B], lang))}: ${tk(callText(prog, f1, [B], lang))} returns ${B} × ${K} = ${B * K}.`,
+      `${B * K} ${op === '+' ? '+' : '−'} ${ans} = **${t2}**.`),
     // (when A × K happens to equal the blank, the hint names the product without working it out)
     hintBlank: A * K === ans
       ? `Follow the first call, ${tk(callText(prog, f2, [A], lang))}: it calls ${tk(callText(prog, f1, [A], lang))}, which returns ${A} × ${K}. ` +
@@ -1185,8 +1326,12 @@ function fnBodyLine(rng, lang) {
   const words = goal.words.replace(new RegExp('`' + par + '`', 'g'), tk(vn(par, lang)));
   return choiceQ({ rng, m, lang, correct: goal.st, pool, spec: { tests }, renderOpt,
     prompt: `${tk(fnName(goal.fn, lang))} should return ${words}. For example: ${examplesText(full, goal.fn, tests, lang)}. Which line fills the blank ${tk(BLANK)}?\n\n${codeLineBlank(full, lang, 'fill')}`,
-    explain: (opts, ci) => `${tk(vn(i, lang))} runs from 1 to ${tk(vn(par, lang))} (${endPlusOne(par, lang)}), and ${tk(vn(t, lang))} starts at ${goal.init}. ${tk(renderOpt(opts[ci], lang))} builds the right result. ` +
-      opts.filter((_, k) => k !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { tests }, lang, showCall(full, goal.fn, lang))}.`).join(' '),
+    show: showCall(full, goal.fn, lang),
+    explain: (opts, ci) => steps(
+      `${tk(vn(i, lang))} runs from 1 to ${tk(vn(par, lang))} (${endPlusOne(par, lang)}), and ${tk(vn(t, lang))} starts at ${goal.init}.`,
+      `The call ${tk(callText(full, goal.fn, [a], lang))} must return ${tests[0].expect}: after each pass ${tk(vn(t, lang))} should be ${Array.from({ length: a }, (_, k) => goal.f(k + 1)).join(', ')}.`,
+      `${tk(renderOpt(opts[ci], lang))} builds exactly those values.`,
+      `The others build other values: ` + opts.filter((_, k) => k !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { tests }, lang, showCall(full, goal.fn, lang))}.`).join(' ')),
     hints: [
       `${tk(vn(i, lang))} runs from 1 to ${tk(vn(par, lang))} (${endPlusOne(par, lang)}), and ${tk(vn(t, lang))} starts at ${goal.init}.`,
       `Trace ${tk(callText(full, goal.fn, [a], lang))}, which should return ${tests[0].expect}: for each option, write down ${tk(vn(t, lang))} after ${tk(vn(i, lang))} = 1, 2, 3, … and see which one ends on ${tests[0].expect}.`,
@@ -1220,7 +1365,8 @@ function multiQ({ rng, m, lang, prompt, explanation, parts }) {
       fill = pt.correct;
       const choices = opts.map(o => tk(pt.renderOpt(o, lang)));
       metaParts[pt.id] = { kind: 'choice', spec: pt.spec, opts };
-      out.push({ ...base, answerType: 'choice', answer: choices[ci], choices });
+      const cw = pt.show ? choiceWhyFor(choices, opts, ci, o => whyWrong(m, o, pt.spec, lang, pt.show)) : {};
+      out.push({ ...base, answerType: 'choice', answer: choices[ci], choices, ...(Object.keys(cw).length ? { choiceWhy: cw } : {}) });
     } else {
       const op = { kind: 'output', line: pt.line, fill };
       const r = exec(buildWith(m, fill) || program());
@@ -1272,10 +1418,12 @@ function exprChain(rng, lang) {
   const lowY = z0 * D, highY = z0 * D + D - 1;
   return multiQ({ rng, m, lang,
     prompt: `The first line this program prints is ${tk(z0)}.\n\n${code(prog, lang)}`,
-    explanation: `${intDivNote(lang)}\n\n` +
-      `${tk(vn(z, lang))} is ${tk(divText(vn(y, lang), D, lang))} and prints ${z0}, so ${tk(vn(y, lang))} is somewhere from ${z0} × ${D} = ${lowY} to ${highY}.\n\n` +
-      `${tk(vn(y, lang))} = ${yWords}. The smallest ${tk(vn(x, lang))} (0 or more) that makes it at least ${lowY} is **${ans}**, giving ${tk(vn(y, lang))} = ${y1}.\n\n` +
-      `Then ${tk(wLine)} gives **${w1}**, the second line.`,
+    explanation: steps(
+      intDivNote(lang),
+      `${tk(vn(z, lang))} is ${tk(divText(vn(y, lang), D, lang))} and prints ${z0}, so ${tk(vn(y, lang))} is somewhere from ${z0} × ${D} = ${lowY} to ${highY}.`,
+      `${tk(vn(y, lang))} = ${yWords}. Work backwards: the smallest ${tk(vn(x, lang))} (0 or more) that makes it at least ${lowY} is **${ans}**.`,
+      `With ${ans}, ${tk(vn(y, lang))} = ${y1} and ${tk(vn(z, lang))} = ${z0}.`,
+      `Then ${tk(wLine)} gives **${w1}**, the second line.`),
     parts: [
       { kind: 'blank', id: 'blank', label: 'Blank', ask: `What is the smallest whole number (0 or more) that can fill the blank ${tk(BLANK)}?`,
         solution: ans, smallest: true, floor: 0, spec: { out: [String(z0)], prefix: true },
@@ -1318,9 +1466,11 @@ function exprDigits(rng, lang) {
   const rule = f === 0 ? `${H} + ${T} + ${U}` : f === 1 ? `${H} × ${U} + ${T}` : `${H} × 10 + ${U} − ${T}`;
   return multiQ({ rng, m, lang,
     prompt: `The first line this program prints is ${tk(target)}.\n\n${code(prog, lang)}`,
-    explanation: `${intDivNote(lang)} So ${H} is the hundreds digit, ${T} the tens digit and ${U} the units digit of ${tk(vn(n, lang))}.\n\n` +
-      `The first line is ${rule}, which must be ${target}. Counting up from 100, the first number that works is **${ans}** (${d.h}, ${d.t}, ${d.u}).\n\n` +
-      `The second line puts the digits in reverse order: ${d.u} × 100 + ${d.t} × 10 + ${d.h} = **${d.rev}**.`,
+    explanation: steps(
+      `${intDivNote(lang)} So ${H} is the hundreds digit, ${T} the tens digit and ${U} the units digit of ${tk(vn(n, lang))}.`,
+      `The first line is ${rule}, which must be ${target}.`,
+      `Counting up from 100, the first number that works is **${ans}**: ${d.h}, ${d.t}, ${d.u} give ${f === 0 ? `${d.h} + ${d.t} + ${d.u}` : f === 1 ? `${d.h} × ${d.u} + ${d.t}` : `${d.h} × 10 + ${d.u} − ${d.t}`} = ${target}.`,
+      `The second line puts the digits in reverse order: ${d.u} × 100 + ${d.t} × 10 + ${d.h} = **${d.rev}**.`),
     parts: [
       { kind: 'blank', id: 'blank', label: 'Blank', ask: `What is the smallest whole number (100 or more) that can fill the blank ${tk(BLANK)}?`,
         solution: ans, smallest: true, floor: 100, spec: { out: [String(target)], prefix: true },
@@ -1367,12 +1517,15 @@ function condFizz(rng, lang) {
   return multiQ({ rng, m, lang,
     prompt: `${F} should return ${tk(`"${both}"`)} for multiples of both ${A} and ${B}, ${tk(`"${wa}"`)} for other multiples of ${A}, ` +
       `${tk(`"${wb}"`)} for other multiples of ${B}, and ${tk(`"${none}"`)} otherwise. For example: ${examplesText(prog, fn, tests, lang)}.\n\n${code(prog, lang)}`,
-    explanation: (opts, ci) => `The checks run top to bottom and the first true one wins, so the "both" test has to come first and needs both conditions joined with ${tk(notes.and)}: ${tk(renderOpt(opts[ci], lang))}. ` +
-      opts.filter((_, k) => k !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { tests }, lang, showCall(prog, fn, lang))}.`).join(' ') +
-      (L < A * B ? ` Note that ${L}, not ${A * B}, is the smallest number that both ${A} and ${B} go into.` : '') +
-      `\n\nThe loop counts ${tk(`"${wa}"`)} for ${tk(vn(i, lang))} from 1 to ${N - 1}: multiples of ${A} that are not multiples of ${B}. That is **${count}**.`,
+    explanation: (opts, ci) => steps(
+      `The checks run top to bottom and the first true one wins, so the "both" test has to come first and needs both conditions joined with ${tk(notes.and)}: ${tk(renderOpt(opts[ci], lang))}.`,
+      `The others get an example wrong: ` + opts.filter((_, k) => k !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { tests }, lang, showCall(prog, fn, lang))}.`).join(' ') +
+      (L < A * B ? ` Note that ${L}, not ${A * B}, is the smallest number that both ${A} and ${B} go into.` : ''),
+      `The loop counts ${tk(`"${wa}"`)} for ${tk(vn(i, lang))} from 1 to ${N - 1}: multiples of ${A} that are not multiples of ${B}.`,
+      `Those values are ${Array.from({ length: N - 1 }, (_, k) => k + 1).filter(k => label(k) === wa).join(', ')}.`,
+      `That is **${count}** values, so the program prints ${count}.`),
     parts: [
-      { kind: 'choice', id: 'cond', label: 'Condition', ask: `Which condition fills the blank ${tk(BLANK)}?`, correct, pool, spec: { tests }, renderOpt,
+      { kind: 'choice', id: 'cond', label: 'Condition', ask: `Which condition fills the blank ${tk(BLANK)}?`, correct, pool, spec: { tests }, renderOpt, show: showCall(prog, fn, lang),
         hint: `Only the first true branch runs. The blank must be true exactly for numbers that ${A} and ${B} both go into. Check ${L}: it should give ${tk(`"${label(L)}"`)}.` },
       { kind: 'output', id: 'output', label: 'Output', ask: 'With the right condition in place, what does the program print?', line: 0,
         hint: `The loop counts the values of ${tk(vn(i, lang))} from 1 to ${N - 1} that get ${tk(`"${wa}"`)}: multiples of ${A}, but not the ones that are also multiples of ${B} (those get ${tk(`"${both}"`)}). List the multiples of ${A} first, then cross some out.` },
@@ -1406,10 +1559,12 @@ function condZones(rng, lang) {
   const zv = zone(V0, ans);
   return multiQ({ rng, m, lang,
     prompt: `The first line this program prints is ${tk(target)}.\n\n${code(prog, lang)}`,
-    explanation: `A 4 comes only from ${A} to ${C}: below ${A} returns 1 and above ${C} returns 3. That is ${C - A + 1} numbers. ` +
-      `The ${tk(notes.elseIf)} for 2 takes the even ones up to the blank, so ${C - A + 1} − ${target} = ${C - A + 1 - target} even numbers must be taken: ${evens.join(', ')}. ` +
-      `The smallest blank that reaches ${evens[evens.length - 1]} is **${ans}** (${ans + 1} would work too, because ${ans + 1} is odd).\n\n` +
-      `${tk(callText(prog, fn, [V0], lang))}: ${V0 < A ? `${V0} is below ${A}, so 1` : V0 <= ans && V0 % 2 === 0 ? `${V0} is even and at most ${ans}, so 2` : V0 > C ? `${V0} is above ${C}, so 3` : `${V0} gets past every check, so 4`}. The second line is **${zv}**.`,
+    explanation: steps(
+      `A 4 comes only from ${A} to ${C}: below ${A} returns 1 and above ${C} returns 3. That is ${C - A + 1} numbers.`,
+      `The ${tk(notes.elseIf)} for 2 takes the even ones up to the blank, so ${C - A + 1} − ${target} = ${C - A + 1 - target} even numbers must be taken: ${evens.join(', ')}.`,
+      `The smallest blank that reaches ${evens[evens.length - 1]} is **${ans}** (${ans + 1} would work too, because ${ans + 1} is odd).`,
+      `${tk(callText(prog, fn, [V0], lang))}: ${V0 < A ? `${V0} is below ${A}, so 1` : V0 <= ans && V0 % 2 === 0 ? `${V0} is even and at most ${ans}, so 2` : V0 > C ? `${V0} is above ${C}, so 3` : `${V0} gets past every check, so 4`}.`,
+      `The second line is **${zv}**.`),
     parts: [
       { kind: 'blank', id: 'blank', label: 'Blank', ask: `What is the smallest whole number (0 or more) that can fill the blank ${tk(BLANK)}?`,
         solution: ans, smallest: true, floor: 0, spec: { out: [String(target)], prefix: true },
@@ -1448,11 +1603,14 @@ function nestedBreak(rng, lang) {
   const I = tk(vn(i, lang)), J = tk(vn(j, lang)), sym = op === '*' ? '×' : '+';
   return multiQ({ rng, m, lang,
     prompt: `The first line this program prints is ${tk(total)}.\n\n${code(prog, lang)}`,
-    explanation: `${rangeText(lang)}. For each ${I}, ${J} starts at ${I} + 1 and the inner loop stops (${tk('break')}) at the first ${J} where ${I} ${sym} ${J} is more than ${LIM}.\n\n` +
-      rows.map((r, k) => `${I} = ${k + 1}: ${r} pair${r === 1 ? '' : 's'}`).join('; ') + (lua
-        ? `. That adds up to ${total}, so ${I} must run from 1 to ${li} and the limit is **${ans}**. (A limit of ${ans + 1} would add the ${row(end)} pair${row(end) === 1 ? '' : 's'} for ${I} = ${end}.)\n\n`
-        : `. That adds up to ${total}, so ${I} must run from 1 to ${ans - 1} and the end is **${ans}**. (An end of ${ans + 1} would add the ${row(ans)} pair${row(ans) === 1 ? '' : 's'} for ${I} = ${ans}.)\n\n`) +
-      `The last pair counted is ${I} = ${li}, ${J} = ${lj}, so the second line is ${li} ${sym} ${lj} = **${lastVal}**.`,
+    explanation: steps(
+      `${rangeText(lang)}. For each ${I}, ${J} starts at ${I} + 1 and the inner loop stops (${tk('break')}) at the first ${J} where ${I} ${sym} ${J} is more than ${LIM}.`,
+      `Pairs counted per ${I}: ` + rows.map((r, k) => `${I} = ${k + 1}: ${r}`).join('; ') + '.',
+      lua
+        ? `That adds up to ${total}, so ${I} must run from 1 to ${li} and the limit is **${ans}**. (A limit of ${ans + 1} would add the ${row(end)} pair${row(end) === 1 ? '' : 's'} for ${I} = ${end}.)`
+        : `That adds up to ${total}, so ${I} must run from 1 to ${ans - 1} and the end is **${ans}**. (An end of ${ans + 1} would add the ${row(ans)} pair${row(ans) === 1 ? '' : 's'} for ${I} = ${ans}.)`,
+      `The last pair counted is ${I} = ${li}, ${J} = ${lj}.`,
+      `The second line is ${li} ${sym} ${lj} = **${lastVal}**.`),
     parts: [
       { kind: 'blank', id: 'blank', label: 'Blank', ask: `Which whole number fills the blank ${tk(BLANK)}?`,
         solution: ans, lo: -5, hi: N + 10, spec: { out: [String(total)], prefix: true },
@@ -1486,10 +1644,12 @@ function whileTwo(rng, lang) {
   const before = (() => { let x = A; for (let k = 0; k < T - 1; k++) x = mul ? x * 2 : x + P; return x; })();
   return multiQ({ rng, m, lang,
     prompt: `The first line this program prints is ${tk(T)}.\n\n${code(prog, lang)}`,
-    explanation: `The loop runs while ${Av} < ${Bv}. Each pass ${mul ? `doubles ${Av}` : `adds ${P} to ${Av}`} and takes ${Q} from ${Bv}.\n\n` +
-      `For exactly ${T} passes, the check must still be true after ${T - 1} passes. Then ${Av} is ${before} and ${Bv} is the blank − ${(T - 1) * Q}, ` +
-      `so the blank must be more than ${before} + ${(T - 1) * Q} = ${before + (T - 1) * Q}: the smallest is **${ans}**. (The loop always stops after the next pass.)\n\n` +
-      `With ${ans}, (${Av}, ${Bv}) goes ${trace.join(' → ')}. The second line prints ${Bv}: **${r.y}**.`,
+    explanation: steps(
+      `The loop runs while ${Av} < ${Bv}. Each pass ${mul ? `doubles ${Av}` : `adds ${P} to ${Av}`} and takes ${Q} from ${Bv}.`,
+      `For exactly ${T} passes, the check must still be true after ${T - 1} passes. Then ${Av} is ${before} and ${Bv} is the blank − ${(T - 1) * Q}.`,
+      `So the blank must be more than ${before} + ${(T - 1) * Q} = ${before + (T - 1) * Q}: the smallest is **${ans}**. (The loop always stops after the next pass.)`,
+      `With ${ans}, (${Av}, ${Bv}) goes ${trace.join(' → ')}.`,
+      `The second line prints ${Bv}: **${r.y}**.`),
     parts: [
       { kind: 'blank', id: 'blank', label: 'Blank', ask: `What is the smallest whole number (0 or more) that can fill the blank ${tk(BLANK)}?`,
         solution: ans, smallest: true, floor: 0, spec: { out: [String(T)], prefix: true },
@@ -1531,11 +1691,14 @@ function listRun(rng, lang) {
   return multiQ({ rng, m, lang,
     prompt: `${tk(fnName(fn, lang))} should return the most times in a row that a number is ${word} than the one before it. ` +
       `Examples: ${ex}.\n\n${codeLineBlank(full, lang, 'fill')}`,
-    explanation: opts => `${tk(vn(run, lang))} counts the current streak and ${tk(vn(best, lang))} keeps the longest one seen. When a number is not ${word} than the one before, the streak is broken and must restart from nothing: ${tk(renderOpt(correct, lang))}. ` +
-      opts.filter(o => o !== correct).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { tests }, lang, t => `${t.args[0].join(', ')}`)}.`).join(' ') +
-      `\n\nFor ${items.join(', ')} the longest streak is **${ans}**.`,
+    explanation: opts => steps(
+      `${tk(vn(run, lang))} counts the current streak and ${tk(vn(best, lang))} keeps the longest one seen.`,
+      `When a number is not ${word} than the one before, the streak is broken and must restart from nothing: ${tk(renderOpt(correct, lang))}.`,
+      `The others fail an example: ` + opts.filter(o => o !== correct).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { tests }, lang, t => `${t.args[0].join(', ')}`)}.`).join(' '),
+      `Go through ${items.join(', ')} pair by pair: ${items.slice(1).map((v, k) => (cmpJs(cmp, v, items[k]) ? 'yes' : 'no')).join(', ')} (is each ${word} than the one before).`,
+      `The longest unbroken run of yeses is **${ans}**.`),
     parts: [
-      { kind: 'choice', id: 'line', label: 'Line', ask: `Which line fills the blank ${tk(BLANK)}?`, correct, pool, spec: { tests }, renderOpt,
+      { kind: 'choice', id: 'line', label: 'Line', ask: `Which line fills the blank ${tk(BLANK)}?`, correct, pool, spec: { tests }, renderOpt, show: t => `${t.args[0].join(', ')}`,
         hint: `${tk(vn(run, lang))} is the current streak; ${tk(vn(best, lang))} remembers the longest. The blank runs when the streak is broken. ` +
           `Trace the first example and watch what ${tk(vn(run, lang))} must be on the next pass after a break.` },
       { kind: 'output', id: 'output', label: 'Output', ask: 'With the right line in place, what does the program print?', line: 0,
@@ -1571,10 +1734,13 @@ function strMirror(rng, lang) {
   return choiceQ({ rng, m, lang, correct, pool, spec: { tests }, renderOpt,
     prompt: `${tk(fnName(fn, lang))} should return ${tk(`"${yes}"`)} when ${Wn} reads the same backwards (like ${tk(`"${PALS[0]}"`)}), and ${tk(`"${no}"`)} otherwise. ` +
       `For example: ${examplesText(prog, fn, tests, lang)}. Which condition fills the blank ${tk(BLANK)}?\n\n${code(prog, lang)}`,
-    explain: (opts, ci) => (lua ? `Position ${In} from the front pairs with position length + 1 − ${In} from the back (Lua counts from 1, so the last letter is at the length, ${tk(`#${vn(w, lang)}`)}). `
-      : `Position ${In} from the front pairs with position length − 1 − ${In} from the back (the last letter is at length − 1). `) +
-      `The loop only needs the first half, and returns ${tk(`"${no}"`)} at the first pair that differs: ${tk(renderOpt(opts[ci], lang))}. ` +
-      opts.filter((_, k) => k !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { tests }, lang, showCall(prog, fn, lang))}.`).join(' '),
+    show: showCall(prog, fn, lang),
+    explain: (opts, ci) => steps(
+      lua ? `Position ${In} from the front pairs with position length + 1 − ${In} from the back (Lua counts from 1, so the last letter is at the length, ${tk(`#${vn(w, lang)}`)}).`
+        : `Position ${In} from the front pairs with position length − 1 − ${In} from the back (the last letter is at length − 1).`,
+      `The loop only needs the first half, and returns ${tk(`"${no}"`)} at the first pair that differs.`,
+      `So the condition is true when the two letters are different: ${tk(renderOpt(opts[ci], lang))}.`,
+      `The others fail an example: ` + opts.filter((_, k) => k !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { tests }, lang, showCall(prog, fn, lang))}.`).join(' ')),
     hints: lua ? [
       `The loop walks ${In} through the first half of ${Wn}. Each letter must match its partner counted from the other end. For ${In} = 1 the partner is the last letter; what position is that?`,
       `Lua positions run from 1 to the length, so a partner at length + 2 − ${In} is one step past the end when ${In} = 1. Also watch the words whose first and last letters match but whose middle doesn't.`,
@@ -1610,9 +1776,12 @@ function fnRecur(rng, lang) {
   const rule = shape === 0 ? `${F}(${vn(par, lang)} - 1) * ${K} + ${C}` : `${F}(${vn(par, lang)} - 1) + ${vn(par, lang)} * ${K}`;
   return multiQ({ rng, m, lang,
     prompt: `The first line this program prints is ${tk(t1)}.\n\n${code(prog, lang)}`,
-    explanation: `The function calls itself with ${Pn} − 1 until ${Pn} is at most the blank, where it returns ${base}. Build the values from the bottom up.\n\n` +
-      `With the blank as **${ans}**: ${chain.join(', ')}. Any other stopping point gives a different value for ${F}(${A}).\n\n` +
-      `The same rule gives ${F}(${B}) = **${t2}**.`,
+    explanation: steps(
+      `The function calls itself with ${Pn} − 1 until ${Pn} is at most the blank, where it returns ${base}. Build the values from the bottom up.`,
+      `The rule above the stopping point is ${tk(rule)}.`,
+      `With the blank as **${ans}**: ${chain.join(', ')}.`,
+      `${F}(${A}) = ${t1}, which matches the first line. Any other stopping point gives a different value.`,
+      `The same rule gives ${F}(${B}) = **${t2}**.`),
     parts: [
       { kind: 'blank', id: 'blank', label: 'Blank', ask: `Which whole number fills the blank ${tk(BLANK)}?`,
         solution: ans, lo: -6, hi: A + 10, spec: { out: [String(t1)], prefix: true },
@@ -1647,10 +1816,12 @@ function fnHelper(rng, lang) {
   const F1 = fnName(f1, lang), call1 = callText(prog, f2, [A1, B1], lang), call2 = callText(prog, f2, [A2, B2], lang);
   return multiQ({ rng, m, lang,
     prompt: `The first line this program prints is ${tk(c1)}.\n\n${code(prog, lang)}`,
-    explanation: `${tk(F1)} adds up the digits of a number (${tk('% 10')} takes the last digit, ${tk(isJs(lang) ? `${vn(n, lang)} = Math.floor(${vn(n, lang)} / 10)` : `${divOp(lang)} 10`)} removes it). ` +
-      `${tk(call1)} counts the numbers from ${A1} to ${B1 - 1} (${rangeText(lang)}) whose digit sum equals the blank.\n\n` +
-      `Exactly ${c1} numbers in that range have digit sum **${ans}**: ${hits1.join(', ')}. No other digit sum is shared by exactly ${c1} of them.\n\n` +
-      `${tk(call2)} counts digit sum ${ans} from ${A2} to ${B2 - 1}: **${c2}**.`,
+    explanation: steps(
+      `${tk(F1)} adds up the digits of a number (${tk('% 10')} takes the last digit, ${tk(isJs(lang) ? `${vn(n, lang)} = Math.floor(${vn(n, lang)} / 10)` : `${divOp(lang)} 10`)} removes it).`,
+      `${tk(call1)} counts the numbers from ${A1} to ${B1 - 1} (${rangeText(lang)}) whose digit sum equals the blank.`,
+      `Tally the digit sums in that range: exactly ${c1} numbers have digit sum **${ans}**: ${hits1.join(', ')}.`,
+      `No other digit sum is shared by exactly ${c1} of them, so the blank is **${ans}**.`,
+      `${tk(call2)} counts digit sum ${ans} from ${A2} to ${B2 - 1}: **${c2}**.`),
     parts: [
       { kind: 'blank', id: 'blank', label: 'Blank', ask: `Which whole number fills the blank ${tk(BLANK)}?`,
         solution: ans, lo: -5, hi: 40, spec: { out: [String(c1)], prefix: true },
@@ -2215,7 +2386,11 @@ function presentWriteLine(plan, core, v, L) {
     prompt: `${tpl.ask(p, L)} For example: ${ex}.\n\n${code(prog, L)}\n\nType the code that replaces ${tk(BLANK)}: just the expression, without the keyword or brackets around it. ${tpl.form(p, L)} Spaces around operators are optional.`,
     answerType: 'text', answer: v.answer, accepts: v.accepts,
     blocks: v.blocks,
-    explanation: `The line needs ${tk(v.answer)}. ` + wrongNotes.join(' '),
+    explanation: steps(
+      `Read the examples: ${ex}.`,
+      `${tpl.form(p, L)} The line that does it is ${tk(v.answer)}.`,
+      `Check it on the first example: ${showArgs(core.spec.tests[0])} should give ${tk(fmt(core.spec.tests[0].expect))}, and the line gives exactly that.`,
+      wrongNotes.length ? `Tempting wrong versions fail an example: ${wrongNotes.join(' ')}` : null),
     lang: L,
     hints: tpl.hints(p, L),
     meta: { t: m.t, p, lang: L, main: { kind: 'line', tpl: plan.tplId, extra: plan.extra, seed: plan.seed } },
