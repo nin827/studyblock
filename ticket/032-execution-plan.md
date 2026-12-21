@@ -70,7 +70,7 @@ This is written to be run in one go: the main session orchestrates, reviews and 
 
 ---
 
-## 2. Decisions (defaults used if not answered)
+## 2. Decisions (answered by the user 2026-12-21: all four as recommended; D5 default)
 | # | Question | Default |
 |---|---|---|
 | D1 | A fixed level gives different questions per seed (old attempts keep their stored prompts) | **Accept**, only for the levels that change; every other level stays identical per seed |
