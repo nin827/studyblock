@@ -549,7 +549,8 @@ async function sweepOne(rep, gen, j, seed) {
     checkChoices(rep, seed, q, '');
     if (Array.isArray(q.parts)) for (const p of q.parts) checkChoices(rep, seed, p, p.id);
     if (Array.isArray(q.choiceSegs) && Array.isArray(q.choices)) {
-      const want = j.level === 'easy' ? 3 : 5;
+      const cc = j.mod?.choiceCount?.[j.level];
+      const want = Number.isInteger(cc) && cc >= 2 && cc <= 10 ? cc : (j.level === 'easy' ? 3 : 5);
       if (q.choices.length !== want) addIssue(rep, 'segCount', { seed, got: q.choices.length, want });
     }
     if (shapeOk) {

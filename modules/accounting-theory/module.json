@@ -4,6 +4,7 @@
   "description": "Double entry, journal entries, accounting concepts, classifying items and how transactions change the accounting equation.",
   "icon": "notebook-pen",
   "type": "generator",
+  "choiceCount": { "easy": 4, "medium": 6, "hard": 6, "expert": 6 },
   "calculator": false,
   "questionsPerQuiz": 10,
   "subtopics": [

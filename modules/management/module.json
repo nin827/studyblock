@@ -5,6 +5,7 @@
   "icon": "users",
   "type": "generator",
   "questionsPerQuiz": 10,
+  "choiceCount": { "easy": 4, "medium": 6, "hard": 6, "expert": 6 },
   "subtopics": [
     { "id": "motivation", "title": "Motivation (Maslow, Herzberg)", "difficulties": ["easy", "medium", "hard"] },
     { "id": "leadership", "title": "Leadership and McGregor", "difficulties": ["easy", "medium", "hard"] },

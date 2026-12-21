@@ -4,6 +4,7 @@
   "description": "Sources of finance, risk and return, interpreting ratios, and choosing between payback, ARR and NPV.",
   "icon": "piggy-bank",
   "type": "generator",
+  "choiceCount": { "easy": 4, "medium": 6, "hard": 6, "expert": 6 },
   "fuzzyNumber": 1,
   "questionsPerQuiz": 10,
   "subtopics": [

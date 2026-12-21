@@ -20,3 +20,5 @@ The rules behind the books: which accounts a transaction debits and credits, the
 **Answer formats.** Most answers are built from blocks, one per column (for example *Debit* and *Credit*); you can switch to **Choose** and pick a whole row. Numbers are typed without `$` or commas.
 
 **Journal entries: type or drop blocks.** Type straight into any cell (account names are suggested as you type), or drag an account or amount block onto a cell. You can also tap a cell and then a block, or a block and then a cell. Blocks can be used more than once. Put each amount in the Debit *or* the Credit column, leave spare rows empty, and use **+ Row** if you need another line. Lines can be in any order.
+
+**Surprise options.** Some choice questions include a row or option reading *Not enough information* or *No correct answer*. It is sometimes right (a fact the rule needs is missing, or the correct row was left out) and sometimes only a decoy, so work the answer out first.

@@ -86,7 +86,7 @@ function segChoices(rng, answer, opts, prefer = [], n = 4, plaus = null) {
   for (let attempt = 0; attempt < 600; attempt++) {
     const seen = new Set([answer.join(SEP)]);
     const out = [answer];
-    let strict = !!plaus && attempt > 0; // random swaps: plausible tuples only, until g runs low
+    let strict = !!plaus && attempt > 0 && attempt < 300; // random swaps: plausible tuples only, until g runs low (and never after 300 failed attempts)
     const add = (c) => {
       if (out.length >= n) return;
       const d = c.filter((v, i) => v !== answer[i]).length;
@@ -129,11 +129,148 @@ function plainChoices(rng, answer, pool, n = 4) {
   return rng.shuffle([answer, ...others]);
 }
 
-// A segmented choice question: 3 options at Easy, 5 above. `opts[i]` lists the values random
+// Escape options (ticket 034). "Not enough information" is right when a fact the stated rule
+// needs is left out (1 in 5 of the kinds that use it); "No correct answer" is right when the true
+// label was taken out of the list (1 in 10). Otherwise, in half of the questions, one of the two
+// is shown as a decoy. Hard and Expert put escapes only in plain choice parts of multi-part
+// questions; Medium segmented questions use a whole escape row (applyMedEsc below).
+const NEI = "Not enough information", NCA = "No correct answer";
+const ESC = [NEI, NCA];
+// Mode for one question: "nei", "nca" or null. One rng draw.
+const escMode = (rng) => { const m = rng.next(); return m < 0.2 ? "nei" : m < 0.3 ? "nca" : null; };
+// The options for one choice part. Draw order is fixed (show, which, drop, two shuffles) whatever
+// the mode. An escape shown beside the labels sometimes replaces one wrong label (drop), so a list
+// of three labels plus an escape does not give the answer away.
+function escChoices(rng, labels, truth, mode) {
+  const show = rng.next() < 0.5, which = rng.next() < 0.5 ? NEI : NCA, drop = rng.next() < 0.5;
+  const order = rng.shuffle(labels.slice());
+  const esc = mode === "nei" ? NEI : mode === "nca" ? NCA : show ? which : null;
+  let ls = labels.slice();
+  if (mode === "nca") ls = ls.filter((l) => l !== truth);
+  else if (esc && drop) { const out = order.find((l) => l !== truth); ls = ls.filter((l) => l !== out); }
+  return { choices: rng.shuffle(esc ? [...ls, esc] : ls), answer: mode === "nei" ? NEI : mode === "nca" ? NCA : truth };
+}
+// choiceWhy for one choice part: labelWhy(label) for wrong labels, neiWhy when "Not enough
+// information" is a decoy; a "No correct answer" decoy is explained from the true label.
+function escWhy(choices, answer, truth, labelWhy, neiWhy) {
+  const out = {};
+  for (const c of choices) {
+    if (c === answer) continue;
+    const w = c === NEI ? neiWhy : c === NCA ? `${truth} is in the list, and it is what the rule gives.` : labelWhy(c);
+    if (w) out[c] = w.length > 200 ? w.slice(0, 197) + "…" : w;
+  }
+  return out;
+}
+// The last explanation step: the answer, and why an escape is right or wrong.
+function escEnd(answer, truth, choices, missingTxt, what = "") {
+  const pre = what ? `${what}: ` : "";
+  if (answer === NEI) return `${pre}${what ? "t" : "T"}he rule needs ${missingTxt}, which is not given, so the answer is **${NEI}**.`;
+  if (answer === NCA) return `${pre}${what ? "t" : "T"}he rule gives ${truth}, which is not among the options, so the answer is **${NCA}**.`;
+  const e = choices.find((c) => ESC.includes(c));
+  if (!e) return `${pre}**${truth}**.`;
+  return e === NEI ? `${pre}**${truth}**. Every input the rule needs is given, so "${NEI}" is wrong.` : `${pre}**${truth}**. It is among the options, so "${NCA}" is wrong.`;
+}
+const ESC_HINT = "Before you answer, check that every figure the rule needs is given, and that your answer is among the options.";
+const safe1 = (v) => Math.abs((Math.abs(v * 10) % 1) - 0.5) > 1e-4;
+const pctCh = (a, b) => ((b - a) / a) * 100;
+// Medium (segmented options): at most one escape, as a whole option. 3 rng draws in a fixed order.
+// `nca` (1 in 10): the true row is taken out and the escape row with "No correct answer" is right;
+// otherwise, in half of the questions, one escape row (50/50 which) replaces a wrong option.
+// escRow(E) gives the row for escape text E: E in every label column, the worked-out figures kept.
+function medEscDraw(rng) {
+  const show = rng.next() < 0.5, which = rng.next() < 0.5 ? NEI : NCA, nca = rng.next() < 0.1;
+  return { show, which, nca };
+}
+// Applies a medEscDraw to a built segQ question. `trueRow` is the recomputed answer; `force` = NEI
+// when the question leaves a needed fact out (the answer is then escRow(NEI) already).
+function applyMedEsc(q, d, escRow, why) {
+  const key = (c) => segsOf(c).join(SEP);
+  const ans = segsOf(q.answer);
+  const isNei = ans.includes(NEI);
+  const ncaRight = d.nca && !isNei;
+  const wrongs = q.choices.filter((c) => key(c) !== key(ans));
+  let choices = q.choices.slice(), answer = q.answer, esc = null;
+  if (ncaRight) {
+    esc = escRow(NCA);
+    // Keep wrong rows that share a figure or label with the true row, so no row differs in every column.
+    choices = q.choices.map((c) => (key(c) === key(ans) ? esc : segsOf(c)));
+    answer = esc;
+    // With 3+ columns no wrong row may differ from the answer row in every column: move such a row
+    // one column closer (taking the escape row's figure there), unless that repeats a row.
+    if (esc.length >= 3) {
+      for (let i = 0; i < choices.length; i++) {
+        const r = choices[i];
+        if (r === esc || r.some((v, j) => v === esc[j])) continue;
+        const lc = esc.indexOf(NCA);
+        const labelVals = [r[lc], ...new Set([...choices.map((c) => c[lc]), ...(q.extraSegs || []).filter(([c]) => c === q.choiceCols[lc]).map(([, v]) => v)])]
+          .filter((v) => !ESC.includes(v));
+        let done = false;
+        for (const lv of labelVals) {
+          for (let j = 0; j < esc.length && !done; j++) {
+            if (j === lc) continue;
+            const r2 = r.slice(); r2[j] = esc[j]; r2[lc] = lv;
+            const k2 = key(r2);
+            if (k2 !== key(ans) && !choices.some((c, m) => m !== i && key(c) === k2)) { choices[i] = r2; done = true; }
+          }
+          if (done) break;
+        }
+      }
+    }
+  } else if (!isNei && d.show) {
+    esc = escRow(d.which);
+    // Replace the last wrong option whose removal keeps the mixed-distance rules.
+    let at = -1;
+    for (let i = choices.length - 1; i >= 0 && at < 0; i--) {
+      if (key(choices[i]) === key(ans)) continue;
+      const rest = choices.filter((_, j) => j !== i).map(segsOf);
+      if (mixOk([...rest, esc], ans)) at = i;
+    }
+    if (at < 0) at = choices.findIndex((c) => key(c) === key(wrongs[wrongs.length - 1]));
+    choices[at] = esc;
+  } else if (isNei && d.show && d.which === NCA) {
+    // The answer is the Not enough information row; nothing else is added (at most one escape).
+  }
+  const extraSegs = (q.extraSegs || []).filter(([c, v]) => !ESC.includes(v));
+  const cw = { ...(q.choiceWhy || {}) };
+  for (const c of choices) {
+    const k = key(c);
+    if (k === key(answer)) continue;
+    const s = segsOf(c);
+    if (s.includes(NEI)) cw[k] = why.nei;
+    else if (s.includes(NCA)) cw[k] = why.nca;
+    else if (ncaRight) cw[k] = `This row does not fit the rule. The row that does (${key(ans)}) is not offered, so no option is right.`;
+    else if (isNei && why.miss) cw[k] = why.miss;
+    else continue;
+    if (cw[k].length > 200) cw[k] = cw[k].slice(0, 197) + "…";
+  }
+  for (const k of Object.keys(cw)) if (!choices.some((c) => key(c) === k)) delete cw[k];
+  return { ...q, choices, answer: Array.isArray(answer) ? answer : segsOf(answer), extraSegs, choiceWhy: cw,
+    params: { ...q.params, esc: ncaRight ? "nca" : isNei ? "nei" : null } };
+}
+// Draws and applies the Medium escape, then adds its explanation step.
+function withMedEsc(rng, q, escRow, why) {
+  const truthTxt = segsOf(q.answer).join(" · ");
+  const q2 = applyMedEsc(q, medEscDraw(rng), escRow, why);
+  const step = medEscStep(q2, truthTxt);
+  if (!step) return q2;
+  const n = (q2.explanation.match(/^\d+\./gm) || []).length;
+  return { ...q2, explanation: q2.explanation + (n ? `\n${n + 1}. ${step}` : `\n\n${step}`) };
+}
+// The last explanation step for a Medium segmented question.
+function medEscStep(q, truthTxt) {
+  const ans = segsOf(q.answer);
+  if (ans.includes(NCA)) return `The row that fits (${truthTxt}) is not among the options, so the answer is the **${NCA}** row.`;
+  if (ans.includes(NEI)) return null;
+  const e = q.choices.map(segsOf).find((s) => s.includes(NEI) || s.includes(NCA));
+  if (!e) return null;
+  return e.includes(NEI) ? `Every fact the rule needs is given, so the "${NEI}" row is wrong.` : `The right row is among the options, so the "${NCA}" row is wrong.`;
+}
+
+// A segmented choice question: 4 options at Easy, 6 above (module.json choiceCount). `opts[i]` lists the values random
 // distractors may use in column i; `decoys[i]` adds Build-mode decoy blocks for column i (never
 // the answer's value, so no other combination of blocks is correct). params.diff lets verify()
 // check the counts.
-const optionCount = (diff) => (diff === "easy" ? 3 : 5);
+const optionCount = (diff) => (diff === "easy" ? 4 : 6);
 function segQ(rng, diff, prompt, cols, answer, opts, prefer, decoys, restIn) {
   const { plaus, ...rest } = restIn; // plaus: optional tuple => bool, never stored on the question
   const choices = segChoices(rng, answer, opts, prefer, optionCount(diff), plaus || null);
@@ -216,6 +353,7 @@ function genMix(diff, rng) {
   const food = rng.next() < 0.5;
   const f = rng.pick(food ? FOOD_FIRMS : GOODS_FIRMS);
   const n = diff === "easy" ? 1 : diff === "medium" ? 2 : 3;
+  if (diff === "hard" && rng.next() < 0.6) return mixBudget(rng, food, f);
   const banks = diff === "hard" ? [MIX, MIX_HARD] : [MIX];
   const all = [];
   for (const b of banks) for (const P of PS) for (const t of b[P]) if (fitsFirm(t, food)) all.push({ P, t });
@@ -242,9 +380,14 @@ function genMix(diff, rng) {
       picked[0].P, choices, { explanation, hints, params });
   }
   const list = items.map((s, i) => `${i + 1}. ${cap(s)}.`).join("\n");
-  return segQ(rng, diff,
+  const mq = segQ(rng, diff,
     `**${f.firm}** plans these decisions:\n\n${list}\n\nIn the marketing mix (the 4Ps), which P is each decision about?`,
     items.map((_, i) => `Decision ${i + 1}`), picked.map((x) => x.P), picked.map(() => PS), [], null, { explanation, hints, params, plaus: nearOf(CONF_P, picked.map((x) => x.P)) });
+  if (diff !== "medium") return mq;
+  return withMedEsc(rng, mq, (E) => [E, E], {
+    nei: "Each decision is described in full, so each one can be sorted into a P.",
+    nca: `The right row (${picked.map((x) => x.P).join(" · ")}) is among the options.`,
+  });
 }
 
 const MIX_WHY = {
@@ -315,14 +458,30 @@ function genAnsoff(diff, rng) {
   const intro = `**${f.firm}** sells ${f.prod} to ${f.mkt}.`;
   if (diff === "medium") {
     // Reverse lookup: four plans, one per strategy; pick the one that is the named strategy.
+    // Six options: the one plan that is the named strategy and plans from the other boxes. A Medium
+    // escape replaces one of them (or, 1 in 10, the right plan, so "No correct answer" is right).
     const strat = rng.pick(ANSOFF);
-    const plans = rng.shuffle(ANSOFF.map((k) => rng.pick(ANSOFF_PLANS[k])));
+    const target = rng.pick(ANSOFF_PLANS[strat]);
+    const others = rng.shuffle(ANSOFF.filter((k) => k !== strat).flatMap((k) => ANSOFF_PLANS[k]));
+    const d = medEscDraw(rng);
+    const esc = d.nca ? NCA : d.show ? d.which : null;
+    const plans = rng.shuffle(d.nca ? others.slice(0, 5) : [target, ...others.slice(0, esc ? 4 : 5)]);
     const texts = plans.map((t) => `It ${fill(t, f)}`);
-    const want = plans.findIndex((t) => groupOf(ANSOFF_PLANS, t) === strat);
-    return plain(`${intro} It is considering four plans. Using the Ansoff matrix, which plan is **${strat.toLowerCase()}**?`, texts[want], texts,
+    const want = plans.indexOf(target);
+    const ans = want >= 0 ? texts[want] : NCA;
+    const choices = esc ? rng.shuffle([...texts, esc]) : texts;
+    const nwTxt = (k) => `${PLAN_NEWNESS[k].prodNew ? "new" : "existing"} product, ${PLAN_NEWNESS[k].mktNew ? "new" : "existing"} market`;
+    const choiceWhy = {};
+    plans.forEach((t, i) => { if (texts[i] !== ans) { const k = groupOf(ANSOFF_PLANS, t); choiceWhy[texts[i]] = `This plan has a ${nwTxt(k)}, so it is ${k.toLowerCase()}.`; } });
+    if (esc === NEI) choiceWhy[NEI] = "Each plan says what is sold and to whom, which is all the matrix needs.";
+    if (esc === NCA && !d.nca) choiceWhy[NCA] = `One plan is ${strat.toLowerCase()}: ${texts[want].replace(/^It /, "it ")}.`;
+    const steps = plans.map((t, i) => { const k = groupOf(ANSOFF_PLANS, t); return `${texts[i]}: ${nwTxt(k)}, so ${k.toLowerCase()}.`; });
+    const last = d.nca ? `No plan is ${strat.toLowerCase()}, so the answer is **${NCA}**.`
+      : `So the plan that is ${strat.toLowerCase()} is: **${texts[want]}**.${esc === NEI ? ` Every plan is described in full, so "${NEI}" is wrong.` : esc === NCA ? ` It is in the list, so "${NCA}" is wrong.` : ""}`;
+    return plain(`${intro} It is considering ${plans.length === 6 ? "six" : "five"} plans. Using the Ansoff matrix, which plan is **${strat.toLowerCase()}**?`, ans, choices,
       {
-        explanation: plans.map((t, i) => { const k = groupOf(ANSOFF_PLANS, t), nw = PLAN_NEWNESS[k]; return `- ${texts[i]}: ${nw.prodNew ? "new" : "existing"} product, ${nw.mktNew ? "new" : "existing"} market, so **${k.toLowerCase()}**.`; }).join("\n"),
-        hints: ANSOFF_HINTS, params: { kind: "ansoffPick", firm: f.firm, strat, plans },
+        explanation: `${steps.map((x) => `- ${x}`).join("\n")}\n\n${last}`,
+        hints: ANSOFF_HINTS, choiceWhy, params: { kind: "ansoffPick", firm: f.firm, strat, plans },
       });
   }
   if (diff === "easy") {
@@ -333,6 +492,9 @@ function genAnsoff(diff, rng) {
     return plain(`${intro} Next year it ${fill(plan, f)}. Using the Ansoff matrix, which growth strategy is this?`,
       strat, rng.shuffle(ANSOFF.slice()), { explanation, hints: ANSOFF_HINTS, params });
   }
+  // Hard: 7 in 10 judge new and existing from sales shares (ansoffShares); the rest compare the
+  // risk of two described plans.
+  if (rng.next() < 0.7) return ansoffShares(rng, f);
   // Hard: two plans with different risk; which is riskier?
   let s1, s2;
   do { s1 = rng.pick(ANSOFF); s2 = rng.pick(ANSOFF); } while (RISK[s1] === RISK[s2]);
@@ -411,7 +573,7 @@ function genBoston(diff, rng) {
       [ans[0], ans[1], bcgOf(!highG, !hs)],
     ];
     const rival = hs ? "the next-biggest brand" : "the market leader";
-    return segQ(rng, diff,
+    const bq = segQ(rng, diff,
       `The market for ${prod} is ${growTxt(g)}. ${cap(prod)} has a ${s}% share of the market, and ${rival} has ${t}%. ${BCG_RULE} Classify its growth, its relative share and its category.`,
       ["Market growth", "Relative share", "Category"], ans, [["High", "Low"], ["High", "Low"], BCG], rng.shuffle(prefer), null,
       {
@@ -420,68 +582,13 @@ function genBoston(diff, rng) {
         // Plausible: the category follows from the growth and share named.
         plaus: (x) => x[2] === bcgOf(x[0] === "High", x[1] === "High"),
       });
-  }
-  if (diff === "hard") {
-    const highG = rng.next() < 0.5, highS = rng.next() < 0.5;
-    const { A, B, S, R } = bcgNumbers(rng, highG, highS);
-    const g = round1(((B - A) / A) * 100), r = round2(S / R);
-    const gWrong = round1(((B - A) / B) * 100), rWrong = round2(R / S);
-    const ans = [signed(g), fmt(r), bcgOf(g > BCG_GROWTH, r > BCG_SHARE)];
-    const prefer = [
-      [signed(gWrong), fmt(r), bcgOf(gWrong > BCG_GROWTH, r > BCG_SHARE)],
-      [signed(g), fmt(rWrong), bcgOf(g > BCG_GROWTH, rWrong > BCG_SHARE)],
-      [signed(g), fmt(r), bcgOf(!(g > BCG_GROWTH), r > BCG_SHARE)],
-      [signed(g), fmt(r), bcgOf(g > BCG_GROWTH, !(r > BCG_SHARE))],
-      [signed(gWrong), fmt(rWrong), ans[2]],
-    ];
-    const gDecoys = [gWrong, round1((B / A) * 100), round1(((B - A) / A) * 10)].map(signed);
-    const rDecoys = [rWrong, round2(S / (S + R)), round2((S - R) / R)].filter((x) => x > 0).map(fmt);
-    return segQ(rng, diff,
-      `The market for ${prod} was worth $${A} million last year and $${B} million this year. ${cap(prod)} sold $${S} million this year; its largest rival sold $${R} million. ${BCG_RULE} Work out the market growth (to 1 decimal place), the relative market share (to 2 decimal places) and the category.`,
-      ["Market growth", "Relative share", "Category"], ans, [[signed(gWrong)], [fmt(rWrong)], BCG], rng.shuffle(prefer), [gDecoys, rDecoys, []],
-      {
-        explanation:
-          `- Market growth = (${B} − ${A}) ÷ ${A} × 100 = **${signed(g)}**, so growth is ${g > BCG_GROWTH ? "high" : "low"}.\n` +
-          `- Relative share = ${S} ÷ ${R} = **${fmt(r)}**, so share is ${r > BCG_SHARE ? "high" : "low"}.\n- So it is a **${ans[2]}**.`,
-        hints: [
-          "Growth % = (this year − last year) ÷ last year × 100. Divide by last year's size, not this year's.",
-          "Relative share = your sales ÷ the largest rival's sales (yours on top).",
-          BCG_HINTS[1],
-        ],
-        given: [{ label: "_last", value: A }, { label: "_now", value: B }, { label: "_sales", value: S }, { label: "_rival", value: R }],
-        params: { kind: "bcgHard", A, B, S, R },
-        // Plausible: the category follows from the growth and share figures named.
-        plaus: (x) => x[2] === bcgOf(numOf(x[0]) > BCG_GROWTH, numOf(x[1]) > BCG_SHARE),
-      });
-  }
-  // Expert: a portfolio of three products, each needing growth and relative share worked out.
-  const prods = rng.shuffle(PRODUCTS.slice()).slice(0, 3);
-  const cats = [];
-  const data = prods.map(() => {
-    const highG = rng.next() < 0.5, highS = rng.next() < 0.5;
-    cats.push(bcgOf(highG, highS));
-    return bcgNumbers(rng, highG, highS);
-  });
-  const ans = cats;
-  const labels = ["A", "B", "C"];
-  const rows = data.map((d, i) => `| ${labels[i]}: ${prods[i]} | $${d.A}m | $${d.B}m | $${d.S}m | $${d.R}m |`).join("\n");
-  return segQ(rng, diff,
-    `A firm's portfolio has three products. Market sizes and this year's sales:\n\n| Product | Market last year | Market this year | Its sales | Largest rival's sales |\n| --- | --- | --- | --- | --- |\n${rows}\n\n${BCG_RULE} Place each product in the matrix.`,
-    ["Product A", "Product B", "Product C"], ans, [BCG, BCG, BCG], [], null,
-    {
-      explanation: data.map((d, i) => {
-        const g = ((d.B - d.A) / d.A) * 100, r = d.S / d.R;
-        return `- **${labels[i]}:** growth = (${d.B} − ${d.A}) ÷ ${d.A} × 100 = ${signed(round1(g))}; relative share = ${d.S} ÷ ${d.R} = ${fmt(round2(r))}. **${ans[i]}**.`;
-      }).join("\n") + "\n\nA typical plan uses the cash cows' cash to build question marks and hold stars, and divests dogs.",
-      hints: [
-        "Work through one product at a time: market growth first, then relative share.",
-        "Growth % = (this year − last year) ÷ last year × 100. Relative share = its sales ÷ the largest rival's sales.",
-        BCG_HINTS[1],
-      ],
-      params: { kind: "bcgExpert", data },
-      // Plausible: each product is placed in its true box or one axis away (one threshold misread).
-      plaus: (t) => t.every((v, i) => oneAxisOff(v, ans[i])),
+    return withMedEsc(rng, bq, (E) => [ans[0], ans[1], E], {
+      nei: `The growth (${g}%) and both shares are given, so the category can be worked out.`,
+      nca: `The right row (${ans.join(" · ")}) is among the options.`,
     });
+  }
+  if (diff === "hard") return bostonHard(rng, prod);
+  return bostonExpert(rng);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -563,62 +670,35 @@ function genPLC(diff, rng) {
   const data = `Last year ${prod} sold ${fmt(L)} units; this year it sold ${fmt(T)} units and made ${profitTxt(profit)}.`;
   const why = `Sales change = (${fmt(T)} − ${fmt(L)}) ÷ ${fmt(L)} × 100 = ${signed(ch)}, with ${profitTxt(profit)}, so it is in **${stage}**.`;
   if (diff === "medium") {
-    const ans = [signed(ch), stage];
+    // 1 in 5 leaves this year's profit out. The rules need it unless sales fell 5% or more.
+    const omit = rng.next() < 0.2;
+    const nei = omit && stage !== "Decline";
+    const ans = nei ? [NEI, NEI] : [signed(ch), stage];
     const others = rng.shuffle(PLC.filter((s) => s !== stage));
-    const prefer = [[signed(chWrong), stage], [signed(ch), others[0]], [signed(ch), others[1]], [signed(ch), others[2]]];
-    return segQ(rng, diff, `${data} ${PLC_RULE} Work out the sales change (to 1 decimal place) and the life-cycle stage.`,
+    const prefer = nei
+      ? [[signed(ch), stage], [signed(ch), others[0]], [signed(chWrong), stage], [signed(ch), others[1]], [signed(chWrong), others[2]]]
+      : [[signed(chWrong), stage], [signed(ch), others[0]], [signed(ch), others[1]], [signed(ch), others[2]], [signed(chWrong), others[0]]];
+    const dataM = omit ? `Last year ${prod} sold ${fmt(L)} units; this year it sold ${fmt(T)} units.` : data;
+    const chStep = `Sales change = (${fmt(T)} − ${fmt(L)}) ÷ ${fmt(L)} × 100 = ${signed(ch)}.`;
+    const explanation = !omit ? why
+      : nei ? `1. ${chStep}\n2. Sales did not fall 5% or more, so the stage depends on profit (a loss means Introduction; a profit means Growth or Maturity).\n3. This year's profit is not given, so the answer is the **${NEI}** row.`
+        : `1. ${chStep}\n2. Sales fell 5% or more, so the stage is **Decline** whatever the profit was: profit is not needed.`;
+    const mq = segQ(rng, diff, `${dataM} ${PLC_RULE} Work out the sales change (to 1 decimal place) and the life-cycle stage.`,
       ["Sales change", "Stage"], ans, [chDecoys, PLC], prefer, null,
       {
-        explanation: why, hints: PLC_HINTS, given: [{ label: "_last", value: L }, { label: "_now", value: T }], params: { kind: "plc", L, T, profit },
+        explanation, hints: [...PLC_HINTS, ESC_HINT], given: [{ label: "_last", value: L }, { label: "_now", value: T }], params: { kind: "plc", L, T, profit: omit ? null : profit },
         // Plausible: the stage fits the sales change named (and the profit stated) under the rules.
-        plaus: (t) => stageFits(t[0], t[1], profit),
+        plaus: omit ? null : (t) => stageFits(t[0], t[1], profit),
       });
-  }
-  if (diff === "hard") {
-    // Four years of history; only the latest change and profit decide the stage.
-    // Earlier years fit the story so far (a launch, then growth, then perhaps a peak).
-    const r100 = (x) => Math.round(x / 100) * 100;
-    const loss = () => -rng.int(20, 90) * 1000, gain = () => rng.int(10, 90) * 1000;
-    const hist = stage === "Introduction" ? [[r100(L * rng.pick([0.3, 0.5])), loss()]]
-      : stage === "Growth" ? [[r100(L * rng.pick([0.3, 0.4])), loss()], [r100(L * rng.pick([0.6, 0.7])), gain()]]
-        : stage === "Maturity" ? [[r100(L * rng.pick([0.4, 0.5])), gain()], [r100(L * rng.pick([0.7, 0.8])), gain()]]
-          : [[r100(L * rng.pick([0.9, 0.95])), gain()], [r100(L * rng.pick([1.1, 1.2])), gain()]];
-    const lastProfit = stage === "Introduction" ? loss() : gain();
-    const rows = [...hist, [L, lastProfit], [T, profit]];
-    const ans = [stage, PLC_FOCUS[stage]];
-    const others = rng.shuffle(PLC.filter((s) => s !== stage));
-    const prefer = [[others[0], PLC_FOCUS[stage]], [stage, PLC_FOCUS[others[1]]], [stage, PLC_FOCUS[others[2]]], [others[0], PLC_FOCUS[others[0]] === ans[1] ? PLC_FOCUS[others[1]] : ans[1]]];
-    return segQ(rng, diff,
-      `Sales and profit for ${prod}:\n\n| Year | Units sold | Profit |\n| --- | --- | --- |\n${rows.map((r, i) => `| ${i + 1}${i === rows.length - 1 ? " (this year)" : ""} | ${fmt(r[0])} | ${money(r[1])} |`).join("\n")}\n\n${PLC_RULE} Judge the stage from the latest year. Which stage is it in now, and what is the usual marketing focus at that stage?`,
-      ["Stage now", "Usual focus"], ans, [PLC, PLC.map((s) => PLC_FOCUS[s])], prefer, null,
-      {
-        explanation: `Only the change from last year to this year matters: ${why}\n\nThe usual focus: Introduction → informative advertising; Growth → widen distribution; Maturity → extension strategies (new uses, new markets, updated versions); Decline → cut support or withdraw. Here: **${ans[1]}**.`,
-        hints: [...PLC_HINTS, "Usual focus: tell people the product exists, then get it into more places, then extend its life, then cut costs or withdraw."],
-        given: [{ label: "_last", value: L }, { label: "_now", value: T }],
-        params: { kind: "plcHard", L, T, profit },
-        // Plausible: the focus belongs to the stage named or to a neighbouring stage of the cycle.
-        plaus: (t) => Math.abs(PLC.indexOf(t[0]) - PLC.findIndex((s) => PLC_FOCUS[s] === t[1])) <= 1,
-      });
-  }
-  // Expert: life cycle and Boston matrix together.
-  const highG = rng.next() < 0.5, highS = rng.next() < 0.5;
-  const g = highG ? rng.int(12, 28) : rng.int(-4, 8);
-  const r10 = highS ? rng.int(12, 30) : rng.int(2, 8);
-  const cat = bcgOf(highG, highS);
-  const ans = [signed(ch), stage, cat];
-  const oS = rng.shuffle(PLC.filter((s) => s !== stage)), oC = rng.shuffle(BCG.filter((c) => c !== cat));
-  const prefer = [[signed(chWrong), stage, cat], [signed(ch), oS[0], cat], [signed(ch), stage, oC[0]], [signed(chWrong), oS[1], cat], [signed(ch), oS[2], oC[1]]];
-  return segQ(rng, diff,
-    `${data} Its market is ${growTxt(g)}, and its relative market share is ${fmt(r10 / 10)}.\n\n${PLC_RULE} ${BCG_RULE} Work out the sales change (to 1 decimal place), then name the life-cycle stage and the Boston matrix category.`,
-    ["Sales change", "Life-cycle stage", "Boston category"], ans, [chDecoys, PLC, BCG], prefer, null,
-    {
-      explanation: `- Life cycle: ${why}\n- Boston matrix: growth ${g}% is ${highG ? "above" : "not above"} 10% and relative share ${fmt(r10 / 10)} is ${highS ? "above" : "below"} 1, so it is a **${cat}**.\n\nThe two frameworks look at different things: the life cycle follows the product's own sales and profit, while the Boston matrix compares its market's growth and its share against rivals.`,
-      hints: [PLC_HINTS[0], PLC_HINTS[1], BCG_HINTS[1]],
-      given: [{ label: "_last", value: L }, { label: "_now", value: T }],
-      params: { kind: "plcExpert", L, T, profit, g, r10 },
-      // Plausible: the stage fits the change named, and the Boston category is right or one axis off.
-      plaus: (t) => stageFits(t[0], t[1], profit) && oneAxisOff(t[2], cat),
+    return withMedEsc(rng, mq, (E) => [E, E], {
+      nei: omit ? "Profit isn't given, but sales fell 5% or more, and the Decline rule does not need profit."
+        : `Every figure is given: the sales change is ${signed(ch)} and this year's result is ${profitTxt(profit)}.`,
+      nca: `The right row (${signed(ch)} · ${stage}) is among the options.`,
+      miss: "Guessed a stage, but this year's profit isn't given, and the rules need it unless sales fell 5% or more.",
     });
+  }
+  if (diff === "hard") return plcHard(rng, prod);
+  return plcExpert(rng, prod, stage, { L, T, profit });
 }
 
 const PLC_EXPLAIN = {
@@ -722,7 +802,7 @@ function genPricing(diff, rng) {
     const t = rng.pick(PRICE_SCEN[strat]);
     const ans = [strat, ...PRICE_ROWS[strat]];
     const keys = Object.keys(PRICE_ROWS);
-    return segQ(rng, diff,`${fill(t, vars)} Which pricing strategy fits best, what price level does it set, and what is its main aim?`,
+    const pq = segQ(rng, diff,`${fill(t, vars)} Which pricing strategy fits best, what price level does it set, and what is its main aim?`,
       ["Strategy", "Price level", "Main aim"], ans, [keys, [...new Set(keys.map((k) => PRICE_ROWS[k][0]))], keys.map((k) => PRICE_ROWS[k][1])], [], [STRATS, [], []],
       {
         explanation: `${PRICE_WHY[strat]} So: **${ans.join(" · ")}**.`,
@@ -736,6 +816,10 @@ function genPricing(diff, rng) {
           return rows.length > 0 && rows.every((k) => PRICE_GROUP[k] === grp);
         })),
       });
+    return withMedEsc(rng, pq, (E) => [E, ans[1], ans[2]], {
+      nei: "The situation says what the firm most wants, which is all you need to pick the strategy.",
+      nca: `The right row (${ans.join(" · ")}) is among the options.`,
+    });
   }
   if (diff === "medium") {
     // Cost-plus price from variable cost, fixed costs and a markup on full unit cost.
@@ -896,8 +980,12 @@ function genSeg(diff, rng) {
       { explanation, hints: SEG_HINTS, params: { kind: "seg", crit } });
   }
   if (diff === "medium") {
-    return segQ(rng, diff,`${firm} defines its target segment with two criteria:\n\n1. ${cap(crit[0])}\n2. ${cap(crit[1])}\n\nWhich basis of market segmentation does each criterion use?`,
+    const sq = segQ(rng, diff,`${firm} defines its target segment with two criteria:\n\n1. ${cap(crit[0])}\n2. ${cap(crit[1])}\n\nWhich basis of market segmentation does each criterion use?`,
       ["Criterion 1", "Criterion 2"], bases, [BASES, BASES], [], null, { explanation, hints: SEG_HINTS, params: { kind: "seg", crit }, plaus: nearOf(CONF_BASE, bases) });
+    return withMedEsc(rng, sq, (E) => [E, E], {
+      nei: "Both criteria are stated in full, so each basis can be named.",
+      nca: `The right row (${bases.join(" · ")}) is among the options.`,
+    });
   }
   // Hard: size of a two-criterion segment plus the basis of the second criterion.
   const N = rng.int(4, 60) * 10000;
@@ -923,6 +1011,370 @@ const SEG_WHY = {
   Psychographic: "It describes their lifestyle, values or personality.",
   Behavioural: "It describes how they buy or use the product.",
 };
+
+// ---------------------------------------------------------------------------------------------
+// Ticket 034: Hard and Expert kinds where figures decide the label, some leave out a fact the rule
+// needs ("Not enough information"), and some leave the right label out of the list ("No correct
+// answer"). Each is a multi-part question: the figure as a number part, the label as a plain choice
+// part with the escape options (never in segmented options, whose Build mode could still assemble
+// a removed label).
+
+// ---- Product life cycle, Hard: an ordered rule over two years of sales changes and profit.
+const PLC_ORDER = "For this exercise, apply these rules in order and use the first that fits: **1.** sales down 5% or more this year → **Decline**; **2.** a loss this year → **Introduction**; **3.** sales up 15% or more in each of the last two years → **Growth**; **4.** otherwise → **Maturity**.";
+const YEAR_NAMES = ["3 years ago", "2 years ago", "Last year", "This year"];
+const PLC_SCEN = ["Decline", "Introduction", "Growth", "MatLate", "MatFlat", "MatMid"];
+// Which scenario a set of changes fits (the generator's own check; verify recomputes the stage).
+function plcScenFits(sc, c1, c2) {
+  if (sc === "Decline") return c2 <= -5;
+  if (sc === "Introduction") return c2 > 0;
+  if (sc === "Growth") return c2 >= 15 && c1 >= 15;
+  if (sc === "MatLate") return c2 >= 15 && c1 < 15;
+  if (sc === "MatFlat") return Math.abs(c2) < 5;
+  return c2 >= 5 && c2 < 15; // MatMid
+}
+
+function plcHard(rng, prod) {
+  const mode = escMode(rng);
+  const sub = rng.next() < 0.5 ? "profit" : "history"; // which fact a "nei" question leaves out
+  const scen = rng.pick(PLC_SCEN);
+  const formDraw = rng.next(), yearsDraw = rng.next(), price = rng.int(8, 40);
+  let sc = scen;
+  if (mode === "nei") sc = sub === "profit" ? (scen === "Decline" ? "MatMid" : scen) : ["Growth", "MatLate"][PLC_SCEN.indexOf(scen) % 2];
+  // Profit shown as a column, as revenue and costs, or not at all (revenue only).
+  const form = mode === "nei" && sub === "profit" ? "rev"
+    : sc === "Decline" ? (formDraw < 1 / 3 ? "profit" : formDraw < 2 / 3 ? "revcost" : "rev") : formDraw < 0.5 ? "profit" : "revcost";
+  const k = mode === "nei" && sub === "history" ? 2 : sc === "Growth" || sc === "MatLate" ? (yearsDraw < 0.5 ? 3 : 4) : yearsDraw < 1 / 3 ? 2 : yearsDraw < 2 / 3 ? 3 : 4;
+  let U, c1, c2;
+  for (;;) {
+    const U3 = rng.pick([20000, 24000, 25000, 40000, 50000, 60000, 80000]);
+    const r2 = sc === "Decline" ? -rng.int(6, 35) : sc === "Introduction" ? rng.int(5, 120) : sc === "Growth" || sc === "MatLate" ? rng.int(16, 60) : sc === "MatFlat" ? rng.pick([-4, -3, -2, -1, 1, 2, 3, 4]) : rng.int(6, 14);
+    const r1 = sc === "Growth" ? rng.int(16, 80) : sc === "MatLate" ? rng.int(1, 13) : sc === "Introduction" ? rng.int(30, 150) : sc === "Decline" ? rng.int(-20, 4) : rng.int(-3, 20);
+    const r0 = rng.int(5, 60), wob = rng.pick([-100, 0, 100]);
+    const U4 = U3 + Math.round((U3 * r2) / 10000) * 100 + wob;
+    const U2 = Math.round(U3 / (1 + r1 / 100) / 100) * 100;
+    const U1 = Math.round(U2 / (1 + r0 / 100) / 100) * 100;
+    c2 = pctCh(U3, U4); c1 = pctCh(U2, U3);
+    if (!safe1(c2) || !safe1(c1) || Math.abs(c2 + 5) < 0.3 || Math.abs(c2 - 15) < 0.3 || Math.abs(c1 - 15) < 0.3 || Math.abs(c2) < 0.3 || U1 <= 0) continue;
+    if (!plcScenFits(sc, c1, c2)) continue;
+    U = [U1, U2, U3, U4];
+    break;
+  }
+  const P4 = sc === "Introduction" ? -rng.int(5, 80) * 1000 : sc === "Decline" ? (rng.int(-30, 60) || 5) * 1000 : rng.int(10, 200) * 1000;
+  const early = sc === "Introduction";
+  const Ph = [0, 1, 2].map(() => (early ? -rng.int(20, 120) : rng.int(-20, 120) || 10) * 1000);
+  const P = [...Ph, P4];
+  const truth = c2 <= -5 ? "Decline" : P4 < 0 ? "Introduction" : c2 >= 15 && c1 >= 15 ? "Growth" : "Maturity";
+  const { choices, answer } = escChoices(rng, PLC, truth, mode);
+
+  // The table: the last k years.
+  const idx = [0, 1, 2, 3].slice(4 - k);
+  const head = form === "profit" ? "| Year | Units sold | Profit |\n| --- | --- | --- |" : form === "revcost" ? "| Year | Units sold | Revenue | Costs |\n| --- | --- | --- | --- |" : "| Year | Units sold | Revenue |\n| --- | --- | --- |";
+  const row = (i) => form === "profit" ? `| ${YEAR_NAMES[i]} | ${fmt(U[i])} | ${money(P[i])} |`
+    : form === "revcost" ? `| ${YEAR_NAMES[i]} | ${fmt(U[i])} | ${money(U[i] * price)} | ${money(U[i] * price - P[i])} |`
+      : `| ${YEAR_NAMES[i]} | ${fmt(U[i])} | ${money(U[i] * price)} |`;
+  const R4 = U[3] * price, C4 = R4 - P4;
+  const ch2 = round1(c2), ch1 = round1(c1);
+  const prompt = `Figures for ${prod}:\n\n${head}\n${idx.map(row).join("\n")}\n\n${PLC_ORDER} Work out this year's sales change (to 1 decimal place), then name the stage.`;
+
+  // Explanation.
+  const steps = [`Sales change this year = (${fmt(U[3])} − ${fmt(U[2])}) ÷ ${fmt(U[2])} × 100 = ${signed(ch2)}.`];
+  let missing = "";
+  if (c2 <= -5) steps.push(`That is a fall of 5% or more, so rule 1 gives Decline${form === "rev" ? " (profit is not needed)" : ""}.`);
+  else {
+    steps.push(`That is not a fall of 5% or more, so rule 1 does not apply.`);
+    if (form === "rev") { steps.push("Rule 2 needs this year's profit, but only revenue is given (no costs)."); missing = "this year's profit"; }
+    else {
+      steps.push(form === "profit" ? `This year's result is ${profitTxt(P4)}.` : `This year's profit = ${money(R4)} − ${money(C4)} = ${money(P4)}.`);
+      if (P4 < 0) steps[2] += " A loss, so rule 2 gives Introduction.";
+      else if (c2 < 15) steps.push(`A profit, so rule 2 does not apply; a ${signed(ch2)} rise is below 15%, so rule 3 fails and rule 4 gives Maturity.`);
+      else if (k < 3) { steps.push("A profit, so rule 2 does not apply. Rule 3 also needs last year's sales change, but the table starts last year."); missing = "the sales figure from two years ago"; }
+      else steps.push(`A profit, so rule 2 does not apply. Last year's change = (${fmt(U[2])} − ${fmt(U[1])}) ÷ ${fmt(U[1])} × 100 = ${signed(ch1)}, ${c1 >= 15 ? "so both rises are 15% or more and rule 3 gives Growth" : "below 15%, so rule 3 fails and rule 4 gives Maturity"}.`);
+    }
+  }
+  steps.push(escEnd(answer, truth, choices, missing, "Stage"));
+
+  // Why each wrong option is tempting.
+  const gives = `${signed(ch2)} this year`;
+  const fullWhy = (l) => {
+      if (l === "Decline") return `Decline needs sales down 5% or more this year; they changed by ${gives}.`;
+      if (l === "Introduction") return truth === "Decline" ? `Rule 1 comes first: sales fell ${signed(-ch2).replace("+", "")}, so it is Decline even with a loss.` : `Introduction needs a loss this year, but the result was ${profitTxt(P4)}.`;
+      if (l === "Growth") return truth === "Decline" || truth === "Introduction" ? `An earlier rule already fits, so rule 3 is never reached.` : c2 < 15 ? `Growth needs rises of 15% or more in both years; this year was ${signed(ch2)}.` : `Growth needs both years up 15% or more; last year was only ${signed(ch1)}.`;
+      return `Maturity is the "otherwise" rule; an earlier rule fits here.`;
+    };
+  const labelWhy = answer !== NEI ? fullWhy
+    : (l) => l === "Decline" || (l === "Introduction" && form !== "rev") ? fullWhy(l) : `Guessed ${l}, but ${missing} isn't given, and the rule you reach needs it.`;
+  const neiWhy = form === "rev" && c2 <= -5 ? `Profit isn't given, but rule 1 already decides: sales fell 5% or more.`
+    : c2 >= 15 && P4 > 0 && k >= 3 ? `Every figure is given: this year ${signed(ch2)}, last year ${signed(ch1)}, and ${profitTxt(P4)}.`
+      : `Every figure the rules need is given: this year's change (${signed(ch2)})${c2 > -5 ? ` and this year's result (${profitTxt(P4)})` : ""}.`;
+  const choiceWhy = escWhy(choices, answer, truth, labelWhy, neiWhy);
+
+  const given = [{ label: "_last", value: U[2] }, { label: "_now", value: U[3] }];
+  if (k >= 3) given.push({ label: "_prev", value: U[1] });
+  return {
+    prompt, answerType: "multi",
+    parts: [
+      { id: "change", label: "Sales change", ask: "Sales change this year (%)", answerType: "number", answer: ch2, tolerance: 0.05, hint: "(this year − last year) ÷ last year × 100." },
+      { id: "stage", label: "Stage", ask: "Stage of the life cycle", answerType: "choice", answer, choices, choiceWhy, hint: "Go through the rules in order and stop at the first that fits." },
+    ],
+    explanation: steps.map((x, i) => `${i + 1}. ${x}`).join("\n"),
+    hints: ["Sales change % = (this year − last year) ÷ last year × 100.", "Go through the rules in order: a fall of 5% or more decides it at once; otherwise profit comes next.", ESC_HINT],
+    given,
+    params: { kind: "plcH", U: idx.map((i) => U[i]), P: form === "profit" ? P4 : null, R: form === "profit" ? null : R4, C: form === "revcost" ? C4 : null },
+  };
+}
+
+// ---- Life cycle and Boston matrix together (Expert), with escapes in both choice parts.
+function plcExpert(rng, prod, stage0, n0) {
+  const mode = escMode(rng);
+  const which = rng.next() < 0.5 ? "stage" : "cat";
+  const highG = rng.next() < 0.5, highS = rng.next() < 0.5;
+  const g = highG ? rng.int(12, 28) : rng.int(-4, 8);
+  const r10 = highS ? rng.int(12, 30) : rng.int(2, 8);
+  const altStage = rng.pick(["Introduction", "Growth", "Maturity"]);
+  const alt = plcNumbers(rng, altStage);
+  const price = rng.int(8, 40), M = rng.int(30, 400);
+  const noProfit = mode === "nei" && which === "stage";
+  const noGrowth = mode === "nei" && which === "cat";
+  const stage = noProfit && stage0 === "Decline" ? altStage : stage0;
+  const { L, T, profit } = noProfit && stage0 === "Decline" ? alt : n0;
+  const ch = round1(((T - L) / L) * 100);
+  const cat = bcgOf(highG, highS);
+  const sc = escChoices(rng, PLC, stage, which === "stage" ? mode : null);
+  const cc = escChoices(rng, BCG, cat, which === "cat" ? mode : null);
+  const prompt = `Last year ${prod} sold ${fmt(L)} units. This year it sold ${fmt(T)} units, with revenue of ${money(T * price)}${noProfit ? "" : ` and ${profitTxt(profit)}`}. ` +
+    (noGrowth ? `Its market is worth $${M} million this year, and its relative market share is ${fmt(r10 / 10)}.` : `Its market, worth $${M} million this year, is ${growTxt(g)}, and its relative market share is ${fmt(r10 / 10)}.`) +
+    `\n\n${PLC_RULE} ${BCG_RULE} Work out the sales change (to 1 decimal place), then name the life-cycle stage and the Boston matrix category.`;
+  const chStep = `Sales change = (${fmt(T)} − ${fmt(L)}) ÷ ${fmt(L)} × 100 = ${signed(ch)}.`;
+  const stStep = noProfit ? `Sales did not fall 5% or more, so the stage depends on this year's profit, which is not given (revenue is not profit).`
+    : `With ${profitTxt(profit)}, the life-cycle rules give ${stage}.`;
+  const bcStep = noGrowth ? `The Boston matrix needs the market's growth; only its size this year is given.`
+    : `Growth ${g}% is ${highG ? "above" : "not above"} 10% and relative share ${fmt(r10 / 10)} is ${highS ? "above" : "below"} 1, so the matrix gives ${cat}.`;
+  const steps = [chStep, stStep, bcStep,
+    escEnd(sc.answer, stage, sc.choices, "this year's profit", "Stage"),
+    escEnd(cc.answer, cat, cc.choices, "the market growth rate", "Boston category")];
+  const stWhy = sc.answer === NEI ? (l) => `Guessed ${l}, but profit isn't given; revenue alone can't tell a loss from a profit.`
+    : (l) => `${l} does not fit: sales changed ${signed(ch)} with ${profitTxt(profit)}.`;
+  const bcWhy = cc.answer === NEI ? (l) => `Guessed ${l}, but the market's growth isn't given, only its size this year.`
+    : (l) => `${l} needs ${BCG_AXES[l][0] ? "high" : "low"} growth and ${BCG_AXES[l][1] ? "high" : "low"} share; here growth is ${g}% and share ${fmt(r10 / 10)}.`;
+  return {
+    prompt, answerType: "multi",
+    parts: [
+      { id: "change", label: "Sales change", ask: "Sales change (%)", answerType: "number", answer: ch, tolerance: 0.05, hint: "(this year − last year) ÷ last year × 100." },
+      { id: "stage", label: "Stage", ask: "Life-cycle stage", answerType: "choice", answer: sc.answer, choices: sc.choices, hint: "Use the sales change, then check whether the rule you reach needs profit.",
+        choiceWhy: escWhy(sc.choices, sc.answer, stage, stWhy, noProfit ? null : `Every figure is given: ${signed(ch)} and ${profitTxt(profit)}.`) },
+      { id: "cat", label: "Boston", ask: "Boston matrix category", answerType: "choice", answer: cc.answer, choices: cc.choices, hint: "The matrix needs the market's growth and the relative share.",
+        choiceWhy: escWhy(cc.choices, cc.answer, cat, bcWhy, noGrowth ? null : `Every figure is given: growth ${g}% and relative share ${fmt(r10 / 10)}.`) },
+    ],
+    explanation: steps.map((x, i) => `${i + 1}. ${x}`).join("\n") + "\n\nThe life cycle follows the product's own sales and profit; the Boston matrix compares its market's growth and its share against rivals.",
+    hints: [PLC_HINTS[0], PLC_HINTS[1], BCG_HINTS[1], ESC_HINT],
+    given: [{ label: "_last", value: L }, { label: "_now", value: T }],
+    params: { kind: "plcX", L, T, profit: noProfit ? null : profit, g: noGrowth ? null : g, r10 },
+  };
+}
+
+// ---- Boston matrix, Hard: relative share as a number, the category with escapes.
+function bostonHard(rng, prod) {
+  const mode = escMode(rng);
+  const highG = rng.next() < 0.5, highS = rng.next() < 0.5;
+  const { A, B, S, R } = bcgNumbers(rng, highG, highS);
+  const own = Math.round((S * rng.int(70, 130)) / 100), showOwn = rng.next() < 0.5;
+  const noA = mode === "nei";
+  const g = round1(((B - A) / A) * 100), r = round2(S / R);
+  const cat = bcgOf(g > BCG_GROWTH, r > BCG_SHARE);
+  const { choices, answer } = escChoices(rng, BCG, cat, mode);
+  const ownTxt = showOwn ? ` (it sold $${own} million last year)` : "";
+  const prompt = (noA ? `The market for ${prod} is worth $${B} million this year.` : `The market for ${prod} was worth $${A} million last year and $${B} million this year.`) +
+    ` ${cap(prod)} sold $${S} million this year${ownTxt}; its largest rival sold $${R} million. ${BCG_RULE} Work out the relative market share (to 2 decimal places), then name the category.`;
+  const steps = [
+    `Relative share = ${S} ÷ ${R} = ${fmt(r)}, so share is ${r > BCG_SHARE ? "high" : "low"}.`,
+    noA ? `Market growth needs last year's market size, which is not given${showOwn ? " (its own sales growth is not market growth)" : ""}.`
+      : `Market growth = (${B} − ${A}) ÷ ${A} × 100 = ${signed(g)}, so growth is ${g > BCG_GROWTH ? "high" : "low"}${showOwn ? " (its own sales figure last year is not needed)" : ""}.`,
+    escEnd(answer, cat, choices, "last year's market size", "Category"),
+  ];
+  const labelWhy = noA ? (l) => `Guessed ${l}, but last year's market size isn't given, so market growth can't be worked out.`
+    : (l) => `${l} needs ${BCG_AXES[l][0] ? "high" : "low"} growth and ${BCG_AXES[l][1] ? "high" : "low"} share; here growth is ${signed(g)} and share ${fmt(r)}.`;
+  const choiceWhy = escWhy(choices, answer, cat, labelWhy, `Every figure is given: market growth = ${signed(g)}, relative share = ${fmt(r)}.`);
+  const given = [{ label: "_now", value: B }, { label: "_sales", value: S }, { label: "_rival", value: R }];
+  if (!noA) given.unshift({ label: "_last", value: A });
+  return {
+    prompt, answerType: "multi",
+    parts: [
+      { id: "share", label: "Relative share", ask: "Relative market share (2 dp)", answerType: "number", answer: r, tolerance: 0.005, hint: "Its sales ÷ the largest rival's sales." },
+      { id: "cat", label: "Category", ask: "Boston matrix category", answerType: "choice", answer, choices, choiceWhy, hint: "You need the market's growth too: (this year − last year) ÷ last year × 100." },
+    ],
+    explanation: steps.map((x, i) => `${i + 1}. ${x}`).join("\n"),
+    hints: ["Relative share = your sales ÷ the largest rival's sales (yours on top).", "Market growth % = (market this year − market last year) ÷ market last year × 100: the market, not the product's own sales.", ESC_HINT],
+    given,
+    params: { kind: "bcgH", A: noA ? null : A, B, S, R },
+  };
+}
+
+// ---- Boston matrix, Expert: a three-product portfolio, one choice part per product.
+function bostonExpert(rng) {
+  const mode = escMode(rng);
+  const slot = rng.int(0, 2), trapSlot = rng.int(0, 2), trapOn = rng.next() < 0.5;
+  const prods = rng.shuffle(PRODUCTS.slice()).slice(0, 3);
+  const cats = [];
+  const data = prods.map(() => {
+    const highG = rng.next() < 0.5, highS = rng.next() < 0.5;
+    cats.push(bcgOf(highG, highS));
+    const d = bcgNumbers(rng, highG, highS);
+    return { ...d, own: Math.round((d.S * rng.int(70, 130)) / 100) };
+  });
+  const L3 = ["A", "B", "C"];
+  const ec = data.map((_, i) => escChoices(rng, BCG, cats[i], i === slot ? mode : null));
+  const nk = "not known";
+  const rows = data.map((d, i) => `| ${L3[i]}: ${prods[i]} | ${mode === "nei" && i === slot ? nk : `$${d.A}m`} | $${d.B}m | $${d.S}m | $${d.R}m | ${mode !== "nei" && trapOn && i === trapSlot ? nk : `$${d.own}m`} |`).join("\n");
+  const prompt = `A firm's portfolio has three products:\n\n| Product | Market last year | Market this year | Its sales | Largest rival's sales | Its sales last year |\n| --- | --- | --- | --- | --- | --- |\n${rows}\n\n${BCG_RULE} Place each product in the matrix.`;
+  const steps = data.map((d, i) => {
+    const r = round2(d.S / d.R);
+    if (mode === "nei" && i === slot) return `${L3[i]}: relative share = ${d.S} ÷ ${d.R} = ${fmt(r)}. ${escEnd(ec[i].answer, cats[i], ec[i].choices, "last year's market size")}`;
+    const g = round1(((d.B - d.A) / d.A) * 100);
+    return `${L3[i]}: growth = (${d.B} − ${d.A}) ÷ ${d.A} × 100 = ${signed(g)}; relative share = ${d.S} ÷ ${d.R} = ${fmt(r)}. ${escEnd(ec[i].answer, cats[i], ec[i].choices, "")}`;
+  });
+  const parts = data.map((d, i) => {
+    const nei = ec[i].answer === NEI;
+    const g = round1(((d.B - d.A) / d.A) * 100), r = round2(d.S / d.R);
+    const why = nei ? (l) => `Guessed ${l}, but product ${L3[i]}'s market size last year isn't known, so its market growth can't be worked out.`
+      : (l) => `${l} needs ${BCG_AXES[l][0] ? "high" : "low"} growth and ${BCG_AXES[l][1] ? "high" : "low"} share; here growth is ${signed(g)} and share ${fmt(r)}.`;
+    const neiWhy = trapOn && i === trapSlot ? `Only its own sales last year are missing, and the matrix doesn't use them: market growth ${signed(g)}, share ${fmt(r)}.` : `Every figure is given: market growth ${signed(g)}, relative share ${fmt(r)}.`;
+    return { id: L3[i].toLowerCase(), label: `Product ${L3[i]}`, ask: `Category of product ${L3[i]}`, answerType: "choice", answer: ec[i].answer, choices: ec[i].choices,
+      choiceWhy: escWhy(ec[i].choices, ec[i].answer, cats[i], why, neiWhy), hint: "Market growth from the two market sizes, relative share from its sales and the rival's." };
+  });
+  return {
+    prompt, answerType: "multi", parts,
+    explanation: steps.map((x, i) => `${i + 1}. ${x}`).join("\n") + "\n\nA typical plan uses the cash cows' cash to build question marks and hold stars, and divests dogs.",
+    hints: ["Work through one product at a time: market growth first, then relative share.", "Growth % = (market this year − market last year) ÷ market last year × 100. The product's own sales last year are not part of the matrix.", ESC_HINT],
+    params: { kind: "bcgX", data: data.map((d, i) => ({ A: mode === "nei" && i === slot ? null : d.A, B: d.B, S: d.S, R: d.R })) },
+  };
+}
+
+// ---- Ansoff matrix, Hard: new or existing judged from last year's sales shares.
+const ANSOFF_SHARE_RULE = "For this exercise, a product or a customer group counts as **existing** if it made at least 10% of the firm's sales last year, and as **new** if it made less than 10% (or nothing).";
+const shortProd = (s) => s.replace(/^(a |an )(range of |line of )?/, "");
+function ansoffShares(rng, f) {
+  const mode = escMode(rng);
+  const unit = rng.pick([2, 4, 5, 8]); // $ thousand per 1% of sales
+  const pMain = rng.int(50, 80), pk = rng.next(), pLow = rng.int(2, 8), pHigh = rng.int(12, 30);
+  const cMain = rng.int(50, 80), cHighOn = rng.next() < 0.5, cLow = rng.int(2, 8), cHigh = rng.int(12, 30);
+  const othNei = rng.int(12, 40), othLow = rng.int(3, 8), rd = rng.next();
+  const useNewProd = rng.next() < 0.7, useNewMkt = rng.next() < 0.7;
+  const np = shortProd(f.newProd);
+  // Products: main, the second line (or not sold yet), other products.
+  const prodRep = pk < 0.2 ? "none" : "row";
+  const pSecond = prodRep === "none" ? 0 : pk < 0.6 ? pLow : Math.min(pHigh, 95 - pMain);
+  // Customer groups: the plan's new group is a row, not sold to yet, or inside Other customers.
+  const mktUse = mode === "nei" ? true : useNewMkt;
+  const mktRep = mode === "nei" ? "other" : rd < 0.6 ? "row" : rd < 0.85 ? "none" : "otherLow";
+  let cM, cSecond, cOther;
+  if (mktRep === "row") { cM = cMain; cSecond = cHighOn ? Math.min(cHigh, 95 - cMain) : cLow; cOther = 100 - cM - cSecond; }
+  else if (mktRep === "none") { cM = cMain; cSecond = 0; cOther = 100 - cM; }
+  else { cOther = mktRep === "other" ? othNei : othLow; cM = 100 - cOther; cSecond = null; }
+  const pOther = 100 - pMain - pSecond;
+  const k$ = (pct) => `$${fmt(pct * unit * 1000)}`;
+  const prodRows = [[cap(f.prod), pMain], ...(prodRep === "row" ? [[cap(np), pSecond]] : []), ["Other products", pOther]];
+  const custRows = [[cap(f.mkt), cM], ...(mktRep === "row" ? [[cap(f.newMkt), cSecond]] : []), ["Other customers", cOther]];
+  const notes = [];
+  if (prodRep === "none") notes.push(`It does not sell ${np} yet.`);
+  if (mktRep === "none") notes.push(`It does not sell to ${f.newMkt} yet.`);
+  if (mktRep === "other" || mktRep === "otherLow") notes.push(`Its sales to ${f.newMkt} are counted in Other customers.`);
+  const planProd = useNewProd ? np : f.prod, planMkt = mktUse ? f.newMkt : f.mkt;
+  const pShare = useNewProd ? pSecond : pMain;
+  const mShare = mktUse ? (mktRep === "row" ? cSecond : mktRep === "none" ? 0 : null) : cM;
+  const prodNew = pShare < 10;
+  const mktNew = mShare === null ? (mktRep === "otherLow" ? true : null) : mShare < 10;
+  const truth = mktNew === null ? null : ansoffOf(prodNew, mktNew);
+  const { choices, answer } = escChoices(rng, ANSOFF, truth || "Market penetration", mode);
+  const table = (h, rows) => `| ${h} | Sales |\n| --- | --- |\n${rows.map(([n, v]) => `| ${n} | ${k$(v)} |`).join("\n")}`;
+  const prompt = `**${f.firm}**'s sales last year, by product and by customer group:\n\n${table("Product", prodRows)}\n\n${table("Customer group", custRows)}\n\n${notes.length ? notes.join(" ") + " " : ""}Next year it plans to sell ${planProd} to ${planMkt}.\n\n${ANSOFF_SHARE_RULE} What share of last year's sales did ${planProd} make (as a whole-number %), and which Ansoff strategy is the plan?`;
+  const total = 100 * unit * 1000;
+  const mTxt = mktNew === null ? "unknown" : mShare === null ? `under ${cOther}%` : `${mShare}%`;
+  const steps = [
+    `Total sales = ${money(total)} (both tables add up to it).`,
+    `${cap(planProd)}: ${pShare ? `${k$(pShare)} ÷ ${money(total)} × 100 = ${pShare}%` : "nothing yet, 0%"}, so the product is ${prodNew ? "new" : "existing"}.`,
+    mShare !== null ? `${cap(planMkt)}: ${mShare ? `${k$(mShare)} ÷ ${money(total)} × 100 = ${mShare}%` : "nothing yet, 0%"}, so the market is ${mktNew ? "new" : "existing"}.`
+      : mktRep === "otherLow" ? `${cap(planMkt)} is inside Other customers, which made only ${cOther}% in all, so it made under 10%: a new market.`
+        : `${cap(planMkt)} is inside Other customers (${cOther}% in all), so its own share could be above or below 10%.`,
+    truth ? `A ${prodNew ? "new" : "existing"} product in a ${mktNew ? "new" : "existing"} market is ${truth}.` : "The matrix needs to know whether the market is new or existing.",
+    escEnd(answer, truth, choices, `the share of sales to ${planMkt}`, "Strategy"),
+  ];
+  const labelWhy = answer === NEI ? (l) => `Guessed ${l}, but sales to ${planMkt} are inside Other customers (${cOther}%), so their share could be above or below 10%.`
+    : (l) => `${l} needs ${PLAN_NEWNESS[l].prodNew ? "a new" : "an existing"} product and ${PLAN_NEWNESS[l].mktNew ? "a new" : "an existing"} market; here the product made ${pShare}% and the market ${mTxt}.`;
+  const neiWhy = mktRep === "otherLow" && mktUse ? `Other customers made only ${cOther}% in all, so ${planMkt} must be under 10%: a new market.` : `Every figure is given: the product made ${pShare}% and the market ${mTxt}.`;
+  const choiceWhy = escWhy(choices, answer, truth, labelWhy, neiWhy);
+  return {
+    prompt, answerType: "multi",
+    parts: [
+      { id: "share", label: "Product share", ask: `${cap(planProd)}: share of sales (%)`, answerType: "number", answer: pShare, tolerance: 0, fuzzyNumber: 0, hint: "Add up a table to get total sales, then divide the product's sales by it." },
+      { id: "strat", label: "Strategy", ask: "Ansoff strategy", answerType: "choice", answer, choices, choiceWhy, hint: "Judge the product and the market with the 10% rule, then read the matrix." },
+    ],
+    explanation: steps.map((x, i) => `${i + 1}. ${x}`).join("\n"),
+    hints: ["Total sales = the sum of either table. A share = its sales ÷ total × 100.", "At least 10% = existing, under 10% = new, for the product and for the customer group.", ESC_HINT],
+    params: { kind: "ansoffShare", firm: f.firm, prodRows, custRows, planProd: cap(planProd), planMkt: cap(planMkt), prodRep, mktRep, unit },
+  };
+}
+
+// ---- Marketing mix, Hard: which P gets the most money from a budget table.
+function mixBudget(rng, food, f) {
+  const mode = escMode(rng);
+  const extra = rng.next(); // full questions: < 0.35 a partner-paid decision, < 0.6 an unagreed cost in the top P
+  const pool = [];
+  for (const b of [MIX, MIX_HARD]) for (const P of PS) for (const t of b[P]) if (fitsFirm(t, food)) pool.push({ P, t });
+  const kindX = mode === "nei" ? "tbc" : extra < 0.35 ? "outside" : extra < 0.6 ? "tbcTop" : "none";
+  let items, costs, xItem, xCost, tot, leader, askP;
+  for (let tries = 0; ; tries++) {
+    const pick = rng.shuffle(pool.slice()).slice(0, 6);
+    items = pick.slice(0, 5); xItem = pick[5];
+    costs = items.map(() => rng.int(4, 40) * 1000); xCost = rng.int(10, 40) * 1000;
+    tot = Object.fromEntries(PS.map((P) => [P, 0]));
+    items.forEach((x, i) => { tot[x.P] += costs[i]; });
+    const sorted = PS.slice().sort((a, b) => tot[b] - tot[a]);
+    leader = sorted[0];
+    const cands = PS.filter((P) => tot[P] > 0 && !((kindX === "tbc" || kindX === "tbcTop") && P === xItem.P));
+    askP = cands.length ? rng.pick(cands) : null;
+    if (tot[sorted[0]] === tot[sorted[1]] || !askP) continue;
+    if (kindX === "tbc" && xItem.P === leader) continue;
+    if (kindX === "tbcTop" && xItem.P !== leader) continue;
+    break;
+  }
+  const tbc = kindX === "tbc" || kindX === "tbcTop";
+  const truth = leader;
+  const { choices, answer } = escChoices(rng, PS, truth, mode);
+  const txt = (x) => cap(fill(stripTag(x.t), f));
+  const rows = items.map((x, i) => `| ${i + 1} | ${txt(x)} | ${money(costs[i])} |`);
+  if (tbc) rows.push(`| 6 | ${txt(xItem)} | Not agreed yet |`);
+  const note = kindX === "outside" ? `\n\nA retail partner pays the ${money(xCost)} for one more decision (${txt(xItem).replace(/^./, (c) => c.toLowerCase())}), so it is not part of this budget.` : "";
+  const prompt = `**${f.firm}** has drawn up next year's marketing budget:\n\n| # | Decision | Cost |\n| --- | --- | --- |\n${rows.join("\n")}${note}\n\nFor this exercise, the P that gets the most money is the one whose decisions in this budget cost the most in total. How much is budgeted for **${askP}** decisions, and which P gets the most money?`;
+  const sortTxt = [...items, ...(tbc ? [xItem] : [])].map((x, i) => `${i + 1} → ${x.P}`).join("; ");
+  const totTxt = PS.map((P) => `${P} ${money(tot[P])}`).join(", ");
+  const askItems = items.map((x, i) => (x.P === askP ? costs[i] : null)).filter((v) => v !== null);
+  const steps = [
+    `Sort the decisions: ${sortTxt}.`,
+    `Totals from the agreed costs: ${totTxt}.`,
+    `${askP}: ${askItems.length > 1 ? `${askItems.map(money).join(" + ")} = ` : ""}${money(tot[askP])}.`,
+  ];
+  if (kindX === "tbc") steps.push(`Decision 6 is a ${xItem.P} decision with no agreed cost: ${leader} leads by ${money(tot[leader] - tot[xItem.P])}, but a large enough cost would put ${xItem.P} on top.`);
+  else if (kindX === "tbcTop") steps.push(`Decision 6 has no agreed cost, but it is a ${leader} decision, so it can only add to the leader: ${leader} stays on top.`);
+  else if (kindX === "outside") steps.push(`The partner-paid decision is not in the budget, so it is left out: ${leader} gets the most.`);
+  else steps.push(`${leader} gets the most.`);
+  steps.push(escEnd(answer, truth, choices, `the cost of decision 6`, "Most money"));
+  const withX = kindX === "outside" ? (() => { const t2 = { ...tot }; t2[xItem.P] += xCost; return PS.slice().sort((a, b) => t2[b] - t2[a])[0]; })() : null;
+  const labelWhy = answer === NEI ? (l) => `Guessed ${l}, but decision 6 (${xItem.P}) has no agreed cost, and a large one would put ${xItem.P} on top.`
+    : (l) => withX && l === withX && withX !== leader ? `${l} only comes out on top if you count the partner-paid decision, which is not in this budget.`
+      : tot[l] === 0 ? `No decision in the budget is a ${l} decision.` : `${l} gets ${money(tot[l])}, less than ${leader}'s ${money(tot[leader])}.`;
+  const neiWhy = kindX === "tbcTop" ? `Decision 6's cost isn't agreed, but it is a ${leader} decision, so ${leader} stays on top whatever it costs.` : "Every cost the comparison needs is in the table.";
+  const choiceWhy = escWhy(choices, answer, truth, labelWhy, neiWhy);
+  return {
+    prompt, answerType: "multi",
+    parts: [
+      { id: "spend", label: "Spend", ask: `Total budgeted for ${askP} ($)`, answerType: "number", answer: tot[askP], tolerance: 0, fuzzyNumber: 0, hint: `Add the costs of every ${askP} decision in the table.` },
+      { id: "top", label: "Most money", ask: "Which P gets the most money?", answerType: "choice", answer, choices, choiceWhy, hint: "Compare the four totals; think about what an unagreed cost could do." },
+    ],
+    explanation: steps.map((x, i) => `${i + 1}. ${x}`).join("\n"),
+    hints: ["Sort each decision into Product, Price, Place or Promotion first.", "Add the costs for each P, counting only spending from this budget.", ESC_HINT],
+    params: { kind: "mixBudget", templates: items.map((x) => x.t), costs, tbc: tbc ? xItem.t : null, askP },
+  };
+}
 
 // ---------------------------------------------------------------------------------------------
 // Entry point
@@ -962,12 +1414,15 @@ function expected(p) {
     }
     case "ansoffPick": {
       const fm = ANSOFF_FIRMS.filter((x) => x.firm === p.firm);
-      if (fm.length !== 1 || !Array.isArray(p.plans) || p.plans.length !== 4) return null;
+      if (fm.length !== 1 || !Array.isArray(p.plans) || p.plans.length < 5 || p.plans.length > 6) return null;
       const gs = p.plans.map((t) => {
         const g = groupOf(ANSOFF_PLANS, t);
         return g && ansoffOf(t.includes("{newProd}"), t.includes("{newMkt}")) === g ? g : null;
       });
-      if (gs.includes(null) || new Set(gs).size !== 4) return null;
+      if (gs.includes(null) || new Set(p.plans).size !== p.plans.length) return null;
+      const hits = gs.filter((g) => g === p.strat).length;
+      if (hits === 0) return NCA; // the plan that fits was left out
+      if (hits !== 1) return null;
       return `It ${fill(p.plans[gs.indexOf(p.strat)], fm[0])}`;
     }
     case "ansoff": {
@@ -994,24 +1449,95 @@ function expected(p) {
       const hg = p.g > 10, hs = p.s > p.t;
       return [hg ? "High" : "Low", hs ? "High" : "Low", bcgOf(hg, hs)];
     }
-    case "bcgHard": {
-      // Growth via ratio, share via cross-multiplication.
-      const growth = (p.B / p.A - 1) * 100;
-      if (Math.abs(growth - 10) < 1 || Math.abs(p.S - p.R) < 0.1 * p.R) return null;
-      return [signed(round1(growth)), fmt(round2(p.S / p.R)), bcgOf(p.B * 10 > p.A * 11, p.S > p.R)];
+    case "bcgH": {
+      // Growth by cross-multiplication; no market size last year means the category can't be judged.
+      if (Math.abs(p.S - p.R) < 0.1 * p.R) return null;
+      const share = round2(p.S / p.R);
+      if (p.A === null || p.A === undefined) return { share, cat: NEI };
+      if (Math.abs(p.B / p.A - 1.1) < 0.01) return null;
+      return { share, cat: bcgOf(p.B * 10 > p.A * 11, p.S > p.R) };
     }
-    case "bcgExpert":
-      return p.data.map((d) => bcgOf(d.B * 10 > d.A * 11, d.S > d.R));
+    case "bcgX": {
+      if (!Array.isArray(p.data) || p.data.length !== 3) return null;
+      const out = {};
+      p.data.forEach((d, i) => { out["abc"[i]] = d.A === null || d.A === undefined ? NEI : bcgOf(d.B * 10 > d.A * 11, d.S > d.R); });
+      return out;
+    }
     case "plcEasy": return groupOf(PLC_DESC, p.desc);
-    case "plc":
-    case "plcHard":
-    case "plcExpert": {
+    case "plc": {
+      const chg = signed(round1((p.T / p.L - 1) * 100));
+      if (p.profit === null || p.profit === undefined) return p.T * 20 <= p.L * 19 ? [chg, "Decline"] : [NEI, NEI];
       const st = plcOf(p.L, p.T, p.profit);
-      if (!st) return null;
-      if (p.kind === "plc") return [signed(round1((p.T / p.L - 1) * 100)), st];
-      if (p.kind === "plcHard") return [st, PLC_FOCUS[st]];
-      if (Math.abs(p.g - 10) < 1 || Math.abs(p.r10 - 10) < 1) return null;
-      return [signed(round1((p.T / p.L - 1) * 100)), st, bcgOf(p.g > 10, p.r10 > 10)];
+      return st ? [chg, st] : null;
+    }
+    case "plcH": {
+      // Ordered rules: a fall of 5%+ → Decline; a loss → Introduction; up 15%+ in both of the last
+      // two years → Growth; otherwise Maturity. Profit is the profit column, or revenue − costs.
+      const U = p.U;
+      if (!Array.isArray(U) || U.length < 2) return null;
+      const n = U.length, last = U[n - 2], now = U[n - 1];
+      const change = round1(((now - last) * 100) / last);
+      if (now * 20 <= last * 19) return { change, stage: "Decline" };
+      const profit = typeof p.P === "number" ? p.P : typeof p.R === "number" && typeof p.C === "number" ? p.R - p.C : null;
+      if (profit === null) return { change, stage: NEI };
+      if (profit < 0) return { change, stage: "Introduction" };
+      if (now * 20 < last * 23) return { change, stage: "Maturity" };
+      if (n < 3) return { change, stage: NEI };
+      return { change, stage: last * 20 >= U[n - 3] * 23 ? "Growth" : "Maturity" };
+    }
+    case "plcX": {
+      const change = round1(((p.T - p.L) * 100) / p.L);
+      let stage;
+      if (p.T * 20 <= p.L * 19) stage = "Decline";
+      else if (p.profit === null || p.profit === undefined) stage = NEI;
+      else stage = plcOf(p.L, p.T, p.profit);
+      if (!stage) return null;
+      let cat = NEI;
+      if (p.g !== null && p.g !== undefined) {
+        if (Math.abs(p.g - 10) < 1 || Math.abs(p.r10 - 10) < 1) return null;
+        cat = bcgOf(p.g > 10, p.r10 > 10);
+      }
+      return { change, stage, cat };
+    }
+    case "ansoffShare": {
+      // Shares from the tables; both tables must add to the same total.
+      const sum = (rows) => rows.reduce((a, r) => a + r[1], 0);
+      const T = sum(p.prodRows);
+      if (T !== sum(p.custRows) || T <= 0) return null;
+      const share = (rows, name) => { const r = rows.find((x) => x[0] === name); return r ? (r[1] * 100) / T : null; };
+      const ps = share(p.prodRows, p.planProd);
+      const prodShare = ps === null ? (p.prodRep === "none" ? 0 : null) : ps;
+      if (prodShare === null || Math.abs(prodShare - 10) < 1) return null;
+      let ms = share(p.custRows, p.planMkt), mktNew;
+      if (ms === null) {
+        if (p.mktRep === "none") mktNew = true;
+        else {
+          const oth = share(p.custRows, "Other customers");
+          if (oth === null) return null;
+          mktNew = oth < 10 ? true : null; // all of Other is under 10%, or the group's share is unknown
+        }
+      } else { if (Math.abs(ms - 10) < 1) return null; mktNew = ms < 10; }
+      return { share: Math.round(prodShare), strat: mktNew === null ? NEI : ansoffOf(prodShare < 10, mktNew) };
+    }
+    case "mixBudget": {
+      const pOf = (t) => {
+        const hits = [MIX, MIX_HARD].map((b) => groupOf(b, t)).filter(Boolean);
+        return hits.length === 1 ? hits[0] : null;
+      };
+      const ps = p.templates.map(pOf);
+      if (ps.includes(null)) return null;
+      const tot = Object.fromEntries(PS.map((P) => [P, 0]));
+      ps.forEach((P, i) => { tot[P] += p.costs[i]; });
+      const best = Math.max(...PS.map((P) => tot[P]));
+      const tops = PS.filter((P) => tot[P] === best);
+      if (tops.length !== 1) return null;
+      let top = tops[0];
+      if (p.tbc) {
+        const xP = pOf(p.tbc);
+        if (!xP || xP === p.askP) return null;
+        if (xP !== top) top = NEI; // an unagreed cost could lift another P to the top
+      }
+      return { spend: tot[p.askP], top };
     }
     case "priceEasy": return findPricing(p.t);
     case "priceScen": {
@@ -1050,6 +1576,14 @@ function expected(p) {
   }
 }
 
+// A choice part that may hold escape options. Not enough information: the recomputed label is
+// NEI (a needed fact is missing). No correct answer: the recomputed label is not among the choices.
+function checkEscChoice(choices, want, answer) {
+  if (want === NEI) return answer === NEI && checkPlainChoice(choices, NEI, answer);
+  if (answer === NCA) return Array.isArray(choices) && !choices.includes(want) && checkPlainChoice(choices, NCA, answer);
+  return checkPlainChoice(choices, want, answer);
+}
+
 function checkPlainChoice(choices, want, answer) {
   if (!Array.isArray(choices) || choices.length < 2 || choices.length > 6) return false;
   const keys = choices.map(keyOf);
@@ -1086,18 +1620,27 @@ function blocksOk(q, want, diff) {
   return distractors >= (BLOCK_MIN[diff] ?? 3);
 }
 
-function checkSegChoice(q, p, want, answer) {
+function checkSegChoice(q, p, wantIn, answer) {
+  let want = wantIn;
   const cols = q.choiceCols;
   if (!Array.isArray(cols) || cols.length !== want.length || cols.length < 2 || cols.length > 4) return false;
   if (cols.some((c) => typeof c !== "string" || !c || c.length > 24)) return false;
   const ch = q.choices;
   if (!Array.isArray(ch) || ch.length !== optionCount(p.diff)) return false;
   if (!blocksOk(q, want, p.diff)) return false;
+  // A No correct answer row: the recomputed row is not offered, and the escape row keeps the
+  // worked-out figures in its other columns.
+  const ak = segsOf(answer);
+  if (ak.includes(NCA)) {
+    if (p.esc !== "nca" || ch.some((c) => keyOf(c) === want.join(SEP))) return false;
+    if (ak.length !== want.length || !ak.every((v, i) => v === NCA || v === want[i])) return false;
+    want = ak;
+  }
   for (const c of ch) {
     const s = segsOf(c);
     if (s.length !== want.length || s.some((x) => !x || x.length > 40)) return false;
-    const d = s.filter((x, i) => x !== want[i]).length;
-    if (d === want.length && want.length > 2) return false; // a distractor must share at least one segment
+    const d = s.filter((x, i) => x !== wantIn[i]).length;
+    if (d === want.length && want.length > 2) return false; // a distractor must share at least one segment with the true row
   }
   return checkPlainChoice(ch, want.join(SEP), answer);
 }
@@ -1116,7 +1659,7 @@ export function verify(question, answer) {
     return parts.every((pt) => {
       if (!(pt.id in want)) return false;
       if (pt.answerType === "number") return numOk(answer[pt.id], want[pt.id], pt.tolerance || 0);
-      if (pt.answerType === "choice") return checkPlainChoice(pt.choices, String(want[pt.id]), answer[pt.id]);
+      if (pt.answerType === "choice") return checkEscChoice(pt.choices, String(want[pt.id]), answer[pt.id]);
       return false;
     });
   }

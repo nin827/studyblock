@@ -4,6 +4,9 @@
 
 - Read the whole scenario before choosing: the deciding clue is often in the last sentence.
 - With block options, decide each column on its own, then find the option that matches all of them.
+- **Not enough information** is right only when a fact the rule needs is left out (a figure, a cause, who may buy the shares). Facts the rule doesn't need don't count, and extra facts (a rival's figures, staff numbers) may be there to tempt you.
+- **No correct answer** is right only when every fact is given but the right label isn't in the list. Work out your answer first, then look for it.
+- These two options appear in some questions even when an ordinary option is right.
 
 ## Forms of ownership
 
@@ -19,9 +22,11 @@
 3. **Partnership profit:** add the ratio's numbers to get the parts; profit ÷ parts × the partner's parts.
 4. **Dividend per share:** profit × payout % ÷ number of shares.
 
-**Expert.** Match the needs: several owners rules out a sole trader; limited liability means a company; selling shares to the general public means a public limited company.
+**Hard.** Work out the form from the facts: one owner with no shares is a sole trader; two or more owners with no shares a partnership; shareholders a company, private if only approved people may buy shares and public if anyone may. Then the owner's extra payment when it fails: a sole trader pays all the unpaid debt (debts − assets), partners share it equally (as stated), shareholders pay 0. If shareholders are named but not who may buy the shares, the form is not decided, but the payment is still 0.
 
-**Medium.** The form is not named: read the needs (who owns it, who can buy shares, who is liable) and match them to the form, then give that form's row.
+**Expert.** Match the needs: several owners rules out a sole trader; limited liability means a company; selling shares to the general public means a public limited company. If the needs ask for limited liability but never say who may buy the shares, the form can't be named. Then do the profit or dividend calculation and the failure payment.
+
+**Medium.** The form is not named: read the needs (who owns it, who can buy shares, who is liable) and match them to the form, then give its owners' liability. If the needs want shares and limited liability but don't say who may buy the shares, the form is "Not enough information" while the liability is still limited.
 
 ## Stakeholders
 
@@ -38,7 +43,15 @@
 
 To find who gains and who loses: ask who gets more money or a better deal from the decision, and whose main interest it works against.
 
-**Medium.** Which stakeholder group loses (or gains)? Ask whose main interest the decision works against, not who is only affected.
+**Medium.** Which stakeholder group loses (or gains)? Ask whose main interest the decision works against, not who is only affected. A decision that "changes" something without saying which way (prices up or down?) can't be judged.
+
+**Hard: the power–interest grid.** Work out two shares and compare each with the threshold the question states:
+
+1. **Interest** = the trade with the firm ÷ the stakeholder's own total (its sales or purchases).
+2. **Power** = the trade ÷ the firm's total (all its purchases or sales).
+3. High power and high interest: **Manage closely**. High power, low interest: **Keep satisfied**. Low power, high interest: **Keep informed**. Low and low: **Monitor**.
+
+If either total is missing, the box can't be decided.
 
 ## SMART objectives
 
@@ -50,7 +63,9 @@ To find who gains and who loses: ask who gets more money or a better deal from t
 
 Target = current figure × (1 + target % ÷ 100). The objective is met if the figure at the deadline reaches the target.
 
-**Medium.** Which of four objectives is SMART? Each wrong one fails exactly one criterion: it has no number, no deadline, or a target above double last year's growth.
+**Medium.** Which objective is SMART? Each wrong one fails at least one criterion: no number, no deadline, or a target above double last year's growth. If last year's growth isn't given, no target can be judged achievable.
+
+**Hard.** Work out the target, then this year's growth from the firm's own two figures: (this year − last year) ÷ last year. The target is achievable if its % is no more than double that growth; it was met if the figure reached is above the target. A rival's growth doesn't count. Without last year's figure, the verdict can't be given.
 
 ## SWOT analysis
 
@@ -64,7 +79,13 @@ Target = current figure × (1 + target % ÷ 100). The objective is met if the fi
 
 **Watch out:** a rival, a recession or a new law is external, so it can only be an opportunity or a threat.
 
-**Medium.** Which of four factors is, say, a Threat? Decide each factor's box (internal or external, helpful or harmful) and pick the one that matches.
+**Medium.** Which factor is, say, a Threat? Decide each factor's box (internal or external, helpful or harmful) and pick the one that matches. A factor that only says "a change in…" without saying which way can't be placed.
+
+**Hard.** Use the figures and the stated rule:
+
+1. A figure about the firm: work out its % and compare it with the rivals' average. Better is a Strength, worse a Weakness. For staff turnover and complaints lower is better; for repeat customers, on-time deliveries and profit margin higher is better.
+2. A change outside the firm: did it rise or fall, and does that help or harm the firm? Helps: Opportunity; harms: Threat.
+3. With no rivals' average, or only the new figure of a change, the factor can't be placed.
 
 ## PESTLE analysis
 
@@ -79,4 +100,8 @@ If it is already a law, it is Legal; a government choice that isn't a law is Pol
 
 **Expert.** A PESTLE factor is external, so in a firm's SWOT it is an opportunity if it helps that firm and a threat if it harms it. The same change can be both, for different firms.
 
-**Hard.** Some factors fit two boxes. Apply the tie-breaks stated in the question: tax rates are Economic, new laws are Legal, government decisions that aren't laws are Political, and weather events are Environmental.
+**Medium.** Classify each factor by its cause. A factor that doesn't say what caused it (a road closes, crop prices jump) can't be placed when the cause decides the box.
+
+**Hard.** Some factors fit two boxes. Apply the tie-breaks stated in the question: tax rates are Economic, new laws are Legal, government decisions that aren't laws are Political, and weather events are Environmental. A tie-break needs the cause: if it isn't stated, the factor can't be classified.
+
+**Expert (with figures).** Each firm's net effect = (first line × its % rise) − (second line × its % fall). A gain makes the change an opportunity for that firm, a loss a threat. If one of a firm's figures is missing, that firm can't be placed.

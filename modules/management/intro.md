@@ -12,6 +12,7 @@ The classic textbook models of how people are managed and how firms compete. Eve
 **Answer formats**
 
 - **Block answers:** many questions ask for two or three things at once, such as *Maslow level* and *Herzberg*. Build the answer from one block per column, or switch to **Choose** and pick a whole row.
-- **Numbers:** type whole numbers only. Expert cost gaps are rounded to 1 decimal place.
+- **Numbers:** type whole numbers unless the question asks for 1 decimal place (cost and price gaps in Porter's Hard and Expert).
+- **Surprise options:** from Medium up, some lists include *Not enough information* or *No correct answer*. Sometimes one of them is right; often it is there to test that you checked.
 
-**Levels.** Easy asks for one classification; Medium and Hard combine two or three; **Expert** has you plan a structure backwards from a maximum span, reorganise teams against a policy, and compare two firms' strategies from data, including spotting one that is *stuck in the middle*.
+**Levels.** Easy asks for one classification; Medium combines two or three; **Hard** gives figures and a stated rule (exit-interview reasons, a manager's decision log, an average span against a policy, cost and price against industry averages), sometimes with a fact left out; **Expert** has you plan a structure backwards from a maximum span, reorganise teams against a policy, and compare two firms' strategies from data, including spotting one that is *stuck in the middle*.

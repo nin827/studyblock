@@ -50,13 +50,15 @@ Example: bought equipment for $1,200, paying $500 now and owing the rest to the 
 - **Business entity:** the owner's personal spending is drawings, and the owner paying a business bill personally is extra capital.
 - **Materiality:** tiny amounts need not be treated precisely (a cheap stapler is simply expensed).
 
-At Medium the concept is not named: decide which concept applies, then choose the treatment it requires. At Hard there are two mistakes: for a mistake, ask what the firm should have done instead; the rule that says so is the concept broken. Take them one at a time.
+At Medium the concept is not named: decide which concept applies, then choose the treatment it requires. At Hard you may meet two mistakes (ask what the firm should have done instead; the rule that says so is the concept broken) or a stated exercise rule with figures: materiality (error ÷ revenue × 100 against the stated %), prudence (allowance = % × the overdue amount) or spreading a cost over its years. If the one figure the rule needs is left out (revenue, the overdue amount, the number of years), the answer is **Not enough information**.
 
 ## Classifying items
 
 1. Balances on a date (assets, liabilities, equity) go on the **balance sheet**; income and expenses over the year go on the **income statement**.
 2. Owns or is owed → asset. Owes → liability. Owner's stake or kept profits → equity.
 3. **12-month rule:** due or used within 12 months is current; longer is non-current.
+4. Hard: dates are counted from 31 December 2026 ("end of March 2028" is 15 months); a loan repaid in yearly instalments has one instalment current when the first falls due within 12 months; a payment in advance is split by the months of cover used by the year end. A missing date, instalment count or start month means **Not enough information**.
+5. Some rows read *Not enough information* or *No correct answer* even when an answer exists: work it out first, and pick *No correct answer* only if your row is not offered.
 
 ## The accounting equation
 

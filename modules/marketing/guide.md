@@ -5,6 +5,8 @@
 - Read the rule the question gives you (thresholds, stages) and apply it exactly.
 - With block options, decide each column on its own, then find the option that matches all of them.
 - Keep full precision in the calculator and round only at the end.
+- **Not enough information** is right only when the prompt leaves out a fact the rule needs for this case (for example last year's market size for the Boston matrix). A missing fact the rule doesn't need (profit when sales fell 5% or more) changes nothing.
+- **No correct answer** is right when you have worked out the answer and it is not among the options. From Medium up, either of these may also appear as a wrong option, so always work the question out first.
 
 ## Marketing mix (4Ps)
 
@@ -14,6 +16,11 @@
 4. **Promotion:** how customers hear about it and are persuaded: adverts, influencers, sponsorship, free samples, newsletters, sales offers such as "buy one, get one free".
 
 **Hard.** Two of the three decisions are the tricky ones: a cheaper basic version is still **Product** (not Price), money-off coupons and "refer a friend" schemes are **Promotion**, and a "pay later" option is **Price**.
+
+**Hard: budget tables.** Some Hard questions list decisions with their costs. Sort each decision into a P, add up the costs per P, and compare the totals.
+
+- Count only spending from this budget: a decision a partner pays for is left out.
+- A decision whose cost is "not agreed yet" matters only if it belongs to a P that is not already on top: a large enough cost could then lift that P to the top, so you can't tell. If it belongs to the P already on top, that P stays on top whatever it costs.
 
 **Watch out:** a "buy one, get one free" offer is a sales promotion, so it is Promotion, even though it changes what people pay. A logo on a team's shirts is sponsorship, also Promotion.
 
@@ -30,7 +37,14 @@
 
 Risk grows with each new thing: market penetration is the safest, product and market development are in the middle, and diversification is the riskiest.
 
-**Medium.** Four plans are listed, one per box. Work out each plan's product (existing or new) and market (existing or new), then pick the one that is the named strategy.
+**Hard: judging new and existing from sales.** Some Hard questions give last year's sales by product and by customer group, with a stated rule: at least 10% of the firm's sales = existing, under 10% (or nothing) = new.
+
+1. Add up either table to get total sales (both tables give the same total).
+2. Share = sales ÷ total × 100, for the plan's product and for its customer group.
+3. Apply the 10% rule to each, then read the matrix.
+4. If the plan's customer group is lumped into "Other customers", you can only tell when that whole row is under 10% (then the group is new too). If the row is 10% or more, its share is unknown: **Not enough information**.
+
+**Medium.** Several plans are listed, from different boxes. Work out each plan's product (existing or new) and market (existing or new), then pick the one that is the named strategy.
 
 ## Boston matrix
 
@@ -47,11 +61,21 @@ Usual actions: build question marks, hold stars, harvest cash cows (use their ca
 
 **Watch out:** divide by last year's market size, not this year's, and put the product's own sales on top of the share ratio.
 
+**Hard and Expert: spot what is missing.** Growth must come from the **market's** size last year and this year. If only this year's market size is given, growth can't be worked out: **Not enough information**. The product's own sales last year are not market growth, and a missing own-sales figure doesn't matter.
+
 ## Product life cycle
 
 1. Sales change % = (this year − last year) ÷ last year × 100.
 2. Apply the question's rule: rising sales with a loss is Introduction; with a profit, up 15% or more is Growth, within 5% is Maturity; down 5% or more is Decline.
 3. Only the latest year decides the stage; earlier rows are history.
+
+**Hard: rules in order.** Hard questions give two to four years and state ordered rules: (1) sales down 5% or more this year → Decline; (2) a loss this year → Introduction; (3) sales up 15% or more in each of the last two years → Growth; (4) otherwise → Maturity. Stop at the first rule that fits.
+
+- Profit may be given directly, or as revenue and costs (profit = revenue − costs). Revenue alone is not profit.
+- Rule 3 needs **last year's** change too, so it needs the sales two years ago.
+- If the rule you reach needs a figure the table doesn't give (profit, or the sales two years ago), the answer is **Not enough information**. A fall of 5% or more is Decline even without profit.
+
+**Expert.** The life cycle and the Boston matrix together. Either part can lack the figure it needs (this year's profit, or the market's growth), so judge each on its own.
 
 | Stage | Usual focus |
 | --- | --- |

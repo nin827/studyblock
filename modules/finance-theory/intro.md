@@ -14,4 +14,6 @@ How businesses fund themselves and judge their choices: sources of finance, the 
 - **Block answers:** build the answer from one block per column, or switch to **Choose** and pick a whole row.
 - **Numbers:** percentages without the `%` sign, rounded as each question says; money to the nearest dollar, without `$` or commas.
 
+**Surprise options.** Some questions include a row reading *Not enough information* or *No correct answer*. It is sometimes right (a fact the rule needs is missing, or the correct row was left out) and sometimes only a decoy.
+
 **Levels.** Easy asks one thing; Medium and Hard combine a calculation with a judgement. **Expert** needs two steps joined up: a portfolio's expected and worst-case return against a limit, margins worked out from accounts then diagnosed, and two projects where payback and NPV disagree.

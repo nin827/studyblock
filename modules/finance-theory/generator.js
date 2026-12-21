@@ -21,7 +21,7 @@ const diffCount = (a, b) => a.reduce((n, s, i) => n + (s !== b[i] ? 1 : 0), 0);
 // marks combinations that make sense together, and sets with more plausible wrong options win.
 // `extraSegs` ([[column label, value]]) are Build-mode decoys: every value seen in the candidates
 // (plus `extra`) that no option already shows in that column.
-const OPTION_COUNT = { easy: 3, medium: 5, hard: 5, expert: 5 };
+const OPTION_COUNT = { easy: 4, medium: 6, hard: 6, expert: 6 };
 const MIN_DECOYS = { easy: 1, medium: 3, hard: 6, expert: 9 };
 const farOk = (d, n) => (n === 2 ? d <= 2 : d < n);
 function mixOk(rows, ans, easy) {
@@ -37,7 +37,7 @@ function mixOk(rows, ans, easy) {
     return true;
   };
   if (ans.every((_, j) => major(j))) return false;
-  if (easy && !ans.some((_, j) => wrong.every((r) => r[j] !== ans[j]))) return false;
+  if (easy && rows.length === 3 && !ans.some((_, j) => wrong.every((r) => r[j] !== ans[j]))) return false;
   return true;
 }
 // Counting attack: the answer is the only option with the highest sum of its values' counts.
@@ -47,9 +47,29 @@ function countPick(rows, ans) {
   const a = score(ans), key = keyOf(ans);
   return rows.every((r) => keyOf(r) === key || score(r) < a);
 }
-function segChoice(cols, correct, candidates, rng, diff, extra = [], plaus = null) {
+// Easy sets with only two columns of two values have too few combinations for 4 options: fall back to 3.
+function segChoice(cols, correct, candidates, rng, diff, extra = [], plaus = null, musts = null) {
+  for (let w = OPTION_COUNT[diff]; ; w--) {
+    try { return segChoiceN(cols, correct, candidates, rng, diff, extra, plaus, musts, w); } catch (e) { if (w <= 3) throw e; }
+  }
+}
+function segChoiceN(cols, correct, candidates, rng, diff, extra, plaus, musts, wantN) {
   const n = cols.length;
-  const want = OPTION_COUNT[diff];
+  const want = wantN;
+  // Medium (ticket 034): at most one surprise option, in half of the questions (50/50 which); about 1 in 10
+  // two-column questions removes the right row so "No correct answer" is the answer.
+  let med = null;
+  if (diff === "medium" && musts === null) {
+    const e = escDraw(rng);
+    const trueRow = correct;
+    const ncaRight = e.nca && n === 2;
+    const neiRow = [NEI, ...correct.slice(1)];
+    const ncaRow = n === 2 ? [NCA, NCA] : [NCA, ...correct.slice(1)];
+    musts = [];
+    if (ncaRight) { correct = [NCA, NCA]; candidates = candidates.filter((c) => keyOf(c) !== keyOf(trueRow)); if (e.show && e.which === NEI) { musts.push(neiRow); candidates = [...candidates, neiRow]; } }
+    else if (e.show) { const row = e.which === NEI ? neiRow : ncaRow; musts.push(row); candidates = [...candidates, row]; }
+    med = { ncaRight, trueKey: keyOf(trueRow), shown: ncaRight || e.show };
+  }
   const seen = new Set([keyOf(correct)]);
   const pool = [];
   for (const c of candidates) {
@@ -58,9 +78,11 @@ function segChoice(cols, correct, candidates, rng, diff, extra = [], plaus = nul
     seen.add(keyOf(c));
     pool.push(c);
   }
+  const forced = (musts || []).filter((m) => pool.some((c) => keyOf(c) === keyOf(m)));
   let best = null, bestScore = -1;
   for (let t = 0; t < 150 && pool.length >= want - 1; t++) {
-    const wrong = rng.shuffle(pool).slice(0, want - 1);
+    let wrong = rng.shuffle(pool).slice(0, want - 1);
+    if (forced.length) wrong = [...forced, ...rng.shuffle(pool).filter((c) => !forced.some((m) => keyOf(m) === keyOf(c))).slice(0, want - 1 - forced.length)];
     const rows = [correct, ...wrong];
     if (!mixOk(rows, correct, diff === "easy")) continue;
     const plausN = plaus ? wrong.filter(plaus).length : 0;
@@ -81,12 +103,37 @@ function segChoice(cols, correct, candidates, rng, diff, extra = [], plaus = nul
     const bits = cols.map((c, i) => (w[i] !== correct[i] ? `${c}: "${w[i]}" is not right here (it is "${correct[i]}")` : null)).filter(Boolean);
     choiceWhy[w.join(" | ")] = `${bits.join("; ")}.`.slice(0, 200);
   }
-  return { answerType: "choice", choiceCols: cols, choices: rng.shuffle([correct, ...wrong]), answer: correct, extraSegs: extraSegs.slice(0, 14), choiceWhy };
+  if (med) {
+    for (const w of wrong) {
+      const k = keyOf(w), first = w[0];
+      if (first === NEI) choiceWhy[k] = "Every fact the rule needs is given, so a row can be chosen.";
+      else if (first === NCA) choiceWhy[k] = `One row does fit: ${med.trueKey}.`.slice(0, 200);
+      else if (med.ncaRight) choiceWhy[k] = `This row does not fit. The row that does (${med.trueKey}) is not offered.`.slice(0, 200);
+    }
+  }
+  return { answerType: "choice", choiceCols: cols, choices: rng.shuffle([correct, ...wrong]), answer: correct, extraSegs: extraSegs.slice(0, 14), choiceWhy, ...(med ? { ncaRight: med.ncaRight, escShown: med.shown, trueKey: med.trueKey } : {}) };
 }
 
-function plainChoice(correct, candidates, rng, max = 4) {
-  const wrong = rng.shuffle(candidates.filter((c) => c !== correct)).slice(0, max - 1);
-  return { answerType: "choice", choices: rng.shuffle([correct, ...wrong]), answer: correct };
+function plainChoice(correct, candidates, rng, max = 4, esc = null) {
+  const pool = candidates.filter((c) => c !== correct && c !== NEI && c !== NCA);
+  if (!esc) {
+    const wrong = rng.shuffle(pool).slice(0, max - 1);
+    return { answerType: "choice", choices: rng.shuffle([correct, ...wrong]), answer: correct };
+  }
+  // Medium surprise (ticket 034): one escape option, or the right option removed so "No correct answer" is right.
+  const ncaRight = esc.nca;
+  const rows = rng.shuffle(pool).slice(0, max - 1);
+  if (ncaRight) {
+    const decoy = esc.show && esc.which === NEI ? [NEI] : [];
+    const wrong = [...decoy, ...rows].slice(0, max - 1);
+    return { answerType: "choice", choices: rng.shuffle([NCA, ...wrong]), answer: NCA, ncaRight: true, escShown: true, trueKey: correct, choiceWhy: Object.fromEntries(wrong.map((w) => [w, w === NEI ? "Every fact needed is given, so an option can be chosen." : `This option does not fit. The one that does ("${correct}") is not offered.`.slice(0, 200)])) };
+  }
+  if (esc.show) {
+    const e = esc.which;
+    const wrong = [e, ...rows].slice(0, max - 1);
+    return { answerType: "choice", choices: rng.shuffle([correct, ...wrong]), answer: correct, ncaRight: false, escShown: true, choiceWhy: { [e]: e === NEI ? "Every fact needed is given, so an option can be chosen." : `One option does fit: "${correct}".`.slice(0, 200) } };
+  }
+  return { answerType: "choice", choices: rng.shuffle([correct, ...rows.slice(0, max - 1)]), answer: correct, ncaRight: false, escShown: false };
 }
 
 // Choice check shared by verify(): shape, distinct options, exactly one right, wrong options never
@@ -107,7 +154,7 @@ function choiceOk(q, answer, isRight) {
   if (!q.choiceCols) return true;
   // Segmented: option count by level, enough Build decoys, and no other block combination right.
   const diff = q.params && q.params.diff;
-  if (!OPTION_COUNT[diff] || tuples.length !== OPTION_COUNT[diff]) return false;
+  if (!OPTION_COUNT[diff] || tuples.length > OPTION_COUNT[diff] || tuples.length < (n === 2 && diff === "easy" ? 3 : OPTION_COUNT[diff])) return false;
   const pools = q.choiceCols.map((_, i) => new Set(tuples.map((t) => t[i])));
   for (const [col, v] of Array.isArray(q.extraSegs) ? q.extraSegs : []) {
     const i = q.choiceCols.indexOf(col);
@@ -126,6 +173,88 @@ function choiceOk(q, answer, isRight) {
 }
 
 const eqT = (want) => (t) => t.length === want.length && diffCount(t, want) === 0;
+
+// ---- Escape options (ticket 034): "Not enough information" / "No correct answer" -------------------
+// escDraw: 3 rng draws in a fixed order. In half of the questions one escape option is shown, 50/50
+// which; `nca` (about 1 in 10) means the right row is removed and "No correct answer" is the answer
+// (only in 2-column questions, where an all-columns escape row is allowed).
+const NEI = "Not enough information", NCA = "No correct answer";
+function escDraw(rng) {
+  const show = rng.next() < 0.5;
+  const which = rng.next() < 0.5 ? NEI : NCA;
+  const nca = rng.next() < 0.1;
+  return { show, which, nca };
+}
+// Builds the segmented question. `correct` is the true tuple (an NEI tuple when `isNei`), `cands` the
+// wrong candidates, `neiDecoy` the "Not enough information" row to show as a wrong option.
+// why: { nei: text for a wrong NEI row, nca: text for a wrong NCA row, miss: text for a guessed row }.
+function escSeg(cols, correct, cands, rng, diff, d, neiDecoy, isNei, why) {
+  const n = cols.length;
+  const ncaRight = d.nca && !isNei && n === 2;
+  const ncaDecoy = n === 2 ? [NCA, NCA] : [NCA, ...correct.slice(1)];
+  let ans = correct;
+  const musts = [];
+  if (ncaRight) { ans = [NCA, NCA]; if (d.show && d.which === NEI) musts.push(neiDecoy); }
+  else if (isNei) { if (d.show && d.which === NCA) musts.push(ncaDecoy); }
+  else if (d.show) musts.push(d.which === NEI ? neiDecoy : ncaDecoy);
+  const pool = cands.filter((c) => keyOf(c) !== keyOf(correct) && !musts.some((m) => keyOf(m) === keyOf(c)));
+  const r = segChoice(cols, ans, [...pool, ...musts], rng, diff, [], null, musts);
+  const trueKey = keyOf(correct);
+  const shownKeys = r.choices.map(keyOf);
+  const w = {};
+  for (const ch of r.choices) {
+    const k = keyOf(ch);
+    if (k === keyOf(ans)) continue;
+    const first = segsOf(ch)[0];
+    if (first === NEI) w[k] = why.nei;
+    else if (first === NCA) w[k] = why.nca;
+    else if (ncaRight) w[k] = `This row does not fit the rule. The row that does (${trueKey}) is not offered, so none of the options is right.`;
+    else if (isNei) w[k] = why.miss;
+    else continue;
+    w[k] = w[k].slice(0, 200);
+  }
+  r.choiceWhy = { ...r.choiceWhy, ...w };
+  return { ...r, ncaRight, escShown: shownKeys.some((k) => /^(Not enough information|No correct answer)( \||$)/.test(k)) };
+}
+// Adds the last explanation step about the escape option.
+function escStep(expl, r, d, isNei, nearly) {
+  const steps = (expl.match(/^\d+\./gm) || []).length;
+  let t = null;
+  if (r.ncaRight) t = `The row that fits (${nearly}) is not among the options, so the answer is **${NCA}**.`;
+  else if (isNei) t = `The rule needs the missing fact, so the answer is **${NEI}**. An option that guesses a value would only be a guess.`;
+  else if (r.escShown) t = `The escape option is a decoy: ${nearly}, so one of the other rows is right.`;
+  return t ? `${expl}\n${steps + 1}. ${t}` : expl;
+}
+// What escape options a question shows (for the sweep counts; verify does not read it).
+const escMeta = (r, d) => ({ shown: r.escShown, which: d.which });
+// verify side: the answer is the escape row (right row removed), the recomputed row is not offered.
+function escOk(q, answer, want, p) {
+  const tup = (c) => segsOf(c);
+  if (p.ncaRight) {
+    if (q.choiceCols && q.choiceCols.length !== 2) return false;
+    if (want[0] === NEI) return false;
+    if (q.choices.some((c) => eqT(want)(tup(c)))) return false;
+    return choiceOk(q, answer, eqT(want.map(() => NCA)));
+  }
+  return choiceOk(q, answer, eqT(want));
+}
+// Medium: the surprise explanation step and params flag, from the fields segChoice/plainChoice set.
+function medEscFix(q, diff) {
+  if (diff !== "medium" || !q || q.answerType !== "choice") return q;
+  if (q.params) q.params.ncaRight = !!q.ncaRight;
+  if (q.ncaRight || q.escShown) q.explanation = escStep(q.explanation, q, null, false, q.ncaRight ? q.trueKey : "the question gives every fact the rule needs");
+  delete q.ncaRight; delete q.escShown; delete q.trueKey;
+  return q;
+}
+
+// Choice part padded to 6 options (ticket 034): the base options, plausible extras, and in half of the
+// questions one surprise option (50/50 which) in place of an extra.
+function padPart(base, extras, rng) {
+  const d = escDraw(rng);
+  const list = d.show ? [...base, d.which, extras[0]] : [...base, ...extras.slice(0, 2)];
+  const choiceWhy = d.show ? { [d.which]: d.which === NEI ? "Every figure the question needs is given, so one option can be chosen." : "One of the other options does match the figures." } : undefined;
+  return { choices: rng.shuffle(list), ...(choiceWhy ? { choiceWhy } : {}) };
+}
 
 const FIRMS = ["Brightway", "Northfield Food Co", "Kestrel Print", "Bluewater Tool Co", "Oakridge Hotel Group", "Pinecrest Freight", "Redfern Bakery", "Silverline Software", "Harbour Café Co", "Tallow & Wick", "Meadow Dairy", "Ironbridge Engineering"];
 const PEOPLE = ["Ana", "Ben", "Chloe", "Dev", "Ella", "Femi", "Grace", "Hugo", "Isla", "Jon", "Kai", "Lena", "Max", "Nia", "Omar", "Priya"];
@@ -193,24 +322,58 @@ function genSources(diff, rng) {
     };
   }
   // hard
-  const c = rng.pick(["short", "retained", "shares", "loan"]);
+  const d = escDraw(rng);
+  const miss = rng.next() < 0.22 ? rng.pick(["gearing", "open", "spare"]) : null;
   const need = rng.int(4, 60) * 1000;
   const weeks = rng.int(3, 10);
-  const spare = c === "retained" ? need + rng.int(1, 20) * 1000 : rng.int(1, Math.max(1, need / 1000 - 1)) * 1000;
-  const gearHigh = c === "shares" || c === "retained" ? true : c === "loan" ? false : rng.next() < 0.5;
-  const open = c === "shares" || c === "retained" ? true : c === "loan" ? false : rng.next() < 0.5;
+  const lowSpare = () => rng.int(1, Math.max(1, need / 1000 - 1)) * 1000;
+  let c, spare, gearHigh, open;
+  if (miss === "gearing" || miss === "open") { c = "shares"; spare = lowSpare(); open = true; gearHigh = true; }
+  else if (miss === "spare") { c = rng.pick(["shares", "loan"]); spare = lowSpare(); gearHigh = c === "shares"; open = c === "shares"; }
+  else {
+    c = rng.pick(["short", "retained", "shares", "loan"]);
+    spare = c === "retained" ? need + rng.int(1, 20) * 1000 : lowSpare();
+    gearHigh = c === "shares" || c === "retained" ? true : c === "loan" ? false : rng.next() < 0.5;
+    open = c === "shares" || c === "retained" ? true : c === "loan" ? false : rng.next() < 0.5;
+  }
   const gearing = gearHigh ? rng.int(55, 75) : rng.int(10, 30);
+  const asFigures = rng.next() < 0.5;
+  const unit = rng.int(2, 9) * 100;
+  const debt = gearing * unit, eq = (100 - gearing) * unit;
   const what = c === "short" ? `**${money(need)} for ${weeks} weeks** to cover a gap between paying suppliers and being paid by customers` : `**${money(need)}** to buy new machinery that will last 10 years`;
+  const spareTxt = miss === "spare" ? "" : ` It has **${money(spare)}** of retained profit available.`;
+  const gearTxt = miss === "gearing" ? "" : asFigures ? ` Its borrowings are **${money(debt)}** and its equity **${money(eq)}** (gearing = borrowings ÷ (borrowings + equity); above 50% counts as high).` : ` Its gearing is **${gearing}%** (above 50% counts as high).`;
+  const openTxt = miss === "open" ? "" : ` The owners ${open ? "are happy to bring in new shareholders" : "want to keep full control of the company"}.`;
+  const MISS_LABEL = { gearing: "gearing", open: "owners' openness", spare: "retained profit available" };
+  const labels = Object.values(MISS_LABEL);
   const sources = ["Bank overdraft", "Retained profit", "Share issue", "Long-term bank loan", "Debt factoring", "Venture capital"];
   const reasons = Object.values(SUIT).map((x) => x[1]).concat(["Quickest to arrange"]);
   const cands = [];
-  for (const s of sources) for (const r of reasons) cands.push([s, r]);
+  for (const so of sources) for (const re of reasons) cands.push([so, re]);
+  const isNei = !!miss;
+  const correct = isNei ? [NEI, `Missing: ${MISS_LABEL[miss]}`] : SUIT[c];
+  const neiLabel = rng.pick(labels);
+  if (isNei) for (const l of labels) cands.push([NEI, `Missing: ${l}`]);
+  const neiDecoy = [NEI, `Missing: ${neiLabel}`];
+  if (!isNei) cands.push(neiDecoy);
+  const r = escSeg(["Best source", "Main reason"], correct, cands, rng, diff, d, neiDecoy, isNei, {
+    nei: "Every input the rule needs is given (retained profit, gearing and the owners' view), so a source can be chosen.",
+    nca: `One option matches the rule: ${isNei ? "none, because a needed fact is missing" : correct.join(" / ")}.`,
+    miss: `Guessed a source, but the ${isNei ? MISS_LABEL[miss] : "missing fact"} is not given, so the rule cannot be applied.`,
+  });
+  let explanation;
+  if (isNei) {
+    explanation = `1. Rule 1: the need is long term, so go on.\n2. The later rules need ${miss === "spare" ? "the retained profit available" : miss === "gearing" ? "the gearing" : "the owners' openness"}, and the prompt does not give it.\n3. ${miss === "spare" ? "With enough profit the answer would be retained profit; with too little it goes on to rules 3 and 4." : miss === "gearing" ? "Gearing above 50% would give a share issue; at or below 50% a long-term loan." : "Open owners with high gearing would give a share issue; owners who want control a long-term loan."}\n4. The stated rule cannot pick one source.`;
+  } else {
+    explanation = `1. Rule 1: does the need last only weeks? ${c === "short" ? `Yes, ${weeks} weeks, so use an **overdraft**.` : "No, it is long term, so go on."}${c === "short" ? "" : `\n2. Rule 2: is retained profit enough? ${money(spare)} against ${money(need)} is ${c === "retained" ? "enough, so use **retained profit** (no interest, no new owners)." : "not enough, so go on."}`}${c === "shares" || c === "loan" ? `\n3. Rule 3: is gearing high (above 50%) and are the owners open to new shareholders? Gearing is ${gearing}%${asFigures ? ` (${money(debt)} ÷ ${money(debt + eq)})` : ""} and the owners ${open ? "are open" : "want full control"}${c === "shares" ? ", so a **share issue**." : ", so no."}` : ""}${c === "loan" ? "\n4. Otherwise: a **long-term bank loan**, so the owners keep control." : ""}${c === "short" || c === "retained" ? `\n${c === "short" ? 2 : 3}. The later rules are never reached: stop at the first that applies.` : ""}`;
+  }
+  explanation = escStep(explanation, r, d, isNei, "every input the rule needs is given");
   return {
-    prompt: `${firm}, a private limited company, needs ${what}. It has **${money(spare)}** of retained profit available. Its gearing is **${gearing}%** (above 50% counts as high). The owners ${open ? "are happy to bring in new shareholders" : "want to keep full control of the company"}.\n\nUse this order: a need lasting weeks → overdraft; else enough retained profit → retained profit; else high gearing with owners open to new shareholders → share issue; else → long-term bank loan. Which source, and why?`,
-    ...segChoice(["Best source", "Main reason"], SUIT[c], cands, rng, diff),
-    explanation: `1. Rule 1: does the need last only weeks? ${c === "short" ? `Yes, ${weeks} weeks, so use an **overdraft**.` : "No, it is long term, so go on."}${c === "short" ? "" : `\n2. Rule 2: is retained profit enough? ${money(spare)} against ${money(need)} is ${c === "retained" ? `enough, so use **retained profit** (no interest, no new owners).` : "not enough, so go on."}`}${c === "shares" || c === "loan" ? `\n3. Rule 3: is gearing high (above 50%) and are the owners open to new shareholders? Gearing is ${gearing}% and the owners ${open ? "are open" : "want full control"}${c === "shares" ? ", so a **share issue**." : ", so no."}` : ""}${c === "loan" ? "\n4. Otherwise: a **long-term bank loan**, so the owners keep control." : ""}${c === "short" || c === "retained" ? `\n${c === "short" ? 2 : 3}. The later rules are never reached: stop at the first that applies.` : ""}`,
-    hints: ["Go through the stated order one step at a time and stop at the first rule that applies.", "Compare the retained profit with the amount needed."],
-    params: { diff, kind: "suit", need, weeks, spare, gearing, open, isShort: c === "short" },
+    prompt: `${firm}, a private limited company, needs ${what}.${spareTxt}${gearTxt}${openTxt} It has traded for ${rng.int(3, 15)} years.\n\nUse this order: a need lasting weeks → overdraft; else enough retained profit → retained profit; else high gearing with owners open to new shareholders → share issue; else → long-term bank loan. Which source, and why?`,
+    answerType: r.answerType, choiceCols: r.choiceCols, choices: r.choices, answer: r.ncaRight ? [NCA, NCA] : correct, extraSegs: r.extraSegs, choiceWhy: r.choiceWhy,
+    explanation,
+    hints: ["Go through the stated order one step at a time and stop at the first rule that applies.", "Check that every fact a rule needs is given before you apply it.", "Compare the retained profit with the amount needed."],
+    params: { diff, kind: "suit", need, weeks, spare: miss === "spare" ? null : spare, gearing: miss === "gearing" || asFigures ? null : gearing, debt: miss === "gearing" || !asFigures ? null : debt, eq: miss === "gearing" || !asFigures ? null : eq, open: miss === "open" ? null : open, isShort: c === "short", missing: miss, ncaRight: r.ncaRight, esc: escMeta(r, d) },
   };
 }
 
@@ -258,19 +421,37 @@ function genRisk(diff, rng) {
   const eA = (p * gA + (100 - p) * bA) / 100, eB = (p * gB + (100 - p) * bB) / 100;
   if (bA === bB || r1(eA) === r1(eB) || onHalf(eA, 1) || onHalf(eB, 1)) return genRisk(diff, rng);
   if (diff === "hard") {
+    const d = escDraw(rng);
+    const noProb = rng.next() < 0.22;
     const cautious = bA > bB ? "Fund A" : "Fund B";
     const vals = (g, b) => [pctTxt((p * g + (100 - p) * b) / 100), pctTxt((g + b) / 2), pctTxt(((100 - p) * g + p * b) / 100), pctTxt(g)];
+    if (new Set(vals(gA, bA)).size < 4 || new Set(vals(gB, bB)).size < 4) return genRisk(diff, rng);
+    const eAt = pctTxt(eA), eBt = pctTxt(eB);
     const cands = [];
     for (const a of vals(gA, bA)) for (const b of vals(gB, bB)) for (const r of ["Fund A", "Fund B"]) cands.push([a, b, r]);
-    const want = [pctTxt(eA), pctTxt(eB), cautious];
-    if (new Set(vals(gA, bA)).size < 4 || new Set(vals(gB, bB)).size < 4) return genRisk(diff, rng);
+    if (noProb) {
+      for (const a of vals(gA, bA)) for (const r of ["Fund A", "Fund B"]) { cands.push([a, NEI, r]); cands.push([NEI, a, r]); }
+      cands.push([NEI, NEI, cautious === "Fund A" ? "Fund B" : "Fund A"]);
+    }
+    const correct = noProb ? [NEI, NEI, cautious] : [eAt, eBt, cautious];
+    const neiDecoy = rng.next() < 0.5 ? [NEI, eBt, cautious] : [eAt, NEI, cautious];
+    if (!noProb) cands.push(neiDecoy);
+    const r = escSeg(["Fund A expected", "Fund B expected", "Cautious choice"], correct, cands, rng, diff, d, neiDecoy, noProb, {
+      nei: `Every input the rule needs is given: the ${p}% and ${100 - p}% chances and both funds' returns, so each expected return can be worked out.`,
+      nca: `One option matches the rule: expected returns ${eAt} and ${eBt}, cautious choice ${cautious}.`,
+      miss: "Guessed an expected return, but the chance of a good year is not given, so it cannot be worked out.",
+    });
+    let explanation = noProb
+      ? `1. Expected return = probability × good-year return + probability × bad-year return, so it needs the chance of a good year.\n2. That chance is not given, so neither expected return can be found.\n3. The cautious choice only needs the bad years: A ${bA}%, B ${bB}%.\n4. The better worst case is ${cautious}, so the cautious choice is **${cautious}**.`
+      : `1. Fund A: ${p}% × ${gA} + ${100 - p}% × ${bA} = **${eAt}**.\n2. Fund B: ${p}% × ${gB} + ${100 - p}% × ${bB} = **${eBt}**.\n3. Worst cases are the bad years: A ${bA}%, B ${bB}%.\n4. The better worst case is ${cautious}, so the cautious choice is **${cautious}**. (A plain average ignores the ${p}% / ${100 - p}% chances.)`;
+    explanation = escStep(explanation, r, d, noProb, "every input the rule needs is given");
     return {
-      prompt: `${person} compares two funds. There is ${art(p)} **${p}%** chance of a good year and ${art(100 - p)} **${100 - p}%** chance of a bad year.\n\n- **Fund A**: good year ${gA}%, bad year ${bA}%\n- **Fund B**: good year ${gB}%, bad year ${bB}%\n\nFind each fund's expected return (1 decimal place). A cautious investor picks the fund with the better **worst case**: which is that?`,
-      ...segChoice(["Fund A expected", "Fund B expected", "Cautious choice"], want, cands, rng, diff),
-      explanation: `1. Fund A: ${p}% × ${gA} + ${100 - p}% × ${bA} = **${pctTxt(eA)}**.\n2. Fund B: ${p}% × ${gB} + ${100 - p}% × ${bB} = **${pctTxt(eB)}**.\n3. Worst cases are the bad years: A ${bA}%, B ${bB}%.\n4. The better worst case is ${cautious}, so the cautious choice is **${cautious}**. (A plain average ignores the ${p}% / ${100 - p}% chances.)`,
-      hints: ["Expected return = probability × good-year return + probability × bad-year return.", "The worst case is simply the bad-year return."],
-      given: [{ label: "_p", value: p / 100 }, { label: "_goodA", value: gA }, { label: "_badA", value: bA }, { label: "_goodB", value: gB }, { label: "_badB", value: bB }],
-      params: { diff, kind: "expected", p, gA, bA, gB, bB },
+      prompt: `${person} compares two funds. ${noProb ? "The chance of a good year has not been published." : `There is ${art(p)} **${p}%** chance of a good year and ${art(100 - p)} **${100 - p}%** chance of a bad year.`}\n\n- **Fund A**: good year ${gA}%, bad year ${bA}%\n- **Fund B**: good year ${gB}%, bad year ${bB}%\n\nFind each fund's expected return (1 decimal place). A cautious investor picks the fund with the better **worst case**: which is that?`,
+      answerType: r.answerType, choiceCols: r.choiceCols, choices: r.choices, answer: r.ncaRight ? [NCA, NCA] : correct, extraSegs: r.extraSegs, choiceWhy: r.choiceWhy,
+      explanation,
+      hints: ["Expected return = probability × good-year return + probability × bad-year return. Check that the probability is given.", "The worst case is simply the bad-year return."],
+      given: noProb ? [{ label: "_goodA", value: gA }, { label: "_badA", value: bA }, { label: "_goodB", value: gB }, { label: "_badB", value: bB }] : [{ label: "_p", value: p / 100 }, { label: "_goodA", value: gA }, { label: "_badA", value: bA }, { label: "_goodB", value: gB }, { label: "_badB", value: bB }],
+      params: { diff, kind: "expected", p, gA, bA, gB, bB, noProb, ncaRight: r.ncaRight, esc: escMeta(r, d) },
     };
   }
   // expert: diversification into a split portfolio
@@ -395,7 +576,7 @@ function genRatios(diff, rng) {
       parts: [
         { id: "cur", label: "Current ratio", ask: "This year's current ratio (2 decimal places)?", answerType: "number", answer: r2(cur), tolerance: 0.005, hint: "Current ratio = current assets ÷ current liabilities." },
         { id: "acid", label: "Acid test", ask: "This year's acid test ratio (2 decimal places)?", answerType: "number", answer: r2(acid), tolerance: 0.005, hint: "Acid test = (current assets − inventory) ÷ current liabilities." },
-        { id: "view", label: "Change", ask: "How has its ability to pay changed?", answerType: "choice", answer: view, choices: rng.shuffle(VIEWS.slice()), hint: "Compare each ratio with last year's: for liquidity ratios below 2, higher is better." },
+        { id: "view", label: "Change", ask: "How has its ability to pay changed?", answerType: "choice", answer: view, ...padPart(VIEWS, ["Better: current ratio up, acid test unchanged", "Worse: current ratio down, acid test unchanged"], rng), hint: "Compare each ratio with last year's: for liquidity ratios below 2, higher is better." },
       ],
       explanation: `1. Current ratio = ${money(CA)} ÷ ${money(CL)} = **${cur.toFixed(2)}:1**.\n2. Acid test = (${money(CA)} − ${money(inv)}) ÷ ${money(CL)} = **${acid.toFixed(2)}:1**.\n3. Current ratio against last year's ${cur1.toFixed(2)}:1: ${dc ? "up" : "down"}.\n4. Acid test against last year's ${acid1.toFixed(2)}:1: ${da ? "up" : "down"}.\n5. For liquidity ratios below 2, higher is better, so: **${view.toLowerCase()}**.`,
       hints: ["The acid test leaves inventory out of current assets, because stock cannot be turned into cash quickly.", "Compare each ratio with last year's, and say what that means for the firm's ability to pay."],
@@ -433,7 +614,7 @@ function genRatios(diff, rng) {
     parts: [
       { id: "gpm", label: "Gross margin", ask: "This year's gross profit margin, in % (1 decimal place)?", answerType: "number", answer: r1(gp2), tolerance: 0.05, hint: "Gross profit = revenue − cost of sales; divide by revenue × 100." },
       { id: "npm", label: "Net margin", ask: "This year's net profit margin, in % (1 decimal place)?", answerType: "number", answer: r1(np2), tolerance: 0.05, hint: "Net profit = gross profit − overheads; divide by revenue × 100." },
-      { id: "cause", label: "Cause", ask: "What is the most likely cause of the change?", answerType: "choice", answer: CAUSES[c], choices: CAUSES.slice(), hint: "Did the gross margin move? If not, the change is in the overheads." },
+      { id: "cause", label: "Cause", ask: "What is the most likely cause of the change?", answerType: "choice", answer: CAUSES[c], ...padPart(CAUSES, ["A change in sales volume", "Nothing: the margins moved by chance"], rng), hint: "Did the gross margin move? If not, the change is in the overheads." },
     ],
     explanation: `1. Gross profit: ${money(rev)} − ${money(rev - gpAmt)} = ${money(gpAmt)}.\n2. Gross margin: ${money(gpAmt)} ÷ ${money(rev)} × 100 = **${gp2}%** (was ${gp1}%).\n3. Net profit: ${money(gpAmt)} − ${money(gpAmt - npAmt)} = ${money(npAmt)}.\n4. Net margin: ${money(npAmt)} ÷ ${money(rev)} × 100 = **${np2}%** (was ${np1}%).\n5. Cause: **${CAUSES[c].toLowerCase()}**.`,
     given: [{ label: "_revenue", value: rev }, { label: "_cos", value: rev - gpAmt }, { label: "_overheads", value: gpAmt - npAmt }],
@@ -515,25 +696,46 @@ function genAppraisal(diff, rng) {
   const rate = rng.pick([8, 10, 12]);
   const df = DF[rate];
   if (diff === "hard") {
+    const d = escDraw(rng);
+    const noRate = rng.next() < 0.22;
     const { flows, I } = project(rng);
     const pb = paybackMonths(I, flows);
     const npv = npvOf(I, flows, df);
     const target = rng.int(2, 4);
     if (Math.abs(npv) < I * 0.04 || pb === target * 12) return genAppraisal(diff, rng);
     const accept = pb <= target * 12 && npv > 0;
+    const pbOk = pb <= target * 12;
     const undisc = flows.reduce((a, b) => a + b, 0) - I;
     const pbs = [pbTxt(pb), pbTxt(pb + 12), pb >= 24 ? pbTxt(pb - 12) : pbTxt(pb + 24), pbTxt(pb % 12 === 6 ? pb + 3 : pb + 6)];
     const npvs = [signed(npv), signed(undisc), signed(-npv), signed(npv + I)];
     if (new Set(pbs).size < 4 || new Set(npvs).size < 4) return genAppraisal(diff, rng);
     const cands = [];
     for (const a of pbs) for (const b of npvs) for (const c of ["Accept", "Reject"]) cands.push([a, b, c]);
+    let correct = [pbTxt(pb), signed(npv), accept ? "Accept" : "Reject"];
+    if (noRate) {
+      correct = [pbTxt(pb), NEI, pbOk ? NEI : "Reject"];
+      for (const a of pbs) for (const c of ["Accept", "Reject", NEI]) cands.push([a, NEI, c]);
+      for (const b of npvs) cands.push([pbTxt(pb), b, pbOk ? "Reject" : NEI]);
+    }
+    const decisionNow = accept ? "Accept" : "Reject";
+    const neiDecoy = rng.next() < 0.5 ? [pbTxt(pb), NEI, decisionNow] : [pbTxt(pb), signed(npv), NEI];
+    if (!noRate) cands.push(neiDecoy);
+    const r = escSeg(["Payback", "NPV", "Decision"], correct, cands, rng, diff, d, neiDecoy, noRate, {
+      nei: `Every input the rule needs is given: the cost, the inflows, the ${rate}% discount factors and the ${target}-year limit, so the NPV and the decision can be worked out.`,
+      nca: `One option matches the rule: payback ${pbTxt(pb)}, NPV ${signed(npv)}, ${decisionNow}.`,
+      miss: "Guessed a figure, but no discount rate or factors are given, so the NPV cannot be worked out.",
+    });
+    let explanation = noRate
+      ? `1. Payback: add the inflows year by year until they reach ${money(I)}; for the part year, months = amount still needed ÷ that year's inflow × 12. Payback = **${pbTxt(pb)}**.\n2. NPV needs discount factors, and no discount rate is given, so the NPV cannot be found.\n3. The firm needs payback within ${target} years **and** a positive NPV.\n4. ${pbOk ? "Payback passes, so the decision depends on the missing NPV." : `Payback is outside ${target} years, so the project fails whatever the NPV is: **Reject**.`}`
+      : `1. Payback: add the inflows year by year until they reach ${money(I)}; for the part year, months = amount still needed ÷ that year's inflow × 12. Payback = **${pbTxt(pb)}**.\n2. Discount each inflow: ${flows.map((f, i) => `${f} × ${df[i]}`).join(" + ")}.\n3. NPV = that total − ${I} = **${signed(npv)}**.\n4. Payback is ${pbOk ? "within" : "outside"} ${target} years.\n5. The NPV is ${npv > 0 ? "positive" : "negative"}, and both tests must pass: **${decisionNow}**.`;
+    explanation = escStep(explanation, r, d, noRate, "every input the rule needs is given");
     return {
-      prompt: `${firm} is appraising a machine costing **${money(I)}**. Net cash inflows (years 1–5): ${flows.map(money).join(", ")}, received evenly through each year. Discount factors at ${rate}%: ${df.join(", ")}.\n\nThe firm accepts a project only if the **payback** is within **${target} years** and the **NPV** is positive. Find the payback, the NPV (nearest $) and the decision.`,
-      ...segChoice(["Payback", "NPV", "Decision"], [pbTxt(pb), signed(npv), accept ? "Accept" : "Reject"], cands, rng, diff),
-      explanation: `1. Payback: add the inflows year by year until they reach ${money(I)}; for the part year, months = amount still needed ÷ that year's inflow × 12. Payback = **${pbTxt(pb)}**.\n2. Discount each inflow: ${flows.map((f, i) => `${f} × ${df[i]}`).join(" + ")}.\n3. NPV = that total − ${I} = **${signed(npv)}**.\n4. Payback is ${pb <= target * 12 ? "within" : "outside"} ${target} years.\n5. The NPV is ${npv > 0 ? "positive" : "negative"}, and both tests must pass: **${accept ? "Accept" : "Reject"}**.`,
-      hints: ["Payback: add the inflows year by year until they cover the cost; for part of a year, months = amount still needed ÷ that year's inflow × 12.", "NPV: multiply each year's inflow by its discount factor, add them up, then subtract the cost."],
+      prompt: `${firm} is appraising a machine costing **${money(I)}**. Net cash inflows (years 1–5): ${flows.map(money).join(", ")}, received evenly through each year. ${noRate ? "The firm has not yet chosen a discount rate." : `Discount factors at ${rate}%: ${df.join(", ")}.`}\n\nThe firm accepts a project only if the **payback** is within **${target} years** and the **NPV** is positive. Find the payback, the NPV (nearest $) and the decision.`,
+      answerType: r.answerType, choiceCols: r.choiceCols, choices: r.choices, answer: r.ncaRight ? [NCA, NCA] : correct, extraSegs: r.extraSegs, choiceWhy: r.choiceWhy,
+      explanation,
+      hints: ["Payback: add the inflows year by year until they cover the cost; for part of a year, months = amount still needed ÷ that year's inflow × 12.", "NPV: multiply each year's inflow by its discount factor, add them up, then subtract the cost. Check the discount factors are given.", "The firm needs both tests to pass."],
       given: [{ label: "_cost", value: I }, ...flows.map((f, i) => ({ label: `_y${i + 1}`, value: f }))],
-      params: { diff, kind: "appraise", I, flows, rate, target },
+      params: { diff, kind: "appraise", I, flows, rate: noRate ? null : rate, target, noRate, ncaRight: r.ncaRight, esc: escMeta(r, d) },
     };
   }
   // expert: two projects ranked differently by payback and NPV
@@ -561,10 +763,10 @@ function genAppraisal(diff, rng) {
 export function generate({ subtopic, difficulty, rng }) {
   checkDifficulty(difficulty);
   switch (subtopic) {
-    case "sources": if (difficulty === "expert") break; return genSources(difficulty, rng);
-    case "risk-return": return genRisk(difficulty, rng);
-    case "ratios": return genRatios(difficulty, rng);
-    case "appraisal": return genAppraisal(difficulty, rng);
+    case "sources": if (difficulty === "expert") break; return medEscFix(genSources(difficulty, rng), difficulty);
+    case "risk-return": return medEscFix(genRisk(difficulty, rng), difficulty);
+    case "ratios": return medEscFix(genRatios(difficulty, rng), difficulty);
+    case "appraisal": return medEscFix(genAppraisal(difficulty, rng), difficulty);
   }
   throw new Error(`unknown subtopic/difficulty ${subtopic}/${difficulty}`);
 }
@@ -605,7 +807,7 @@ function vNpv(I, flows, rate) {
 const vMoney = (n) => `${n < 0 ? "−" : "+"}$${String(Math.abs(n)).replace(/\B(?=(\d{3})+$)/g, ",")}`;
 const vPct = (x) => `${Math.round(x * 10) / 10}%`;
 
-function expected(p) {
+function expected(p, q) {
   switch (p.kind) {
     case "src2":
     case "src3": {
@@ -614,10 +816,21 @@ function expected(p) {
       return t;
     }
     case "suit": {
+      const txt = (q && q.prompt) || "";
+      const hasSpare = /of retained profit available/.test(txt), hasGear = /gearing is \*\*|borrowings are \*\*/.test(txt), hasOpen = /happy to bring in|keep full control/.test(txt);
+      const miss = p.missing || null;
+      if (hasSpare !== (miss !== "spare") || hasGear !== (miss !== "gearing") || hasOpen !== (miss !== "open")) return null;
+      const gearing = p.debt != null ? (p.debt / (p.debt + p.eq)) * 100 : p.gearing;
+      if (miss) {
+        if (p.isShort || !(p.need > 0)) return null;
+        if (miss === "gearing") return p.spare < p.need && p.open === true ? [NEI, "Missing: gearing"] : null;
+        if (miss === "open") return p.spare < p.need && gearing > 50 ? [NEI, "Missing: owners' openness"] : null;
+        return [NEI, "Missing: retained profit available"];
+      }
       if (p.isShort) return ["Bank overdraft", "Need lasts only weeks"];
       if (p.spare >= p.need) return ["Retained profit", "Enough profit kept to pay"];
-      if (p.gearing > 50 && p.open) return ["Share issue", "High gearing: avoid more debt"];
-      if (p.gearing <= 50 && !p.open) return ["Long-term bank loan", "Low gearing, owners keep control"];
+      if (gearing > 50 && p.open) return ["Share issue", "High gearing: avoid more debt"];
+      if (gearing <= 50 && !p.open) return ["Long-term bank loan", "Low gearing, owners keep control"];
       return null; // a mixed case would make the reason wording untrue
     }
     case "ladder": return [LADDER[p.j], LADDER[p.j]].every(Boolean) && p.j > p.i ? [LADDER[p.j], LADDER[p.j]] : null;
@@ -627,6 +840,9 @@ function expected(p) {
     }
     case "expected": {
       if (p.bA === p.bB) return null;
+      const hasP = /chance of a good year and/.test((q && q.prompt) || "");
+      if (hasP === !!p.noProb) return null;
+      if (p.noProb) return [NEI, NEI, p.bA > p.bB ? "Fund A" : "Fund B"];
       const e = (g, b) => (g * p.p + b * (100 - p.p)) / 100;
       return [vPct(e(p.gA, p.bA)), vPct(e(p.gB, p.bB)), p.bA > p.bB ? "Fund A" : "Fund B"];
     }
@@ -660,8 +876,11 @@ function expected(p) {
     case "appraise": {
       const pb = vPayback(p.I, p.flows);
       if (!pb) return null;
-      const npv = vNpv(p.I, p.flows, p.rate);
       const months = pb.y * 12 + pb.mo;
+      const hasDf = /Discount factors at/.test((q && q.prompt) || "");
+      if (hasDf === !!p.noRate) return null;
+      if (p.noRate) return [vPbTxt(pb), NEI, months > p.target * 12 ? "Reject" : NEI];
+      const npv = vNpv(p.I, p.flows, p.rate);
       return [vPbTxt(pb), vMoney(npv), months <= p.target * 12 && npv > 0 ? "Accept" : "Reject"];
     }
     default: return null;
@@ -725,10 +944,10 @@ export function verify(question, answer) {
     });
   }
   if (question.answerType === "choice") {
-    const want = expected(p);
+    const want = expected(p, question);
     if (!want) return false;
     if (question.choiceCols && question.choiceCols.length !== want.length) return false;
-    return choiceOk(question, answer, eqT(want));
+    return escOk(question, answer, want, p);
   }
   return false;
 }

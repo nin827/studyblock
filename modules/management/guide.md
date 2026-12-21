@@ -4,6 +4,9 @@
 
 - Find the framework named in the question, then sort the facts it gives into that framework's boxes.
 - With block answers, settle one column at a time: each column is a separate decision.
+- **Surprise options.** From Medium up, a list may include **Not enough information** or **No correct answer**. They are often wrong, so work the answer out first.
+- *Not enough information* is right only when a fact the stated rule needs is left out, and the missing fact could change the answer.
+- *No correct answer* is right when every fact is given, you can work out the answer, but it is not in the list. In block answers it appears in the last column, with the other columns still right.
 
 ## Motivation (Maslow, Herzberg)
 
@@ -13,6 +16,8 @@
 4. **Motivators** come from the work itself: achievement, recognition, responsibility, advancement and growth. Improving them **increases motivation**.
 
 **Medium.** A scenario describes what is missing for someone, without naming a level: ask which need is unmet (food and rest, security, belonging, recognition or growth).
+
+**Hard: exit interviews.** Sort each leaver's reason into Herzberg's lists, count the hygiene ones, then take the share of **all** leavers (hygiene ÷ total leavers × 100) and apply the rule in the question (for example at least 60% hygiene first, 40% or fewer motivators first, otherwise both). The firm's total staff is not the number of leavers. If only some leavers are counted and the total is missing, check whether the share could fall on either side of a threshold: then there is not enough information.
 
 **Watch out:** a grander job title or bigger office meets *esteem* needs for Maslow, but Herzberg lists status as a *hygiene factor*.
 
@@ -35,6 +40,8 @@ Ask who makes the decision:
 | Laissez-faire | Little direction given |
 | Paternalistic | Top down, with explanation |
 
+**Hard: decision logs.** Work out each type's share of the decisions (count ÷ total × 100). Match the type to a style: alone with orders = autocratic, alone with a welfare explanation = paternalistic, team vote = democratic, left to staff = laissez-faire. A style counts only if its share is **over half**; otherwise the style is Mixed. If the log does not say how some decisions split, ask whether one type could still go over half: if it could, there is not enough information.
+
 ## Organisational structure
 
 1. **Span of control** = the number of people reporting *directly* to one manager.
@@ -45,6 +52,8 @@ Ask who makes the decision:
 6. **Delayering** removes a level: the jobs cut are everyone on that level, and the managers above take on their reports, so spans widen.
 
 Example: 1 chief executive, span 4, 3 levels: 1 + 4 + 16 = 21 people.
+
+**Hard: average span against a policy.** Add the workers in every department (the chief executive leads the managers, not the workers), divide by the number of team managers and compare with the stated band. If the number of managers is not given, the average span cannot be worked out.
 
 **Expert.** *Planning with a maximum span:* divide the front-line staff by the maximum span and **round up**, then repeat until you reach one person. Each result is a level of managers. *Reorganising:* staff = managers × span; the new span = staff ÷ new number of managers.
 
@@ -59,4 +68,4 @@ Example: 1 chief executive, span 4, 3 levels: 1 + 4 + 16 = 21 people.
 | Broad | Cost leadership | Differentiation |
 | Narrow | Cost focus | Differentiation focus |
 
-**Expert.** A broad firm with neither advantage is **stuck in the middle**.
+**Hard and Expert.** Work out the cost and price differences in %, then the advantage, then the scope. A broad firm with neither advantage is **stuck in the middle**. If the question does not say how many segments a firm serves, its scope (and so its strategy) is not known, even though its advantage is.

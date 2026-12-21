@@ -22,7 +22,7 @@ const diffCount = (a, b) => a.reduce((n, s, i) => n + (s !== b[i] ? 1 : 0), 0);
 // marks combinations that make sense together, and sets with more plausible wrong options win.
 // `extraSegs` ([[column label, value]]) are Build-mode decoys: every value seen in the candidates
 // (plus `extra`) that no option already shows in that column.
-const OPTION_COUNT = { easy: 3, medium: 5, hard: 5, expert: 5 };
+const OPTION_COUNT = { easy: 4, medium: 6, hard: 6, expert: 6 };
 const MIN_DECOYS = { easy: 1, medium: 3, hard: 6, expert: 9 };
 const farOk = (d, n) => (n === 2 ? d <= 2 : d < n);
 function mixOk(rows, ans, easy) {
@@ -48,9 +48,29 @@ function countPick(rows, ans) {
   const a = score(ans), key = keyOf(ans);
   return rows.every((r) => keyOf(r) === key || score(r) < a);
 }
-function segChoice(cols, correct, candidates, rng, diff, extra = [], plaus = null) {
+// Easy sets with only two columns of two values have too few combinations for 4 options: fall back to 3.
+function segChoice(cols, correct, candidates, rng, diff, extra = [], plaus = null, musts = null) {
+  for (let w = OPTION_COUNT[diff]; ; w--) {
+    try { return segChoiceN(cols, correct, candidates, rng, diff, extra, plaus, musts, w); } catch (e) { if (w <= 3) throw e; }
+  }
+}
+function segChoiceN(cols, correct, candidates, rng, diff, extra, plaus, musts, wantN) {
   const n = cols.length;
-  const want = OPTION_COUNT[diff];
+  const want = wantN;
+  // Medium (ticket 034): at most one surprise option, in half of the questions (50/50 which); about 1 in 10
+  // two-column questions removes the right row so "No correct answer" is the answer.
+  let med = null;
+  if (diff === "medium" && musts === null) {
+    const e = escDraw(rng);
+    const trueRow = correct;
+    const ncaRight = e.nca && n === 2;
+    const neiRow = [NEI, ...correct.slice(1)];
+    const ncaRow = n === 2 ? [NCA, NCA] : [NCA, ...correct.slice(1)];
+    musts = [];
+    if (ncaRight) { correct = [NCA, NCA]; candidates = candidates.filter((c) => keyOf(c) !== keyOf(trueRow)); if (e.show && e.which === NEI) { musts.push(neiRow); candidates = [...candidates, neiRow]; } }
+    else if (e.show) { const row = e.which === NEI ? neiRow : ncaRow; musts.push(row); candidates = [...candidates, row]; }
+    med = { ncaRight, trueKey: keyOf(trueRow), shown: ncaRight || e.show };
+  }
   const seen = new Set([keyOf(correct)]);
   const pool = [];
   for (const c of candidates) {
@@ -59,9 +79,11 @@ function segChoice(cols, correct, candidates, rng, diff, extra = [], plaus = nul
     seen.add(keyOf(c));
     pool.push(c);
   }
+  const forced = (musts || []).filter((m) => pool.some((c) => keyOf(c) === keyOf(m)));
   let best = null, bestScore = -1;
   for (let t = 0; t < 150 && pool.length >= want - 1; t++) {
-    const wrong = rng.shuffle(pool).slice(0, want - 1);
+    let wrong = rng.shuffle(pool).slice(0, want - 1);
+    if (forced.length) wrong = [...forced, ...rng.shuffle(pool).filter((c) => !forced.some((m) => keyOf(m) === keyOf(c))).slice(0, want - 1 - forced.length)];
     const rows = [correct, ...wrong];
     if (!mixOk(rows, correct, diff === "easy")) continue;
     const plausN = plaus ? wrong.filter(plaus).length : 0;
@@ -82,12 +104,37 @@ function segChoice(cols, correct, candidates, rng, diff, extra = [], plaus = nul
     const bits = cols.map((c, i) => (w[i] !== correct[i] ? `${c}: "${w[i]}" is not right here (it is "${correct[i]}")` : null)).filter(Boolean);
     choiceWhy[w.join(" | ")] = `${bits.join("; ")}.`.slice(0, 200);
   }
-  return { answerType: "choice", choiceCols: cols, choices: rng.shuffle([correct, ...wrong]), answer: correct, extraSegs: extraSegs.slice(0, 14), choiceWhy };
+  if (med) {
+    for (const w of wrong) {
+      const k = keyOf(w), first = w[0];
+      if (first === NEI) choiceWhy[k] = "Every fact the rule needs is given, so a row can be chosen.";
+      else if (first === NCA) choiceWhy[k] = `One row does fit: ${med.trueKey}.`.slice(0, 200);
+      else if (med.ncaRight) choiceWhy[k] = `This row does not fit. The row that does (${med.trueKey}) is not offered.`.slice(0, 200);
+    }
+  }
+  return { answerType: "choice", choiceCols: cols, choices: rng.shuffle([correct, ...wrong]), answer: correct, extraSegs: extraSegs.slice(0, 14), choiceWhy, ...(med ? { ncaRight: med.ncaRight, escShown: med.shown, trueKey: med.trueKey } : {}) };
 }
 
-function plainChoice(correct, candidates, rng, max = 4) {
-  const wrong = rng.shuffle(candidates.filter((c) => c !== correct)).slice(0, max - 1);
-  return { answerType: "choice", choices: rng.shuffle([correct, ...wrong]), answer: correct };
+function plainChoice(correct, candidates, rng, max = 4, esc = null) {
+  const pool = candidates.filter((c) => c !== correct && c !== NEI && c !== NCA);
+  if (!esc) {
+    const wrong = rng.shuffle(pool).slice(0, max - 1);
+    return { answerType: "choice", choices: rng.shuffle([correct, ...wrong]), answer: correct };
+  }
+  // Medium surprise (ticket 034): one escape option, or the right option removed so "No correct answer" is right.
+  const ncaRight = esc.nca;
+  const rows = rng.shuffle(pool).slice(0, max - 1);
+  if (ncaRight) {
+    const decoy = esc.show && esc.which === NEI ? [NEI] : [];
+    const wrong = [...decoy, ...rows].slice(0, max - 1);
+    return { answerType: "choice", choices: rng.shuffle([NCA, ...wrong]), answer: NCA, ncaRight: true, escShown: true, trueKey: correct, choiceWhy: Object.fromEntries(wrong.map((w) => [w, w === NEI ? "Every fact needed is given, so an option can be chosen." : `This option does not fit. The one that does ("${correct}") is not offered.`.slice(0, 200)])) };
+  }
+  if (esc.show) {
+    const e = esc.which;
+    const wrong = [e, ...rows].slice(0, max - 1);
+    return { answerType: "choice", choices: rng.shuffle([correct, ...wrong]), answer: correct, ncaRight: false, escShown: true, choiceWhy: { [e]: e === NEI ? "Every fact needed is given, so an option can be chosen." : `One option does fit: "${correct}".`.slice(0, 200) } };
+  }
+  return { answerType: "choice", choices: rng.shuffle([correct, ...rows.slice(0, max - 1)]), answer: correct, ncaRight: false, escShown: false };
 }
 
 // Choice check shared by verify(): shape, distinct options, exactly one right, wrong options never
@@ -108,7 +155,7 @@ function choiceOk(q, answer, isRight) {
   if (!q.choiceCols) return true;
   // Segmented: option count by level, enough Build decoys, and no other block combination right.
   const diff = q.params && q.params.diff;
-  if (!OPTION_COUNT[diff] || tuples.length !== OPTION_COUNT[diff]) return false;
+  if (!OPTION_COUNT[diff] || tuples.length > OPTION_COUNT[diff] || tuples.length < (n === 2 && diff === "easy" ? 3 : OPTION_COUNT[diff])) return false;
   const pools = q.choiceCols.map((_, i) => new Set(tuples.map((t) => t[i])));
   for (const [col, v] of Array.isArray(q.extraSegs) ? q.extraSegs : []) {
     const i = q.choiceCols.indexOf(col);
@@ -127,6 +174,79 @@ function choiceOk(q, answer, isRight) {
 }
 
 const eqT = (want) => (t) => t.length === want.length && diffCount(t, want) === 0;
+
+// ---- Escape options (ticket 034): "Not enough information" / "No correct answer" -------------------
+// escDraw: 3 rng draws in a fixed order. In half of the questions one escape option is shown, 50/50
+// which; `nca` (about 1 in 10) means the right row is removed and "No correct answer" is the answer
+// (only in 2-column questions, where an all-columns escape row is allowed).
+const NEI = "Not enough information", NCA = "No correct answer";
+function escDraw(rng) {
+  const show = rng.next() < 0.5;
+  const which = rng.next() < 0.5 ? NEI : NCA;
+  const nca = rng.next() < 0.1;
+  return { show, which, nca };
+}
+// Builds the segmented question. `correct` is the true tuple (an NEI tuple when `isNei`), `cands` the
+// wrong candidates, `neiDecoy` the "Not enough information" row to show as a wrong option.
+// why: { nei: text for a wrong NEI row, nca: text for a wrong NCA row, miss: text for a guessed row }.
+function escSeg(cols, correct, cands, rng, diff, d, neiDecoy, isNei, why) {
+  const n = cols.length;
+  const ncaRight = d.nca && !isNei && n === 2;
+  const ncaDecoy = n === 2 ? [NCA, NCA] : [NCA, ...correct.slice(1)];
+  let ans = correct;
+  const musts = [];
+  if (ncaRight) { ans = [NCA, NCA]; if (d.show && d.which === NEI) musts.push(neiDecoy); }
+  else if (isNei) { if (d.show && d.which === NCA) musts.push(ncaDecoy); }
+  else if (d.show) musts.push(d.which === NEI ? neiDecoy : ncaDecoy);
+  const pool = cands.filter((c) => keyOf(c) !== keyOf(correct) && !musts.some((m) => keyOf(m) === keyOf(c)));
+  const r = segChoice(cols, ans, [...pool, ...musts], rng, diff, [], null, musts);
+  const trueKey = keyOf(correct);
+  const shownKeys = r.choices.map(keyOf);
+  const w = {};
+  for (const ch of r.choices) {
+    const k = keyOf(ch);
+    if (k === keyOf(ans)) continue;
+    const first = segsOf(ch)[0];
+    if (first === NEI) w[k] = why.nei;
+    else if (first === NCA) w[k] = why.nca;
+    else if (ncaRight) w[k] = `This row does not fit the rule. The row that does (${trueKey}) is not offered, so none of the options is right.`;
+    else if (isNei) w[k] = why.miss;
+    else continue;
+    w[k] = w[k].slice(0, 200);
+  }
+  r.choiceWhy = { ...r.choiceWhy, ...w };
+  return { ...r, ncaRight, escShown: shownKeys.some((k) => /^(Not enough information|No correct answer)( \||$)/.test(k)) };
+}
+// Adds the last explanation step about the escape option.
+function escStep(expl, r, d, isNei, nearly) {
+  const steps = (expl.match(/^\d+\./gm) || []).length;
+  let t = null;
+  if (r.ncaRight) t = `The row that fits (${nearly}) is not among the options, so the answer is **${NCA}**.`;
+  else if (isNei) t = `The rule needs the missing fact, so the answer is **${NEI}**. An option that guesses a value would only be a guess.`;
+  else if (r.escShown) t = `The escape option is a decoy: ${nearly}, so one of the other rows is right.`;
+  return t ? `${expl}\n${steps + 1}. ${t}` : expl;
+}
+// What escape options a question shows (for the sweep counts; verify does not read it).
+const escMeta = (r, d) => ({ shown: r.escShown, which: d.which });
+// verify side: the answer is the escape row (right row removed), the recomputed row is not offered.
+function escOk(q, answer, want, p) {
+  const tup = (c) => segsOf(c);
+  if (p.ncaRight) {
+    if (q.choiceCols && q.choiceCols.length !== 2) return false;
+    if (want[0] === NEI) return false;
+    if (q.choices.some((c) => eqT(want)(tup(c)))) return false;
+    return choiceOk(q, answer, eqT(want.map(() => NCA)));
+  }
+  return choiceOk(q, answer, eqT(want));
+}
+// Medium: the surprise explanation step and params flag, from the fields segChoice/plainChoice set.
+function medEscFix(q, diff) {
+  if (diff !== "medium" || !q || q.answerType !== "choice") return q;
+  if (q.params) q.params.ncaRight = !!q.ncaRight;
+  if (q.ncaRight || q.escShown) q.explanation = escStep(q.explanation, q, null, false, q.ncaRight ? q.trueKey : "the question gives every fact the rule needs");
+  delete q.ncaRight; delete q.escShown; delete q.trueKey;
+  return q;
+}
 
 const FIRMS = ["Brightway", "Northfield Food Co", "Kestrel Print", "Bluewater Tool Co", "Oakridge Hotel Group", "Pinecrest Freight", "Redfern Bakery", "Silverline Software", "Harbour Café Co", "Tallow & Wick", "Meadow Dairy", "Ironbridge Engineering"];
 
@@ -291,17 +411,23 @@ function genConcepts(diff, rng) {
     };
   }
   if (diff === "medium") {
-    // The concept is not named or asked for: apply it to choose the treatment.
-    const others = [...new Set(SCEN.filter((x) => x.c === s.c && x.right !== s.right).map((x) => x.right))];
-    const pool = [...new Set([...s.wrong, rng.pick(others)])];
+    // The concept is not named or asked for: apply it to choose the treatment it requires. Six options
+    // (ticket 034): the scenario's own wrong treatments first, then other treatments of the same concept,
+    // then treatments from other concepts; one surprise option in half of the questions.
+    const esc = escDraw(rng);
+    const tier1 = s.wrong;
+    const tier2 = [...new Set(SCEN.filter((x) => x.c === s.c && x !== s).flatMap((x) => [x.right, ...x.wrong]))].filter((x) => !tier1.includes(x) && x !== s.right);
+    const tier3 = [...new Set(SCEN.filter((x) => x.c !== s.c).flatMap((x) => [x.right, ...x.wrong]))];
+    const pool = [...tier1, ...rng.shuffle(tier2), ...rng.shuffle(tier3)].slice(0, 5);
     return {
       prompt: `${s.sit(firm, a)} How should ${firm} record or treat this?`,
-      ...plainChoice(s.right, pool, rng),
+      ...plainChoice(s.right, pool, rng, 6, esc),
       explanation: `1. Decide which concept applies: **${concept.toLowerCase()}**.\n2. Apply it: **${s.right.toLowerCase()}**.\n3. The other options break that rule (for example "${s.wrong[0].toLowerCase()}").`,
       hints: CONCEPT_HINTS,
       params: { diff, kind: "concepttreat", idx },
     };
   }
+  if (rng.next() >= 0.2) return genConceptNumbers(rng, firm, diff);
   // Hard: two mistakes in one set of accounts, from different concepts; name what each one breaks
   // and the correct treatment of each.
   let idx2;
@@ -318,6 +444,86 @@ function genConcepts(diff, rng) {
     hints: [...CONCEPT_HINTS, "Take the mistakes one at a time: ask what the firm did wrong, then which rule tells it what to do instead."],
     params: { diff, kind: "conceptfix2", idx, idx2 },
   };
+}
+
+// Hard (ticket 034): numbers decide the label, sometimes with the one fact the stated rule needs left out.
+// Every kind has three columns: the concept, then two figures (or a figure and a verdict).
+function genConceptNumbers(rng, firm, diff) {
+  const d = escDraw(rng);
+  const kind = rng.pick(["material", "prudence", "spread"]);
+  const isNei = rng.next() < 0.22;
+  const cols3 = (concept, v1, v2) => {
+    const cands = [];
+    for (const c of CONCEPTS) for (const a of v1) for (const b of v2) cands.push([c, a, b]);
+    return cands;
+  };
+  let cols, correct, cands, neiDecoy, why, prompt, explanation, hints, params;
+  if (kind === "material") {
+    const T = rng.pick([1, 2, 5]);
+    const R = rng.int(20, 200) * 1000;
+    let ts;
+    do ts = rng.int(3, T * 30); while (ts === T * 10);
+    const E = (ts * R) / 1000;
+    const profit = rng.int(2, 9) * 1000 * rng.int(2, 9);
+    const what = rng.pick(["its closing inventory", "a month of delivery costs", "a supplier invoice"]);
+    const share = `${(ts / 10).toFixed(1)}%`;
+    const material = ts / 10 > T ? "Material" : "Not material";
+    const v1 = uniq([share, `${(ts / 5).toFixed(1)}%`, `${(ts * 10 / 10).toFixed(0)}%`, `${((ts / 10) * 2 + 1).toFixed(1)}%`].filter((x) => x !== share).concat([share]));
+    const v2 = ["Material", "Not material"];
+    cols = ["Concept", "Share of revenue", "Verdict"];
+    correct = isNei ? ["Materiality", NEI, NEI] : ["Materiality", share, material];
+    cands = cols3("Materiality", v1, v2);
+    if (isNei) for (const c of CONCEPTS) for (const a of v1) { cands.push([c, a, NEI]); cands.push([c, NEI, v2[0]]); cands.push([c, NEI, NEI]); }
+    neiDecoy = ["Materiality", NEI, NEI];
+    why = { nei: "The revenue is given, so the error can be turned into a share of revenue.", nca: `One option matches the rule: ${correct.join(" / ")}.`, miss: "Guessed a share, but revenue is not given, so the share cannot be worked out." };
+    prompt = `For this exercise, an error counts as **material** if it is **more than ${T}%** of revenue. ${firm} finds that ${what} was overstated by **${money(E)}**. ${isNei ? `Its profit for the year was **${money(profit)}**.` : `Its revenue for the year was **${money(R)}**; its profit was **${money(profit)}**.`} Which accounting concept applies, what share of revenue is the error (1 decimal place), and is it material?`;
+    explanation = isNei
+      ? `1. The concept is **materiality**: small errors need not be corrected.\n2. The rule compares the error with **revenue**.\n3. Revenue is not given (only the profit, which the rule does not use), so the share cannot be found.\n4. Without the share, materiality cannot be judged.`
+      : `1. The concept is **materiality**.\n2. Share of revenue: ${money(E)} ÷ ${money(R)} × 100 = **${share}**.\n3. The rule: material if more than ${T}%. ${share} is ${material === "Material" ? "above" : "not above"} ${T}%, so **${material.toLowerCase()}**.\n4. The profit figure is not part of the rule.`;
+    hints = [...CONCEPT_HINTS, "Share = error ÷ revenue × 100; compare it with the stated percentage. Check that revenue is given."];
+    params = { diff, kind: "cmaterial", missing: isNei, T };
+  } else if (kind === "prudence") {
+    const pc = rng.pick([10, 20, 25, 40, 50]);
+    const O = rng.int(2, 20) * 1000;
+    const R = O + rng.int(5, 40) * 1000;
+    const allow = (pc * O) / 100, net = R - allow;
+    const wrongBase = (pc * R) / 100;
+    const v1 = uniq([money(allow), money(wrongBase), money(O), money(R - O)]);
+    const v2 = uniq([money(net), money(R), money(R - wrongBase), money(O - allow)]);
+    cols = ["Concept", "Allowance", "Receivables shown"];
+    correct = isNei ? ["Prudence", NEI, NEI] : ["Prudence", money(allow), money(net)];
+    cands = cols3("Prudence", v1, v2);
+    if (isNei) for (const c of CONCEPTS) for (const a of v1) { cands.push([c, a, NEI]); cands.push([c, NEI, v2[0]]); cands.push([c, NEI, NEI]); }
+    neiDecoy = ["Prudence", NEI, NEI];
+    why = { nei: "The overdue amount is given, so the allowance can be worked out.", nca: `One option matches the rule: ${correct.join(" / ")}.`, miss: "Guessed an allowance, but the overdue amount is not given, so it cannot be worked out." };
+    prompt = `For this exercise, ${firm} sets aside an **allowance of ${pc}%** of the receivables that are more than 90 days overdue, and shows receivables less that allowance. Receivables total **${money(R)}**${isNei ? ", and some customers are paying late" : `, of which **${money(O)}** are more than 90 days overdue`}. Which accounting concept applies, what is the allowance, and what are receivables shown at?`;
+    explanation = isNei
+      ? `1. The concept is **prudence**: do not overstate assets.\n2. Allowance = ${pc}% × the receivables over 90 days overdue.\n3. That overdue amount is not given (only the total), so the allowance cannot be found.\n4. Receivables shown = total − allowance, so that cannot be found either.`
+      : `1. The concept is **prudence**: do not overstate assets.\n2. Allowance = ${pc}% × ${money(O)} = **${money(allow)}**.\n3. Receivables shown = ${money(R)} − ${money(allow)} = **${money(net)}**.\n4. Taking ${pc}% of the whole ${money(R)} would apply the rate to the wrong base.`;
+    hints = [...CONCEPT_HINTS, "The allowance applies only to the overdue part. Check that amount is given."];
+    params = { diff, kind: "cprudence", missing: isNei, pc };
+  } else {
+    const N = rng.pick([4, 5, 8, 10]);
+    const C = N * rng.int(2, 20) * 500;
+    const charge = C / N, left = C - charge;
+    const v1 = uniq([money(charge), money(C), money(left), money(C / 2)]);
+    const v2 = uniq([money(left), money(C), money(charge), money(0)]);
+    cols = ["Concept", "Charge this year", "Left on balance sheet"];
+    correct = isNei ? ["Accruals (matching)", NEI, NEI] : ["Accruals (matching)", money(charge), money(left)];
+    cands = cols3("Accruals (matching)", v1, v2);
+    if (isNei) for (const c of CONCEPTS) for (const a of v1) { cands.push([c, a, NEI]); cands.push([c, NEI, v2[0]]); cands.push([c, NEI, NEI]); }
+    neiDecoy = ["Accruals (matching)", NEI, NEI];
+    why = { nei: `The machine's life (${N} years) is given, so the yearly charge can be worked out.`, nca: `One option matches the rule: ${correct.join(" / ")}.`, miss: "Guessed a charge, but the machine's life is not given, so it cannot be worked out." };
+    prompt = `On the first day of the year, ${firm} bought a machine for **${money(C)}**${isNei ? " that will help earn revenue for several years" : ` that will help earn revenue for **${N} years**`}, with no resale value. For this exercise its cost is spread evenly over those years. Which accounting concept applies, how much is charged this year, and what is left on the balance sheet at the year end?`;
+    explanation = isNei
+      ? `1. The concept is **accruals (matching)**: spread the cost over the years it helps earn revenue.\n2. Yearly charge = cost ÷ number of years.\n3. The number of years is not given, so neither the charge nor the amount left can be found.`
+      : `1. The concept is **accruals (matching)**: spread the cost over the years it helps earn revenue.\n2. Charge this year: ${money(C)} ÷ ${N} = **${money(charge)}**.\n3. Left on the balance sheet: ${money(C)} − ${money(charge)} = **${money(left)}**.\n4. Charging the whole ${money(C)} now would ignore the matching rule.`;
+    hints = [...CONCEPT_HINTS, "Divide the cost by the number of years. Check that the number of years is given."];
+    params = { diff, kind: "cspread", missing: isNei, N0: !isNei };
+  }
+  const r = escSeg(cols, correct, cands, rng, diff, d, neiDecoy, isNei, why);
+  explanation = escStep(explanation, r, d, isNei, "every figure the rule needs is given");
+  return { prompt, ...spec(r, correct), explanation, hints, params: { ...params, ncaRight: r.ncaRight, esc: escMeta(r, d) } };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -339,12 +545,12 @@ const CAT_ELEMENT = [0, 0, 1, 1, 2, 3, 4];
 
 // Hard: the 12-month rule with a stated time. side 0 = asset, 1 = liability.
 const TIMED = [
-  { side: 1, text: (n) => `a bank loan that must be repaid in one payment in ${n} months` },
-  { side: 1, text: (n) => `a deposit received from a customer for goods to be delivered in ${n} months` },
-  { side: 0, text: (n) => `shares in another company, which the firm plans to sell in ${n} months` },
-  { side: 0, text: (n) => `a loan the firm made to a supplier, to be repaid to the firm in ${n} months` },
-  { side: 1, text: (n) => `money owed to an equipment supplier, due in ${n} months` },
-  { side: 0, text: (n) => `money owed by a customer who has agreed to pay in ${n} months` },
+  { side: 1, text: (w) => `a bank loan that must be repaid in one payment ${w}`, nt: "a bank loan whose repayment date has not yet been agreed" },
+  { side: 1, text: (w) => `a deposit received from a customer for goods to be delivered ${w}`, nt: "a deposit received from a customer for goods whose delivery date has not been set" },
+  { side: 0, text: (w) => `shares in another company, which the firm plans to sell ${w}`, nt: "shares in another company, which the firm has not decided when to sell" },
+  { side: 0, text: (w) => `a loan the firm made to a supplier, to be repaid to the firm ${w}`, nt: "a loan the firm made to a supplier, with no repayment date agreed" },
+  { side: 1, text: (w) => `money owed to an equipment supplier, due ${w}`, nt: "money owed to an equipment supplier; no due date is shown on the invoice" },
+  { side: 0, text: (w) => `money owed by a customer who has agreed to pay ${w}`, nt: "money owed by a customer who has not said when they will pay" },
 ];
 
 const CLASS_HINTS = [
@@ -379,17 +585,105 @@ function genClassify(diff, rng) {
       params: { diff, kind: "classify", i },
     };
   }
-  const ti = rng.int(0, TIMED.length - 1);
-  let n = rng.int(2, 36);
-  if (n === 12) n = 13;
-  const t = TIMED[ti];
-  const cat = CATS[(t.side === 0 ? 0 : 2) + (n > 12 ? 1 : 0)];
+  return genClassifyHard(rng, firm, diff, cands);
+}
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const spec = (r, correct) => ({ answerType: r.answerType, choiceCols: r.choiceCols, choices: r.choices, answer: r.ncaRight ? [NCA, NCA] : correct, extraSegs: r.extraSegs, choiceWhy: r.choiceWhy });
+const uniq = (xs) => [...new Set(xs)];
+
+function genClassifyHard(rng, firm, diff, stmtCands) {
+  const d = escDraw(rng);
+  const kind = rng.pick(["timed", "timed", "split", "prepaid"]);
+  const isNei = rng.next() < 0.22;
+  if (kind === "timed") {
+    const ti = rng.int(0, TIMED.length - 1);
+    let n = rng.int(2, 36);
+    if (n === 12) n = 13;
+    const useDate = rng.next() < 0.5;
+    const t = TIMED[ti];
+    const when = useDate ? `at the end of ${MONTHS[(n - 1) % 12]} ${2027 + Math.floor((n - 1) / 12)}` : `in ${n} months`;
+    const cat = CATS[(t.side === 0 ? 0 : 2) + (n > 12 ? 1 : 0)];
+    const correct = isNei ? ["Balance sheet", NEI] : ["Balance sheet", cat];
+    const cands = stmtCands.map((c) => c.slice());
+    if (isNei) for (const st of STATEMENTS) cands.push([st, NEI]);
+    const neiDecoy = ["Balance sheet", NEI];
+    if (!isNei) cands.push(neiDecoy);
+    const r = escSeg(["Statement", "Category"], correct, cands, rng, diff, d, neiDecoy, isNei, {
+      nei: `The due date is given (${when}), so the 12-month rule can be applied.`,
+      nca: `One option matches the rule: ${correct.join(" / ")}.`,
+      miss: "Guessed a category, but no due date is given, so the 12-month rule cannot be applied.",
+    });
+    let explanation = isNei
+      ? `1. Owed or owning? ${t.side === 0 ? "The firm is owed it or owns it: an **asset**" : "The firm owes it: a **liability**"}, so it is on the **balance sheet**.\n2. Current or non-current depends on the 12-month rule, which needs the time until it is due or sold.\n3. The prompt does not say when, so the category cannot be decided.`
+      : `1. Owed or owning? ${t.side === 0 ? "The firm is owed it or owns it: an **asset**" : "The firm owes it: a **liability**"}.\n2. Time from the year end (31 December 2026): ${useDate ? `to the end of ${MONTHS[(n - 1) % 12]} ${2027 + Math.floor((n - 1) / 12)} is ${n} months` : `${n} months`}, which is ${n > 12 ? "more" : "less"} than 12.\n3. So it is **${cat.toLowerCase()}** on the **balance sheet**.`;
+    explanation = escStep(explanation, r, d, isNei, isNei ? "" : correct.join(" / "));
+    return {
+      prompt: `At the year end (31 December 2026), ${firm} has **${isNei ? t.nt : t.text(when)}**. Which financial statement shows it, and in which category? (Use the 12-month rule.)`,
+      ...spec(r, correct), explanation,
+      hints: [...CLASS_HINTS, "Decide first whether the firm owns/is owed it (asset) or owes it (liability).", "The 12-month rule needs the time until the item is due: check it is given."],
+      params: { diff, kind: "timed", ti, n, missing: isNei, ncaRight: r.ncaRight, esc: escMeta(r, d) },
+    };
+  }
+  if (kind === "split") {
+    const nInst = rng.pick([3, 4, 5]);
+    const inst = rng.int(2, 12) * 500;
+    const T = inst * nInst;
+    const nei = isNei;
+    const m = nei ? rng.int(3, 11) : rng.pick([rng.int(3, 11), rng.int(13, 20)]);
+    const cur = m <= 12 ? inst : 0;
+    const correct = nei ? [NEI, NEI] : [money(cur), money(T - cur)];
+    const vals1 = uniq([money(inst), money(0), money(T), money(2 * inst)]);
+    const vals2 = uniq([money(T - inst), money(T), money(0), money(T - 2 * inst), money(inst)]);
+    const cands = [];
+    for (const a of vals1) for (const b of vals2) cands.push([a, b]);
+    if (nei) { for (const a of vals1) cands.push([a, NEI]); for (const b of vals2) cands.push([NEI, b]); }
+    const neiDecoy = [NEI, NEI];
+    if (!nei) cands.push(neiDecoy);
+    const r = escSeg(["Current part", "Non-current part"], correct, cands, rng, diff, d, neiDecoy, nei, {
+      nei: `Every input the rule needs is given: the loan, the ${nInst} instalments and when the first is due.`,
+      nca: `One option matches the rule: current ${correct[0]}, non-current ${correct[1]}.`,
+      miss: "Guessed an amount, but the number of instalments is not given, so the yearly instalment is unknown.",
+    });
+    let explanation = nei
+      ? `1. The first instalment is due in ${m} months, within 12 months, so one instalment is current.\n2. The size of one instalment is loan ÷ number of instalments.\n3. The number of instalments is not given, so the current and non-current parts cannot be found.`
+      : `1. Instalment = ${money(T)} ÷ ${nInst} = ${money(inst)}.\n2. The first is due in ${m} months: ${m <= 12 ? "within 12 months, so one instalment is current; the next is a year later, so non-current" : "after 12 months, so none is current"}.\n3. Current part: **${money(cur)}**.\n4. Non-current part: ${money(T)} − ${money(cur)} = **${money(T - cur)}**.`;
+    explanation = escStep(explanation, r, d, nei, nei ? "" : correct.join(" / "));
+    return {
+      prompt: `At the year end (31 December 2026), ${firm} owes a bank loan of **${money(T)}**, repayable in ${nei ? "equal yearly instalments" : `**${nInst} equal yearly instalments**`}, the first due in **${m} months**. How much of the loan is a current liability, and how much a non-current liability? (Use the 12-month rule.)`,
+      ...spec(r, correct), explanation,
+      hints: [...CLASS_HINTS, "Work out one instalment first, then ask which instalments fall due within 12 months.", "Check that every figure you need is given."],
+      params: { diff, kind: "split", missing: nei, ncaRight: r.ncaRight, esc: escMeta(r, d) },
+    };
+  }
+  // prepaid: expense this year and prepayment at the year end
+  const s0 = rng.pick([3, 4, 5, 6, 8, 9, 10, 11]);
+  const mc = rng.int(5, 50) * 10;
+  const P = mc * 12, used = 13 - s0;
+  const exp = mc * used, pre = P - exp;
+  const item = rng.pick(["insurance policy", "software licence", "storage-unit rental"]);
+  const correct = isNei ? [NEI, NEI] : [money(exp), money(pre)];
+  const vals1 = uniq([money(exp), money(pre), money(P), money(P / 2)]);
+  const vals2 = uniq([money(pre), money(exp), money(0), money(P)]);
+  const cands = [];
+  for (const a of vals1) for (const b of vals2) cands.push([a, b]);
+  if (isNei) { for (const a of vals1) cands.push([a, NEI]); for (const b of vals2) cands.push([NEI, b]); }
+  const neiDecoy = [NEI, NEI];
+  if (!isNei) cands.push(neiDecoy);
+  const r = escSeg(["Expense this year", "Prepaid at year end"], correct, cands, rng, diff, d, neiDecoy, isNei, {
+    nei: `Every input the rule needs is given: the amount paid and the month the cover starts (${MONTHS[s0 - 1]}).`,
+    nca: `One option matches the rule: expense ${correct[0]}, prepaid ${correct[1]}.`,
+    miss: "Guessed amounts, but the month the cover starts is not given, so the months used this year are unknown.",
+  });
+  let explanation = isNei
+    ? `1. Monthly cost = ${money(P)} ÷ 12 = ${money(mc)}.\n2. The expense this year is the months of cover used by 31 December times that.\n3. The start month is not given, so the months used cannot be counted.`
+    : `1. Monthly cost = ${money(P)} ÷ 12 = ${money(mc)}.\n2. Cover from 1 ${MONTHS[s0 - 1]} to 31 December is ${used} months.\n3. Expense this year: ${used} × ${money(mc)} = **${money(exp)}**.\n4. Paid in advance for next year: ${money(P)} − ${money(exp)} = **${money(pre)}**, a current asset.`;
+  explanation = escStep(explanation, r, d, isNei, isNei ? "" : correct.join(" / "));
   return {
-    prompt: `At the year end, ${firm} has **${t.text(n)}**. Which financial statement shows it, and in which category? (Use the 12-month rule.)`,
-    ...segChoice(["Statement", "Category"], ["Balance sheet", cat], cands, rng, diff),
-    explanation: `1. Owed or owned, or owing? ${t.side === 0 ? "The firm is owed or owns it: an **asset**" : "The firm owes it: a **liability**"}.\n2. 12-month rule: ${n} months is ${n > 12 ? "more" : "less"} than 12.\n3. So it is **${cat.toLowerCase()}** on the **balance sheet**.`,
-    hints: [...CLASS_HINTS, "Decide first whether the firm owns/is owed it (asset) or owes it (liability)."],
-    params: { diff, kind: "timed", ti, n },
+    prompt: `${isNei ? `During the year, ${firm} paid **${money(P)}** in one payment for a 12-month ${item}.` : `On 1 ${MONTHS[s0 - 1]}, ${firm} paid **${money(P)}** for a 12-month ${item}.`} The year ends on 31 December. How much is an expense this year, and how much is a prepayment (a current asset) at the year end?`,
+    ...spec(r, correct), explanation,
+    hints: ["Cost per month = amount paid ÷ 12.", "Count the months of cover used up to the year end; the rest is paid in advance.", "Check that every figure you need is given."],
+    params: { diff, kind: "prepaid", missing: isNei, ncaRight: r.ncaRight, esc: escMeta(r, d) },
   };
 }
 
@@ -678,10 +972,10 @@ function genJournal(diff, rng) {
 export function generate({ subtopic, difficulty, rng }) {
   checkDifficulty(difficulty);
   switch (subtopic) {
-    case "double-entry": return genDoubleEntry(difficulty, rng);
-    case "concepts": if (difficulty === "expert") break; return genConcepts(difficulty, rng);
-    case "classification": if (difficulty === "expert") break; return genClassify(difficulty, rng);
-    case "equation": return genEquation(difficulty, rng);
+    case "double-entry": return medEscFix(genDoubleEntry(difficulty, rng), difficulty);
+    case "concepts": if (difficulty === "expert") break; return medEscFix(genConcepts(difficulty, rng), difficulty);
+    case "classification": if (difficulty === "expert") break; return medEscFix(genClassify(difficulty, rng), difficulty);
+    case "equation": return medEscFix(genEquation(difficulty, rng), difficulty);
     case "journal": return genJournal(difficulty, rng);
   }
   throw new Error(`unknown subtopic/difficulty ${subtopic}/${difficulty}`);
@@ -731,12 +1025,47 @@ function vCategory(i) {
   return CATS[c];
 }
 
-function expected(p) {
+const vMoney = (n) => `$${String(n).replace(/\B(?=(\d{3})+$)/g, ",")}`;
+
+function expected(p, q) {
   switch (p.kind) {
     case "de": { const e = vEntry(p.tx); return e ? [e.dr, e.cr] : null; }
     case "concept": return [V_CONCEPT[p.idx]];
     case "concepttreat": return SCEN[p.idx] ? [SCEN[p.idx].right] : null;
     case "conceptfix2": return SCEN[p.idx] && SCEN[p.idx2] && V_CONCEPT[p.idx] !== V_CONCEPT[p.idx2] ? [V_CONCEPT[p.idx], SCEN[p.idx].right, V_CONCEPT[p.idx2], SCEN[p.idx2].right] : null;
+    case "cmaterial": {
+      const txt = (q && q.prompt) || "";
+      const T = Number((txt.match(/more than (\d+)%\*\* of revenue/) || [])[1]);
+      const E = Number(((txt.match(/overstated by \*\*\$([\d,]+)\*\*/) || [])[1] || "").replace(/,/g, ""));
+      const rv = (txt.match(/revenue for the year was \*\*\$([\d,]+)\*\*/) || [])[1];
+      if (!(T > 0) || !(E > 0)) return null;
+      if (!rv) return p.missing ? ["Materiality", NEI, NEI] : null;
+      if (p.missing) return null;
+      const share = Math.round((E * 1000) / Number(rv.replace(/,/g, ""))) / 10;
+      if (Math.abs((E * 1000) / Number(rv.replace(/,/g, "")) - Math.round((E * 1000) / Number(rv.replace(/,/g, "")))) > 1e-6 || share === T) return null;
+      return ["Materiality", `${share.toFixed(1)}%`, share > T ? "Material" : "Not material"];
+    }
+    case "cprudence": {
+      const txt = (q && q.prompt) || "";
+      const pc = Number((txt.match(/allowance of (\d+)%/) || [])[1]);
+      const R = Number(((txt.match(/Receivables total \*\*\$([\d,]+)\*\*/) || [])[1] || "").replace(/,/g, ""));
+      const o = (txt.match(/of which \*\*\$([\d,]+)\*\* are more than 90 days/) || [])[1];
+      if (!(pc > 0) || !(R > 0)) return null;
+      if (!o) return p.missing ? ["Prudence", NEI, NEI] : null;
+      if (p.missing) return null;
+      const O = Number(o.replace(/,/g, "")), al = (pc * O) / 100;
+      if (!Number.isInteger(al) || O > R) return null;
+      return ["Prudence", vMoney(al), vMoney(R - al)];
+    }
+    case "cspread": {
+      const txt = (q && q.prompt) || "";
+      const C = Number(((txt.match(/machine for \*\*\$([\d,]+)\*\*/) || [])[1] || "").replace(/,/g, ""));
+      const n = (txt.match(/for \*\*(\d+) years\*\*/) || [])[1];
+      if (!(C > 0)) return null;
+      if (!n) return p.missing ? ["Accruals (matching)", NEI, NEI] : null;
+      if (p.missing || C % Number(n) !== 0) return null;
+      return ["Accruals (matching)", vMoney(C / Number(n)), vMoney(C - C / Number(n))];
+    }
     case "element": {
       const c = vCategory(p.i);
       if (!c) return null;
@@ -749,8 +1078,36 @@ function expected(p) {
     }
     case "timed": {
       const t = TIMED[p.ti];
-      if (!t || p.n === 12) return null;
-      return ["Balance sheet", `${p.n < 12 ? "Current" : "Non-current"} ${t.side === 0 ? "asset" : "liability"}`];
+      const txt = (q && q.prompt) || "";
+      if (!t) return null;
+      const md = txt.match(/at the end of (\w+) (\d{4})/), mn = txt.match(/in (\d+) months/);
+      const months = md ? (Number(md[2]) - 2027) * 12 + MONTHS.indexOf(md[1]) + 1 : mn ? Number(mn[1]) : null;
+      if (p.missing) return months === null && txt.includes(t.nt) ? ["Balance sheet", NEI] : null;
+      if (months === null || months === 12 || months < 1) return null;
+      return ["Balance sheet", `${months < 12 ? "Current" : "Non-current"} ${t.side === 0 ? "asset" : "liability"}`];
+    }
+    case "split": {
+      const txt = (q && q.prompt) || "";
+      const T = Number((txt.match(/loan of \*\*\$([\d,]+)\*\*/) || [])[1]?.replace(/,/g, ""));
+      const m = Number((txt.match(/first due in \*\*(\d+) months/) || [])[1]);
+      const k = (txt.match(/\*\*(\d+) equal yearly instalments/) || [])[1];
+      if (!(T > 0) || !(m > 0)) return null;
+      if (!k) return p.missing && m <= 12 ? [NEI, NEI] : null;
+      if (p.missing || T % Number(k) !== 0) return null;
+      const cur = m <= 12 ? T / Number(k) : 0;
+      return [vMoney(cur), vMoney(T - cur)];
+    }
+    case "prepaid": {
+      const txt = (q && q.prompt) || "";
+      const P = Number((txt.match(/paid \*\*\$([\d,]+)\*\*/) || [])[1]?.replace(/,/g, ""));
+      const mo = (txt.match(/On 1 (\w+), /) || [])[1];
+      if (!(P > 0) || P % 12 !== 0) return null;
+      if (!mo) return p.missing ? [NEI, NEI] : null;
+      const idx = MONTHS.indexOf(mo);
+      if (p.missing || idx < 2) return null;
+      const used = 12 - idx;
+      const exp = (P / 12) * used;
+      return [vMoney(exp), vMoney(P - exp)];
     }
     case "eq": {
       const d = vTotals(p.tx);
@@ -880,10 +1237,10 @@ export function verify(question, answer) {
     return want > 0 && numEq(answer, want);
   }
   if (question.answerType === "choice") {
-    const want = expected(p);
+    const want = expected(p, question);
     if (!want) return false;
     if (question.choiceCols && question.choiceCols.length !== want.length) return false;
-    return choiceOk(question, answer, eqT(want));
+    return escOk(question, answer, want, p);
   }
   return false;
 }

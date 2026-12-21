@@ -17,12 +17,13 @@ const diffCount = (a, b) => a.reduce((n, s, i) => n + (s !== b[i] ? 1 : 0), 0);
 // A segmented choice: the right tuple plus wrong tuples that differ in 1..n-1 columns. Easy has
 // exactly 3 options, other levels 5. `extraSegs` ([[column label, value]]) are Build-mode decoys:
 // every value seen in the candidates (plus `extra`) that no option already shows in that column.
-const OPTION_COUNT = { easy: 3, medium: 5, hard: 5, expert: 5 };
+// Ticket 034: 4 options at Easy and 6 at Medium+ (module.json `choiceCount`).
+const OPTION_COUNT = { easy: 4, medium: 6, hard: 6, expert: 6 };
 const MIN_DECOYS = { easy: 1, medium: 3, hard: 6, expert: 9 };
 // Mixed distances (ticket 022): some wrong option differs in 2+ columns, and the answer is not the
 // strictly most common value in every column.
-// With 3+ columns no wrong option differs in every column; at Easy both wrong options differ in one
-// shared column. `plaus(tuple)` (optional) marks combinations that make sense together (a classic
+// With 3+ columns no wrong option differs in every column (the old Easy shared-column rule was for
+// 3 options; Easy now has 4). `plaus(tuple)` (optional) marks combinations that make sense together (a classic
 // confusion counts); the option set with the most plausible wrong options wins, and the answer is
 // never the only plausible option when the pool allows it.
 const farOk = (d, n) => (n === 2 ? d <= 2 : d < n);
@@ -36,7 +37,6 @@ function mixOk(tuples, correct, easy) {
     return tuples.every((t) => t[j] === correct[j] || cnt(t[j]) < cnt(correct[j]));
   };
   if (correct.every((_, j) => major(j))) return false;
-  if (easy && !correct.some((_, j) => wrong.every((t) => t[j] !== correct[j]))) return false;
   return true;
 }
 // Counting attack: the answer is the only option with the highest sum of its values' counts.
@@ -46,13 +46,24 @@ function countPick(tuples, correct) {
   const a = score(correct), key = keyOf(correct);
   return tuples.every((t) => keyOf(t) === key || score(t) < a);
 }
-function segChoice(cols, correct, candidates, rng, diff, extra = [], plaus = null) {
-  const n = cols.length;
+// `esc` (ticket 034, optional): { nca, decoy }. The escape sits in the last (label) column. With
+// `nca` the right label is removed from every option and Build block, and the answer row keeps
+// the other columns with "No correct answer" as its label; `decoy` (NEI or NCA) adds a wrong row
+// that is the right row with that escape as its label.
+function segChoice(cols, correct, candidates, rng, diff, extra = [], plaus = null, esc = null) {
+  const n = cols.length, L = n - 1;
   const want = OPTION_COUNT[diff];
+  const trueLabel = correct[L];
+  const target = esc && esc.nca ? [...correct.slice(0, L), NCA] : correct;
+  if (esc && esc.nca) {
+    candidates = candidates.filter((c) => c[L] !== trueLabel && !ESCAPES.includes(c[L]));
+    extra = extra.filter(([col, v]) => !(cols.indexOf(col) === L && v === trueLabel));
+  }
+  const forced = esc && esc.decoy ? [[...correct.slice(0, L), esc.decoy]] : [];
   const ok = [];
-  const seen = new Set([keyOf(correct)]);
+  const seen = new Set([keyOf(target), ...forced.map(keyOf)]);
   for (const c of candidates) {
-    const d = c.length === n ? diffCount(c, correct) : 0;
+    const d = c.length === n ? diffCount(c, target) : 0;
     if (d < 1 || !farOk(d, n) || seen.has(keyOf(c))) continue;
     seen.add(keyOf(c));
     ok.push(c);
@@ -60,36 +71,120 @@ function segChoice(cols, correct, candidates, rng, diff, extra = [], plaus = nul
   // Redraw (same rng) among sets that pass mixOk: best = not solvable by counting, answer not the
   // only plausible option, then the most plausible wrong options.
   const ansPlaus = plaus ? plaus(correct) : false;
+  const pick = want - 1 - forced.length;
   let best = null, bestScore = -1;
-  for (let t = 0; t < 400 && ok.length >= want - 1; t++) {
-    const wrong = rng.shuffle(ok).slice(0, want - 1);
-    const rows = [correct, ...wrong];
-    if (!mixOk(rows, correct, diff === "easy")) continue;
+  for (let t = 0; t < 400 && ok.length >= pick; t++) {
+    const wrong = [...forced, ...rng.shuffle(ok).slice(0, pick)];
+    const rows = [target, ...wrong];
+    if (!mixOk(rows, target, diff === "easy")) continue;
     const plausN = plaus ? wrong.filter(plaus).length : 0;
-    const score = (ansPlaus && plausN === 0 ? 0 : 1000) + (countPick(rows, correct) ? 0 : 100) + plausN;
+    const score = (ansPlaus && plausN === 0 ? 0 : 1000) + (countPick(rows, target) ? 0 : 100) + plausN;
     if (score > bestScore) { bestScore = score; best = wrong; }
-    if (score >= 1100 + (plaus ? want - 1 : 0)) break;
+    if (score >= 1100 + (plaus ? pick : 0)) break;
     if (t >= 150 && bestScore >= 1000) break;
   }
   if (!best) throw new Error("not enough segmented options");
   const wrong = best;
-  const shown = cols.map((_, i) => new Set([correct, ...wrong].map((t) => t[i])));
+  const shown = cols.map((_, i) => new Set([target, ...wrong].map((t) => t[i])));
   const extraSegs = [];
-  const add = (i, v) => { if (!shown[i].has(v)) { shown[i].add(v); extraSegs.push([cols[i], v]); } };
+  const add = (i, v) => { if (!shown[i].has(v) && !ESCAPES.includes(v)) { shown[i].add(v); extraSegs.push([cols[i], v]); } };
   for (const c of candidates) c.forEach((v, i) => add(i, v));
   for (const [col, v] of extra) add(cols.indexOf(col), v);
   // choiceWhy: for each wrong row, the columns where it departs from the right row.
   const choiceWhy = {};
   for (const w of wrong) {
-    const bits = cols.map((c, i) => (w[i] !== correct[i] ? `${c}: "${w[i]}" is not right here (it is "${correct[i]}")` : null)).filter(Boolean);
-    choiceWhy[w.join(" | ")] = `${bits.join("; ")}.`.slice(0, 200);
+    let why;
+    if (ESCAPES.includes(w[L])) why = `Every column can be worked out from what is given, and the right row is listed: ${correct.join(" | ")}.`;
+    else if (esc && esc.nca) why = `${cols.map((c, i) => (i < L && w[i] !== correct[i] ? `${c}: "${w[i]}" is not right here (it is "${correct[i]}")` : null)).filter(Boolean).concat([`${cols[L]}: "${w[L]}" does not fit; the right one is not among the options`]).join("; ")}.`;
+    else why = `${cols.map((c, i) => (w[i] !== correct[i] ? `${c}: "${w[i]}" is not right here (it is "${correct[i]}")` : null)).filter(Boolean).join("; ")}.`;
+    choiceWhy[w.join(" | ")] = why.slice(0, 200);
   }
-  return { answerType: "choice", choiceCols: cols, choices: rng.shuffle([correct, ...wrong]), answer: correct, extraSegs: extraSegs.slice(0, 14), choiceWhy };
+  return { answerType: "choice", choiceCols: cols, choices: rng.shuffle([target, ...wrong]), answer: target, extraSegs: extraSegs.slice(0, 14), choiceWhy };
+}
+// Draws the surprise for an older (single-escape) kind: about 1 in 9 "No correct answer" is right;
+// otherwise half the questions show one escape as a decoy. Always draws three numbers.
+function drawSurprise(rng) {
+  const mode = drawMode(rng, false), r1 = rng.next(), r2 = rng.next();
+  return { nca: mode === "nca", decoy: mode === "ok" && r1 < 0.5 ? (r2 < 0.5 ? NEI : NCA) : null };
+}
+// Last explanation step for a segmented question with a surprise (or "" when none is shown).
+function segEscLine(esc, label, colName) {
+  if (!esc) return "";
+  if (esc.nca) return `The right ${colName.toLowerCase()} (${label}) is not among the options, so the right row ends in **${NCA}**.`;
+  if (esc.decoy) return `The row ending in "${esc.decoy}" is wrong: every column can be worked out, and the right row is listed.`;
+  return "";
 }
 
 function plainChoice(correct, candidates, rng, max = 4) {
   const wrong = rng.shuffle(candidates.filter((c) => c !== correct)).slice(0, max - 1);
   return { answerType: "choice", choices: rng.shuffle([correct, ...wrong]), answer: correct };
+}
+
+// ---- Escape options (ticket 034): "Not enough information" / "No correct answer" -------------
+// Used by the numeric Hard/Expert kinds (plain choices or plain choice parts). `mode` is drawn by
+// the caller: "nei" (a fact the rule needs is left out, so `truth` is null), "nca" (the right label
+// is left out of the options) or "ok". Always draws r1, r2, then one shuffle for the wrong labels
+// and one for the order, so the draw order is the same in every mode. In "ok" mode an escape is
+// shown in half the questions (50/50 which); the right escape is always shown and the other one is
+// a decoy in half of those.
+const NEI = "Not enough information", NCA = "No correct answer";
+const ESCAPES = [NEI, NCA];
+function drawMode(rng, neiOk = true) {
+  const r = rng.next();
+  return neiOk && r < 0.22 ? "nei" : r >= 0.22 && r < 0.33 ? "nca" : "ok";
+}
+// `single` (Medium and the older kinds): at most one escape, so the other is never a decoy.
+// Every list has `n` options (6 at Medium+) when the pool is big enough.
+function escapeChoice(rng, mode, truth, pool, why, single = false, n = 6) {
+  const r1 = rng.next(), r2 = rng.next();
+  const escs = mode === "nei" ? [NEI, ...(!single && r1 < 0.5 ? [NCA] : [])]
+    : mode === "nca" ? [NCA, ...(!single && r1 < 0.5 ? [NEI] : [])]
+    : r1 < 0.5 ? [r2 < 0.5 ? NEI : NCA] : [];
+  const k = n - escs.length - (mode === "ok" ? 1 : 0);
+  const others = rng.shuffle(pool.filter((l) => l !== truth)).slice(0, k);
+  const answer = mode === "nei" ? NEI : mode === "nca" ? NCA : truth;
+  const choices = rng.shuffle([...(mode === "ok" ? [truth] : []), ...others, ...escs]);
+  const choiceWhy = {};
+  for (const c of choices) {
+    const w = c !== answer && why(c);
+    if (typeof w === "string" && w) choiceWhy[c] = w.slice(0, 200);
+  }
+  return { answerType: "choice", choices, answer, choiceWhy };
+}
+// What the right option is, given the recomputed label (null = a needed input is missing).
+function escapeWant(truth, choices) {
+  if (!Array.isArray(choices) || choices.length < 2 || choices.length > 6) return null;
+  if (new Set(choices).size !== choices.length || choices.some((c) => typeof c !== "string")) return null;
+  if (truth === null) return choices.includes(NEI) ? NEI : null;
+  if (truth === undefined || ESCAPES.includes(truth)) return null;
+  if (choices.includes(truth)) return truth;
+  return choices.includes(NCA) ? NCA : null;
+}
+// Last explanation step: why the escape is right or wrong.
+function escapeLine(mode, truth, choices, missing) {
+  if (mode === "nei") return `The rule needs ${missing}, which is not given, and different values would give different answers: **${NEI}**.`;
+  if (mode === "nca") return `The rule gives **${truth}**, which is not among the options, so the answer is **${NCA}**.`;
+  const esc = choices.find((c) => ESCAPES.includes(c));
+  return esc ? `Every input the rule needs is given and **${truth}** is listed, so "${esc}" is wrong: the answer is **${truth}**.` : `So the answer is **${truth}**.`;
+}
+// For the older plain-choice kinds (single escape): the explanation's extra last step, or "".
+function plainEscLine(mode, truth, choices) {
+  if (mode === "nca") return `The right answer (${truth}) is not among the options, so the answer is **${NCA}**.`;
+  const esc = choices.find((c) => ESCAPES.includes(c));
+  return esc ? `"${esc}" is wrong: everything needed is given and **${truth}** is listed.` : "";
+}
+const stepAdd = (n, line) => (line ? `\n${n}. ${line}` : "");
+function plainSurprise(rng, truth, pool, given) {
+  const mode = drawMode(rng, false);
+  const c = escapeChoice(rng, mode, truth, pool, (o) => escapeWhy(o, mode, truth, given), true);
+  return { c, mode };
+}
+const escapeHint = "Check that every input the rule needs is given, and that the option you work out is actually listed.";
+// Generic choiceWhy text for the escapes when they are wrong.
+function escapeWhy(c, mode, truth, given) {
+  if (c === NEI) return mode === "nca" ? `Every input the rule needs is given (${given}); the trouble is that the right option is missing from the list.` : `Every input the rule needs is given: ${given}.`;
+  if (c === NCA) return mode === "nei" ? "No option can be checked against the rule, because an input it needs is missing." : `"${truth}" is listed and matches the rule.`;
+  return null;
 }
 
 // Choice check shared by verify(): shape, distinct options, exactly one right, wrong options never
@@ -188,6 +283,74 @@ const UNMET = [
   ["{n} has every need met at work except the chance to take on a challenge that fulfils their potential.", 4],
 ];
 
+// Hard (ticket 034): exit interviews. Leavers' main reasons, sorted into Herzberg's lists, give the
+// hygiene share of all leavers; a stated rule turns it into a plan. h: 0 hygiene, 1 motivator.
+const EXIT_REASONS = [
+  { id: "pay", text: "pay that was too low", h: 0 },
+  { id: "supervision", text: "heavy-handed supervision", h: 0 },
+  { id: "conditions", text: "poor working conditions", h: 0 },
+  { id: "security", text: "worry about job security", h: 0 },
+  { id: "policy", text: "unfair company rules", h: 0 },
+  { id: "promotion", text: "no chance of promotion", h: 1 },
+  { id: "recognition", text: "no recognition for good work", h: 1 },
+  { id: "responsibility", text: "never being given responsibility", h: 1 },
+  { id: "growth", text: "no chance to learn and grow", h: 1 },
+];
+const EXIT_PLANS = [
+  "Hygiene factors first: removes dissatisfaction",
+  "Motivators first: increases motivation",
+  "Both together: less dissatisfaction, more motivation",
+  "Hygiene factors first: increases motivation",
+  "Motivators first: removes dissatisfaction",
+  "Both together: no change to motivation",
+];
+const EXIT_RULE = "For this exercise: if **at least 60%** of all leavers named a hygiene factor, fix hygiene factors first; if **40% or fewer** did, add motivators first; otherwise work on both together.";
+function exitPlan(h, total) {
+  return h * 100 >= 60 * total ? EXIT_PLANS[0] : h * 100 <= 40 * total ? EXIT_PLANS[1] : EXIT_PLANS[2];
+}
+const fmtPct = (x) => String(Math.round(x * 10) / 10);
+
+function genExit(diff, rng, name, firm) {
+  const mode = drawMode(rng);
+  const staff = rng.int(12, 40) * 10;
+  let reasons, counts, H, named, total;
+  for (let t = 0; t < 200; t++) {
+    const nh = rng.int(1, 3);
+    reasons = [...rng.shuffle(EXIT_REASONS.filter((r) => r.h === 0)).slice(0, nh), ...rng.shuffle(EXIT_REASONS.filter((r) => r.h === 1)).slice(0, 4 - nh)];
+    reasons = rng.shuffle(reasons);
+    counts = reasons.map(() => rng.int(2, 11));
+    named = counts.reduce((a, b) => a + b, 0);
+    H = reasons.reduce((s, r, i) => s + (r.h === 0 ? counts[i] : 0), 0);
+    const totals = [20, 25, 40, 50].filter((x) => x >= named);
+    total = totals.length ? totals[rng.int(0, totals.length - 1)] : 0;
+    if (mode === "nei") { if (H * 5 > 2 * (named + 1)) break; continue; }
+    if (total) break;
+  }
+  const truth = mode === "nei" ? null : exitPlan(H, total);
+  const list = reasons.map((r, i) => `${counts[i]} named ${r.text}`).join(", ");
+  const rest = total - named;
+  const intro = mode === "nei"
+    ? `${firm} employs ${staff} staff. In this year's exit interviews, ${list}. Other leavers gave reasons outside Herzberg's lists.`
+    : `${firm} employs ${staff} staff, and **${total}** of them left this year. In their exit interviews, ${list}${rest > 0 ? `; the other ${rest} gave reasons outside Herzberg's lists` : ""}.`;
+  const hygNames = reasons.filter((r) => r.h === 0).map((r) => r.text).join(", ");
+  const share = mode === "nei" ? null : (H * 100) / total;
+  const given = mode === "nei" ? "" : `${total} leavers, ${H} with a hygiene reason (${fmtPct(share)}%)`;
+  const c = escapeChoice(rng, mode, truth, EXIT_PLANS, (o) => escapeWhy(o, mode, truth, given)
+    || (mode === "nei" ? `This guesses a plan, but the total number of leavers is not given, and the share depends on it.`
+      : EXIT_PLANS.indexOf(o) > 2 ? "The plan may be right, but Herzberg says hygiene factors only remove dissatisfaction and motivators increase motivation." : `The hygiene share is ${fmtPct(share)}% of ${total} leavers, which does not lead to this plan under the stated rule.`));
+  return {
+    prompt: `${intro}\n\n${EXIT_RULE} Use **Herzberg's two-factor theory** for what the plan does.`,
+    answerType: "multi",
+    parts: [
+      { id: "hyg", label: "Hygiene", ask: "How many of the leavers named a hygiene factor?", answerType: "number", answer: H, tolerance: 0, hint: "Hygiene factors surround the job (pay, conditions, security, supervision, rules); motivators come from the work itself." },
+      { id: "plan", label: "Plan", ask: "Which plan does the rule give, and what does it do under Herzberg?", ...c, hint: "Share = hygiene leavers ÷ all leavers × 100. " + escapeHint },
+    ],
+    explanation: `1. Hygiene reasons: ${hygNames}; the rest named are motivators.\n2. Leavers with a hygiene reason: ${reasons.map((r, i) => (r.h === 0 ? counts[i] : null)).filter((x) => x !== null).join(" + ")} = **${H}**.\n3. ${mode === "nei" ? `All leavers: not given (${named} are named, plus an unknown number of others), so the share could be anywhere from ${fmtPct((H * 100) / (named + 1))}% down towards 0%.` : `Share: ${H} ÷ ${total} × 100 = ${fmtPct(share)}%, so the plan is **${truth.split(":")[0].toLowerCase()}**.`}\n4. Herzberg: fixing hygiene factors removes dissatisfaction; adding motivators increases motivation.\n5. ${escapeLine(mode, truth, c.choices, "the total number of leavers")}`,
+    given: [...reasons.map((r, i) => ({ label: `_${r.id}`, value: counts[i] })), ...(mode === "nei" ? [] : [{ label: "_leavers", value: total }])],
+    params: { diff, kind: "exit", reasons: reasons.map((r) => r.id), counts, total: mode === "nei" ? null : total, staff },
+  };
+}
+
 function genMotivation(diff, rng) {
   const name = rng.pick(PEOPLE);
   const firm = rng.pick(FIRMS);
@@ -217,11 +380,11 @@ function genMotivation(diff, rng) {
   if (diff === "medium") {
     if (rng.next() < 0.5) {
       const u = rng.pick(UNMET);
-      const c = plainChoice(MASLOW[u[1]], MASLOW, rng, 5);
+      const { c, mode } = plainSurprise(rng, MASLOW[u[1]], MASLOW, "the description shows what is missing");
       return {
         prompt: `${fill(u[0], { n: name })} Using **Maslow's hierarchy of needs**, which level of need is mainly unmet at ${firm}?`,
         ...c,
-        explanation: `1. Ask what is missing for this person: the unmet need is the lowest level not yet satisfied in the description.\n2. Maslow's levels, bottom to top: ${MASLOW.join(" → ")}.\n3. The description points to ${an(MASLOW[u[1]])} **${MASLOW[u[1]].toLowerCase()}** need (level ${u[1] + 1} of 5).`,
+        explanation: `1. Ask what is missing for this person: the unmet need is the lowest level not yet satisfied in the description.\n2. Maslow's levels, bottom to top: ${MASLOW.join(" → ")}.\n3. The description points to ${an(MASLOW[u[1]])} **${MASLOW[u[1]].toLowerCase()}** need (level ${u[1] + 1} of 5).${stepAdd(4, plainEscLine(mode, MASLOW[u[1]], c.choices))}`,
         hints: [motHints.maslow[0], "Ask what is missing for this person, not what they have: food and rest, security, belonging, recognition or growth."],
         params: { diff, kind: "unmet", text: u[0] },
       };
@@ -232,21 +395,24 @@ function genMotivation(diff, rng) {
     const ask = up
       ? `${name}'s ${MASLOW[met].toLowerCase()} needs are now met. According to **Maslow's hierarchy**, which level of need motivates ${name} next?`
       : `According to **Maslow's hierarchy**, ${name} is now motivated by ${MASLOW[met + 1].toLowerCase()} needs. Which level must already have been met (the level just below)?`;
-    const c = plainChoice(MASLOW[lvl], MASLOW, rng);
+    const { c, mode } = plainSurprise(rng, MASLOW[lvl], MASLOW, "the level is named in the question");
     return {
       prompt: `${name} works at ${firm}. ${ask}`,
       ...c,
-      explanation: `1. Maslow's levels, bottom to top: ${MASLOW.join(" → ")}.\n2. Find ${MASLOW[up ? met : met + 1].toLowerCase()} (level ${(up ? met : met + 1) + 1}).\n3. ${up ? `Move one level up, because people turn to the next need once a lower one is met: **${MASLOW[lvl].toLowerCase()}**.` : `Move one level down, because the need just below must already be met: **${MASLOW[lvl].toLowerCase()}**.`}`,
+      explanation: `1. Maslow's levels, bottom to top: ${MASLOW.join(" → ")}.\n2. Find ${MASLOW[up ? met : met + 1].toLowerCase()} (level ${(up ? met : met + 1) + 1}).\n3. ${up ? `Move one level up, because people turn to the next need once a lower one is met: **${MASLOW[lvl].toLowerCase()}**.` : `Move one level down, because the need just below must already be met: **${MASLOW[lvl].toLowerCase()}**.`}${stepAdd(4, plainEscLine(mode, MASLOW[lvl], c.choices))}`,
       hints: ["List Maslow's five levels from the bottom: physiological, safety, social, esteem, self-actualisation.", "People move up one level at a time once the lower need is met."],
       params: { diff, kind: "maslowstep", met, up },
     };
   }
-  // hard
-  if (rng.next() < 0.6) {
+  // hard: mostly exit-interview figures (ticket 034), then both frameworks, then pick the motivator
+  const hk = rng.next();
+  if (hk < 0.55) return genExit(diff, rng, name, firm);
+  if (hk < 0.8) {
     const it = rng.pick(MOT_ITEMS.filter((x) => x.m !== null && x.h !== null));
     const correct = [MASLOW[it.m], HERZ[it.h]];
     const cands = [];
     for (const m of MASLOW) for (const h of HERZ) cands.push([m, h]);
+    const esc = drawSurprise(rng);
     return {
       prompt: `${firm} introduces ${it.text}. Classify it with **both** frameworks: which **Maslow** level does it meet, and is it a **Herzberg** hygiene factor or motivator?`,
       // Plausible: hygiene sits with the lower and outer needs, motivators with self-actualisation;
@@ -254,24 +420,23 @@ function genMotivation(diff, rng) {
       ...segChoice(["Maslow level", "Herzberg"], correct, cands, rng, diff, [["Herzberg", "Neither"]], (t) => {
         const lvl = MASLOW.indexOf(t[0]);
         return lvl === 3 || (lvl < 3 ? t[1] === HERZ[0] : t[1] === HERZ[1]);
-      }),
-      explanation: `1. Maslow column: it meets ${an(MASLOW[it.m])} **${MASLOW[it.m].toLowerCase()}** need.\n2. Herzberg column: it is a **${HERZ[it.h].toLowerCase()}**.${it.id === "office" ? " Status meets esteem needs for Maslow, but Herzberg lists status as a hygiene factor." : ""}\n3. The right row is the one that matches both columns; a row that fits only one column fails, and so does "Neither".`,
+      }, esc),
+      explanation: `1. Maslow column: it meets ${an(MASLOW[it.m])} **${MASLOW[it.m].toLowerCase()}** need.\n2. Herzberg column: it is a **${HERZ[it.h].toLowerCase()}**.${it.id === "office" ? " Status meets esteem needs for Maslow, but Herzberg lists status as a hygiene factor." : ""}\n3. The right row is the one that matches both columns; a row that fits only one column fails, and so does "Neither".${stepAdd(4, segEscLine(esc, HERZ[it.h], "Herzberg"))}`,
       hints: [motHints.maslow[0], motHints.herz[0] + " " + motHints.herz[1]],
       params: { diff, kind: "both", item: it.id },
     };
   }
   const mot = rng.pick(MOT_ITEMS.filter((x) => x.h === 1));
-  const hyg = rng.shuffle(MOT_ITEMS.filter((x) => x.h === 0)).slice(0, 3);
-  const opts = [mot, ...hyg].map((x) => x.text[0].toUpperCase() + x.text.slice(1));
-  const answer = opts[0];
+  const cap = (t) => t[0].toUpperCase() + t.slice(1);
+  const motT = cap(mot.text);
+  const { c, mode } = plainSurprise(rng, motT, [motT, ...MOT_ITEMS.filter((x) => x.h === 0).map((x) => cap(x.text))], "each option can be sorted with Herzberg's lists");
+  const items = c.choices.filter((t) => !ESCAPES.includes(t)).map((t) => MOT_ITEMS.find((x) => cap(x.text) === t).id);
   return {
     prompt: `The managers at ${firm} want staff to work harder, not just complain less. Under **Herzberg's two-factor theory**, which change is most likely to actually motivate them?`,
-    answerType: "choice",
-    choices: rng.shuffle(opts),
-    answer,
-    explanation: `1. Sort each option: motivators come from the work itself, hygiene factors from its surroundings.\n2. Only **${mot.text}** is a motivator.\n3. The others are hygiene factors: they remove dissatisfaction but, says Herzberg, do not motivate.`,
+    ...c,
+    explanation: `1. Sort each option: motivators come from the work itself, hygiene factors from its surroundings.\n2. ${mode === "nca" ? `None of the listed changes is a motivator (one would be ${mot.text}).` : `Only **${mot.text}** is a motivator.`}\n3. The ${mode === "nca" ? "listed changes are all" : "others are"} hygiene factors: they remove dissatisfaction but, says Herzberg, do not motivate.${stepAdd(4, plainEscLine(mode, motT, c.choices))}`,
     hints: motHints.herz,
-    params: { diff, kind: "pickmotivator", items: [mot.id, ...hyg.map((x) => x.id)] },
+    params: { diff, kind: "pickmotivator", items },
   };
 }
 
@@ -312,7 +477,6 @@ const WHO_TXT = { Autocratic: "the manager alone, who simply gives orders", Demo
 const COMMS = { Autocratic: "One-way, top down", Democratic: "Two-way, with discussion", "Laissez-faire": "Little direction given", Paternalistic: "Top down, with explanation" };
 const LOOKALIKE = { Autocratic: "Paternalistic", Paternalistic: "Autocratic", Democratic: "Laissez-faire", "Laissez-faire": "Democratic" };
 const MCG = ["Theory X", "Theory Y"];
-const STYLE_VIEW = { Autocratic: "Theory X", Democratic: "Theory Y", "Laissez-faire": "Theory Y" };
 const X_BELIEFS = [
   "most workers dislike work and avoid it if they can",
   "staff only work hard if they are closely watched",
@@ -338,6 +502,61 @@ function pickBehaviour(rng, styles) {
   const style = rng.pick(styles);
   const idx = rng.int(0, STYLE_BEHAVIOUR[style].length - 1);
   return { style, idx, text: STYLE_BEHAVIOUR[style][idx] };
+}
+
+// Hard (ticket 034): a decision log. The style is the one matching the type of decision-making
+// used for more than half of the decisions, else Mixed. The "alone" decisions are either plain
+// orders (autocratic) or explained as protecting staff welfare (paternalistic).
+const LOG_POOL = ["Autocratic", "Paternalistic", "Democratic", "Laissez-faire", "Mixed", "Bureaucratic"];
+const LOG_RULE = "For this exercise, the manager's style is the **leadership style** that matches the type of decision-making used for **more than half** of the decisions; if no type is over half, call the style **Mixed**.";
+function logStyle(alone, welfare, vote, staff) {
+  const n = alone + vote + staff;
+  if (alone * 2 > n) return welfare ? "Paternalistic" : "Autocratic";
+  if (vote * 2 > n) return "Democratic";
+  if (staff * 2 > n) return "Laissez-faire";
+  return "Mixed";
+}
+
+function genDecisionLog(diff, rng, name, firm) {
+  const mode = drawMode(rng);
+  const N = rng.pick([20, 25, 50]);
+  const welfare = rng.next() < 0.4;
+  let alone, vote, staff;
+  if (mode === "nei") {
+    // Alone is at most half and the rest could still put one type over half: undecided.
+    alone = rng.int(2, Math.ceil(N / 2) - 2);
+    vote = null; staff = null;
+  } else {
+    const c1 = rng.int(1, N - 2);
+    let c2 = rng.int(1, N - 2);
+    if (c2 >= c1) c2++;
+    const cuts = [Math.min(c1, c2), Math.max(c1, c2)];
+    [alone, vote, staff] = rng.shuffle([cuts[0], cuts[1] - cuts[0], N - cuts[1]]);
+  }
+  const truth = mode === "nei" ? null : logStyle(alone, welfare, vote, staff);
+  const aloneTxt = welfare ? "made alone, each explained to staff as protecting their welfare" : "made alone and passed down as orders, with no discussion";
+  const rest = N - alone;
+  const log = mode === "nei"
+    ? `**${alone}** were ${aloneTxt}; the other ${rest} were split between decisions taken after a team discussion and vote, and decisions left entirely to staff`
+    : `**${alone}** were ${aloneTxt}, **${vote}** were taken after a team discussion and vote, and **${staff}** were left entirely to staff`;
+  const sh = (x) => (x * 100) / N;
+  const given = mode === "nei" ? "" : `${sh(alone)}% alone, ${sh(vote)}% by vote, ${sh(staff)}% left to staff`;
+  const c = escapeChoice(rng, mode, truth, LOG_POOL, (o) => escapeWhy(o, mode, truth, given)
+    || (o === "Bureaucratic" ? "Bureaucratic leadership is not one of the decision types in this log." : mode === "nei" ? `This guesses a style, but how the other ${rest} decisions split is not given, and one type could still be over half.` : `The shares are ${given}; "${o}" does not follow from the over-half rule.`));
+  const steps = mode === "nei"
+    ? [`Alone: ${alone} ÷ ${N} × 100 = ${sh(alone)}%, not over half.`, `The other ${rest} decisions (${sh(rest)}%) are split in an unknown way: if one type got more than ${N / 2} of them it would be over half, otherwise the style is Mixed.`]
+    : [`Shares of ${N}: alone ${sh(alone)}%, vote ${sh(vote)}%, left to staff ${sh(staff)}%.`, truth === "Mixed" ? "No type is over half, so the rule gives **Mixed**." : `The type over half matches **${truth.toLowerCase()}** leadership${truth === "Paternalistic" ? " (alone, but explained as protecting staff welfare)" : truth === "Autocratic" ? " (alone, orders only)" : ""}.`];
+  return {
+    prompt: `${name}, a manager at ${firm}, kept a log of the last **${N}** team decisions: ${log}.\n\n${LOG_RULE}`,
+    answerType: "multi",
+    parts: [
+      { id: "alone", label: "Alone", ask: `What percentage of the ${N} decisions did ${name} make alone?`, answerType: "number", answer: sh(alone), tolerance: 0, hint: "Share = decisions of that type ÷ all decisions × 100." },
+      { id: "style", label: "Style", ask: `Which leadership style does the rule give for ${name}?`, ...c, hint: `${styleHints[0]} ${escapeHint}` },
+    ],
+    explanation: `1. Decision types: alone with orders = autocratic, alone with a welfare explanation = paternalistic, team vote = democratic, left to staff = laissez-faire.\n2. ${steps[0]}\n3. ${steps[1]}\n4. ${escapeLine(mode, truth, c.choices, "how the other decisions split between votes and staff")}`,
+    given: [{ label: "_decisions", value: N }, { label: "_alone", value: alone }, ...(mode === "nei" ? [] : [{ label: "_vote", value: vote }, { label: "_staff", value: staff }])],
+    params: { diff, kind: "dlog", N, alone, welfare, vote, staff },
+  };
 }
 
 function genLeadership(diff, rng) {
@@ -380,12 +599,13 @@ function genLeadership(diff, rng) {
       const pool = y ? ["Autocratic", "Democratic", "Paternalistic", "Bureaucratic"] : ["Autocratic", "Democratic", "Laissez-faire", "Charismatic"];
       const cands = [];
       for (const v of MCG) for (const st of pool) cands.push([v, st]);
+      const esc = drawSurprise(rng);
       return {
         prompt: `${name}, a manager at ${firm}, believes that ${list[idx]}. Which **McGregor** theory is this, and which leadership style is ${name} most likely to use?`,
         // Plausible: a style that fits the view (X: controlling styles; Y: involving or hands-off styles).
         ...segChoice(["McGregor", "Likely style"], [view, style], cands, rng, diff, [], (t) =>
-          (t[0] === "Theory X" ? ["Autocratic", "Paternalistic", "Bureaucratic"] : ["Democratic", "Laissez-faire", "Charismatic"]).includes(t[1])),
-        explanation: `1. McGregor column: the belief is **${view}** (${y ? "people want to work and can be trusted" : "people dislike work and must be controlled"}).\n2. Style column: ${y ? "a manager who trusts staff tends to involve them: **democratic**" : "a manager who distrusts staff tends to control them: **autocratic**"}.\n3. The right row matches both columns; a row pairing the view with a style that contradicts it fails.`,
+          (t[0] === "Theory X" ? ["Autocratic", "Paternalistic", "Bureaucratic"] : ["Democratic", "Laissez-faire", "Charismatic"]).includes(t[1]), esc),
+        explanation: `1. McGregor column: the belief is **${view}** (${y ? "people want to work and can be trusted" : "people dislike work and must be controlled"}).\n2. Style column: ${y ? "a manager who trusts staff tends to involve them: **democratic**" : "a manager who distrusts staff tends to control them: **autocratic**"}.\n3. The right row matches both columns; a row pairing the view with a style that contradicts it fails.${stepAdd(4, segEscLine(esc, style, "Likely style"))}`,
         hints: mcgHints,
         params: { diff, kind: "mcgstyle", y, idx },
       };
@@ -393,41 +613,31 @@ function genLeadership(diff, rng) {
     const b = pickBehaviour(rng, STYLES);
     const cands = [];
     for (const s of STYLES) for (const s2 of STYLES) cands.push([s, DECIDER[s2]]);
+    const esc = drawSurprise(rng);
     return {
       prompt: `${name}, a manager at ${firm}, ${b.text}. Which **leadership style** is this, and who effectively makes the decisions?`,
       // Plausible: who decides fits the named style or its look-alike (autocratic/paternalistic, democratic/laissez-faire).
-      ...segChoice(["Style", "Who decides"], [b.style, DECIDER[b.style]], cands, rng, diff, [], (t) => t[1] === DECIDER[t[0]] || t[1] === DECIDER[LOOKALIKE[t[0]]]),
-      explanation: `1. Style column: the behaviour is **${b.style.toLowerCase()}**.\n2. Who decides column: **${WHO_TXT[b.style]}**.\n3. The look-alike style (${LOOKALIKE[b.style].toLowerCase()}) and its decider fail because who really decides differs.`,
+      ...segChoice(["Style", "Who decides"], [b.style, DECIDER[b.style]], cands, rng, diff, [], (t) => t[1] === DECIDER[t[0]] || t[1] === DECIDER[LOOKALIKE[t[0]]], esc),
+      explanation: `1. Style column: the behaviour is **${b.style.toLowerCase()}**.\n2. Who decides column: **${WHO_TXT[b.style]}**.\n3. The look-alike style (${LOOKALIKE[b.style].toLowerCase()}) and its decider fail because who really decides differs.${stepAdd(4, segEscLine(esc, DECIDER[b.style], "Who decides"))}`,
       hints: styleHints,
       params: { diff, kind: "stylewho", style: b.style, idx: b.idx },
     };
   }
-  // hard
-  if (rng.next() < 0.5) {
-    const b = pickBehaviour(rng, ["Autocratic", "Democratic", "Laissez-faire"]);
-    const cands = [];
-    for (const s of STYLES) for (const v of MCG) cands.push([s, v]);
-    return {
-      prompt: `At ${firm}, ${name} ${b.text}. Name the **leadership style**, and the **McGregor** assumption about workers that it reflects.`,
-      // Plausible: controlling styles go with Theory X, involving or hands-off styles with Theory Y.
-      ...segChoice(["Style", "McGregor"], [b.style, STYLE_VIEW[b.style]], cands, rng, diff, [["Style", "Bureaucratic"], ["Style", "Charismatic"]], (t) =>
-        t[1] === (t[0] === "Autocratic" || t[0] === "Paternalistic" ? "Theory X" : "Theory Y")),
-      explanation: `1. Style column: the behaviour is **${b.style.toLowerCase()}**.\n2. McGregor column: ${b.style === "Autocratic" ? "close control reflects **Theory X**, because staff are not trusted" : "trusting staff with decisions reflects **Theory Y**"}.\n3. A row that names the style but the other theory fails the second column.`,
-      hints: [styleHints[0], mcgHints[1]],
-      params: { diff, kind: "styleview", style: b.style, idx: b.idx },
-    };
-  }
+  // hard: mostly a decision log with a stated majority rule (ticket 034); some style3 profiles
+  const hk = rng.next();
+  if (hk < 0.7) return genDecisionLog(diff, rng, name, firm);
   const b = pickBehaviour(rng, STYLES);
   const cands = [];
   for (const s of STYLES) for (const d of STYLES) for (const c of STYLES) cands.push([s, DECIDER[d], COMMS[c]]);
+  const esc = drawSurprise(rng);
   return {
     prompt: `At ${firm}, ${name} ${b.text}. Describe this **leadership style**: its name, who decides, and how communication flows.`,
     // Plausible: who decides and the communication each fit the named style or its look-alike.
     ...segChoice(["Style", "Who decides", "Communication"], [b.style, DECIDER[b.style], COMMS[b.style]], cands, rng, diff, [], (t) => {
       const ss = [t[0], LOOKALIKE[t[0]]];
       return ss.some((s) => DECIDER[s] === t[1]) && ss.some((s) => COMMS[s] === t[2]);
-    }),
-    explanation: `1. Style column: **${b.style}**.\n2. Who decides column: ${WHO_TXT[b.style]}.\n3. Communication column: ${COMMS[b.style].toLowerCase()}.\n4. Tempting rows fail on one column: the look-alike ${LOOKALIKE[b.style].toLowerCase()} style decides or communicates differently.`,
+    }, esc),
+    explanation: `1. Style column: **${b.style}**.\n2. Who decides column: ${WHO_TXT[b.style]}.\n3. Communication column: ${COMMS[b.style].toLowerCase()}.\n4. Tempting rows fail on one column: the look-alike ${LOOKALIKE[b.style].toLowerCase()} style decides or communicates differently.${stepAdd(5, segEscLine(esc, COMMS[b.style], "Communication"))}`,
     hints: [...styleHints, "Autocratic: orders flow down. Democratic: ideas flow both ways. Laissez-faire: the manager gives little direction. Paternalistic: orders flow down but are explained."],
     params: { diff, kind: "style3", style: b.style, idx: b.idx },
   };
@@ -441,6 +651,44 @@ const STRUCT_HINTS = {
   span: ["Span of control = the number of people who report **directly** to one manager."],
   levels: ["Levels of hierarchy count every layer, including the person at the top and the bottom layer.", "With the same span s on every level, each level has s times as many people as the one above."],
 };
+
+// Hard (ticket 034): average span of control against a stated policy band. Workers are given per
+// department; the chief executive leads only the team managers.
+const SPAN_POOL = ["Too wide: add managers", "Too narrow: delayer", "Within policy: no change", "Too wide: delayer", "Too narrow: add managers", "Within policy: add managers"];
+const DEPTS = ["packing", "dispatch", "sales", "assembly", "customer service", "warehouse", "finance", "design"];
+function spanBand(W, M, lo, hi) {
+  return W > hi * M ? SPAN_POOL[0] : W < lo * M ? SPAN_POOL[1] : SPAN_POOL[2];
+}
+
+function genSpanCheck(diff, rng, firm) {
+  const mode = drawMode(rng);
+  const lo = rng.int(4, 6), hi = lo + rng.int(3, 5);
+  const M = rng.int(4, 12);
+  const span = rng.int(lo - 1, hi + 2);
+  const W = M * span + rng.int(0, M - 1);
+  // Split W workers over 3 departments (each at least 3).
+  const a = rng.int(3, W - 6), b = rng.int(3, W - a - 3);
+  const parts = [a, b, W - a - b];
+  const depts = rng.shuffle(DEPTS).slice(0, 3);
+  const pay = rng.int(30, 90) * 10000;
+  const truth = mode === "nei" ? null : spanBand(W, M, lo, hi);
+  const avg = W / M;
+  const avgTxt = String(Math.round(avg * 10) / 10);
+  const exact = Number.isInteger(avg * 10);
+  const deptTxt = depts.map((d, i) => `${parts[i]} in ${d}`).join(", ");
+  const mgr = mode === "nei" ? "a layer of team managers" : `**${M} team managers**`;
+  const given = mode === "nei" ? "" : `${W} workers ÷ ${M} managers = ${exact ? "" : "about "}${avgTxt}`;
+  const c = escapeChoice(rng, mode, truth, SPAN_POOL, (o) => escapeWhy(o, mode, truth, given)
+    || (mode === "nei" ? "This guesses a band, but the number of team managers is not given, and the average span depends on it." : SPAN_POOL.indexOf(o) > 2 ? "The band may be right, but the stated rule pairs each band with a different action." : `The average span is ${given}, which is not in this band (policy ${lo} to ${hi}).`));
+  return {
+    prompt: `${firm} has 1 chief executive, ${mgr} who report to the chief executive, and front-line workers: ${deptTxt}. Every worker reports to one team manager. The annual payroll is $${String(pay).replace(/\B(?=(\d{3})+$)/g, ",")}.\n\nFor this exercise, the **average span of control** of the team managers = workers ÷ team managers. Policy: from **${lo} to ${hi}** (inclusive) is within policy (no change); above ${hi} is too wide (add managers); below ${lo} is too narrow (delayer).`,
+    ...c,
+    explanation: `1. Workers: ${parts.join(" + ")} = **${W}** (the chief executive and the payroll do not count).\n2. ${mode === "nei" ? `Team managers: not given. With 1 manager the span would be ${W} (too wide); with ${W} managers it would be 1 (too narrow).` : `Average span: ${W} ÷ ${M} = ${exact ? "" : "about "}${avgTxt}.`}\n3. ${mode === "nei" ? "So the band cannot be decided." : `Compare with ${lo} to ${hi}: **${truth}**.`}\n4. ${escapeLine(mode, truth, c.choices, "the number of team managers")}`,
+    hints: ["Add the workers in every department; the chief executive leads managers, not workers.", "Average span = workers ÷ team managers; compare it with the policy band.", escapeHint],
+    given: [...depts.map((d, i) => ({ label: `_${d.replace(/ /g, "_")}`, value: parts[i] })), ...(mode === "nei" ? [] : [{ label: "_managers", value: M }])],
+    params: { diff, kind: "spancheck", parts, M: mode === "nei" ? null : M, lo, hi },
+  };
+}
 
 function genStructure(diff, rng) {
   const firm = rng.pick(FIRMS);
@@ -524,18 +772,23 @@ function genStructure(diff, rng) {
     const correct = [taller ? "Taller" : "Flatter", taller ? "Narrower" : "Wider", taller ? "Slower" : "Faster"];
     const cands = [];
     for (const a of ["Taller", "Flatter"]) for (const b of ["Narrower", "Wider"]) for (const c of ["Slower", "Faster"]) cands.push([a, b, c]);
+    // Two values per column leave too few rows for "No correct answer" to be right: decoy only.
+    const e0 = drawSurprise(rng);
+    const esc = { nca: false, decoy: e0.decoy || (e0.nca ? NCA : null) };
     return {
       prompt: `${firm} has **${L1} levels** of hierarchy and managers with an average span of control of **${sA}**. A rival has **${L2} levels** and an average span of **${sB}**. Compared with the rival, describe ${firm}'s structure and how quickly messages pass from top to bottom.`,
       // Plausible: structure and spans agree with each other (tall/narrow, flat/wide); the speed of
       // communication is where a learner may still slip.
-      ...segChoice(["Structure", "Spans of control", "Communication"], correct, cands, rng, diff, [], (t) => (t[0] === "Taller") === (t[1] === "Narrower")),
-      explanation: `1. Structure column: ${L1} levels against ${L2} makes ${firm} **${correct[0].toLowerCase()}**.\n2. Spans column: ${sA} against ${sB} is **${correct[1].toLowerCase()}**.\n3. Communication column: ${taller ? "more" : "fewer"} layers means messages pass through ${taller ? "more" : "fewer"} people, so it is **${correct[2].toLowerCase()}**.\n4. Rows that mix tall with wide spans (or flat with narrow) fail the first two columns.`,
+      ...segChoice(["Structure", "Spans of control", "Communication"], correct, cands, rng, diff, [], (t) => (t[0] === "Taller") === (t[1] === "Narrower"), esc),
+      explanation: `1. Structure column: ${L1} levels against ${L2} makes ${firm} **${correct[0].toLowerCase()}**.\n2. Spans column: ${sA} against ${sB} is **${correct[1].toLowerCase()}**.\n3. Communication column: ${taller ? "more" : "fewer"} layers means messages pass through ${taller ? "more" : "fewer"} people, so it is **${correct[2].toLowerCase()}**.\n4. Rows that mix tall with wide spans (or flat with narrow) fail the first two columns.${stepAdd(5, segEscLine(esc, correct[2], "Communication"))}`,
       hints: ["Compare the number of levels first, then the spans.", "Each extra layer is another person a message has to pass through."],
       params: { diff, kind: "compare", L1, L2, sA, sB },
     };
   }
   if (diff === "hard") {
-    if (rng.next() < 0.5) {
+    const hk = rng.next();
+    if (hk < 0.4) return genSpanCheck(diff, rng, firm);
+    if (hk < 0.7) {
       const M = rng.int(3, 8), K = rng.int(3, 6), W = rng.int(4, 9);
       return {
         prompt: `${firm} has 1 chief executive, **${M} managers** who report to the chief executive, **${K} supervisors** under each manager, and **${W} workers** under each supervisor. It **delayers** by removing every supervisor job; the workers now report straight to the managers.`,
@@ -684,6 +937,19 @@ function porterRule(d) {
   return { scope, adv: costAdv ? "Lower cost" : "Uniqueness" };
 }
 
+const STUCK = "Stuck in the middle", HYBRID = "Hybrid (both advantages)";
+const PORTER_POOL = [...STRATS, STUCK, HYBRID];
+const SCOPE_TXT = "Serving all segments is a broad scope and serving only 1 is narrow. A broad firm with neither advantage is **stuck in the middle**.";
+// Strategy from the stated rule, "Stuck in the middle", or null (both advantages, or narrow with neither).
+function porterLabel(d) {
+  const r = porterRule(d);
+  if (r) return STRATS[SCOPES.indexOf(r.scope) * 2 + ADVS.indexOf(r.adv)];
+  const neither = d.cost > d.avgCost * 0.9 && d.price < d.avgPrice * 1.15;
+  return neither && d.served === d.segs ? STUCK : null;
+}
+const halfStep = (x) => Math.abs(Math.abs((x * 10) % 1) - 0.5) < 1e-6;
+const round1 = (x) => Math.round(x * 10) / 10;
+const signed = (x) => { const r = round1(x); return `${r > 0 ? "+" : ""}${r}`; };
 function porterText(d, who) {
   return `${who}: unit cost **$${d.cost}** (industry average $${d.avgCost}), price **$${d.price}** (industry average $${d.avgPrice}), sells to **${d.served === d.segs ? `all ${d.segs}` : `only 1 of the ${d.segs}`}** customer segments.`;
 }
@@ -723,51 +989,68 @@ function genPorter(diff, rng) {
     const idx = rng.int(0, 3);
     const si = STRATS.indexOf(strat);
     const correct = [SCOPES[si >> 1], ADVS[si & 1], strat];
+    const esc = drawSurprise(rng);
     return {
       prompt: `${firm} ${PORTER_FIRMS[strat][idx]}. Analyse it with **Porter's generic strategies**: its market scope, its source of competitive advantage, and the strategy.`,
-      ...segChoice(cols, correct, cands, rng, diff, [], strategyNear),
-      explanation: `1. Scope column: the description shows a **${correct[0].toLowerCase()}** market.\n2. Advantage column: it competes on **${correct[1].toLowerCase()}**.\n3. Strategy column: ${correct[0].toLowerCase()} + ${correct[1].toLowerCase()} = **${strat.toLowerCase()}**.\n4. A row whose strategy does not match its own scope and advantage columns fails.`,
+      ...segChoice(cols, correct, cands, rng, diff, [], strategyNear, esc),
+      explanation: `1. Scope column: the description shows a **${correct[0].toLowerCase()}** market.\n2. Advantage column: it competes on **${correct[1].toLowerCase()}**.\n3. Strategy column: ${correct[0].toLowerCase()} + ${correct[1].toLowerCase()} = **${strat.toLowerCase()}**.\n4. A row whose strategy does not match its own scope and advantage columns fails.${stepAdd(5, segEscLine(esc, strat, "Strategy"))}`,
       hints: porterHints,
       params: { diff, kind: "pdesc3", strat, idx },
     };
   }
   if (diff === "hard") {
-    const d = porterData(rng, false);
-    const r = porterRule(d);
-    if (!r) return genPorter("hard", rng);
-    const strat = STRATS[SCOPES.indexOf(r.scope) * 2 + ADVS.indexOf(r.adv)];
+    // Ticket 034: cost and price gaps as numbers, then the strategy, with escape options. In
+    // "nei" questions the number of segments the firm serves is left out.
+    const mode = drawMode(rng);
+    const d = porterData(rng, mode !== "nei");
+    const label = porterLabel(d);
+    const cp = ((d.cost - d.avgCost) / d.avgCost) * 100, pp = ((d.price - d.avgPrice) / d.avgPrice) * 100;
+    if (!label || (mode === "nei" && label === STUCK) || halfStep(cp) || halfStep(pp)) return genPorter("hard", rng);
+    const truth = mode === "nei" ? null : label;
+    const cpT = signed(cp), ppT = signed(pp);
+    const adv = d.cost * 10 <= d.avgCost * 9 ? "Lower cost" : d.price * 100 >= d.avgPrice * 115 ? "Uniqueness" : null;
+    const scope = d.served === 1 ? "narrow" : "broad";
+    const given = `cost ${cpT}%, price ${ppT}%, ${scope} scope`;
+    const c = escapeChoice(rng, mode, truth, PORTER_POOL, (o) => escapeWhy(o, mode, truth, given)
+      || (mode === "nei" ? "This guesses a strategy, but how many segments the firm serves is not given, and the scope depends on it." : o === HYBRID ? `The thresholds give at most one advantage here (${given}).` : `With ${given}, the rule does not give ${o.toLowerCase()}.`));
     return {
-      prompt: `Industry data. ${porterText(d, firm)} ${RULE_TXT} Which of **Porter's generic strategies** fits?`,
-      ...segChoice(cols, [r.scope, r.adv, strat], cands, rng, diff, [["Strategy", "Stuck in the middle"]], strategyNear),
-      explanation: `1. Cost: ($${d.cost} − $${d.avgCost}) ÷ $${d.avgCost} = ${pct(d.cost, d.avgCost)}%.\n2. Price: ($${d.price} − $${d.avgPrice}) ÷ $${d.avgPrice} = ${pct(d.price, d.avgPrice) > 0 ? "+" : ""}${pct(d.price, d.avgPrice)}%.\n3. Apply the rule (cost at least 10% below, or price at least 15% above): the advantage is **${r.adv.toLowerCase()}**.\n4. It serves ${d.served === d.segs ? "all" : "only 1 of the"} ${d.segs} segments, so the scope is **${r.scope.toLowerCase()}**.\n5. Strategy: **${strat.toLowerCase()}**.`,
-      hints: ["Work out the cost and price as a % difference from the industry averages: (firm − average) ÷ average × 100.", porterHints[1]],
+      prompt: `Industry data. ${mode === "nei" ? `${firm}: unit cost **$${d.cost}** (industry average $${d.avgCost}), price **$${d.price}** (industry average $${d.avgPrice}). The industry has ${d.segs} customer segments.` : porterText(d, firm)} ${RULE_TXT} ${SCOPE_TXT}`,
+      answerType: "multi",
+      parts: [
+        { id: "cost", label: "Cost", ask: "Unit cost difference from the industry average, in % (negative if below). Round to 1 decimal place.", answerType: "number", answer: round1(cp), tolerance: 0.05, hint: "(firm's cost − average) ÷ average × 100." },
+        { id: "price", label: "Price", ask: "Price difference from the industry average, in % (negative if below). Round to 1 decimal place.", answerType: "number", answer: round1(pp), tolerance: 0.05, hint: "(firm's price − average) ÷ average × 100." },
+        { id: "strat", label: "Strategy", ask: "Which of Porter's generic strategies fits?", ...c, hint: `${porterHints[1]} ${escapeHint}` },
+      ],
+      explanation: `1. Cost: (${d.cost} − ${d.avgCost}) ÷ ${d.avgCost} × 100 = **${cpT}%**.\n2. Price: (${d.price} − ${d.avgPrice}) ÷ ${d.avgPrice} × 100 = **${ppT}%**.\n3. Advantage (cost at least 10% below, or price at least 15% above): **${adv ? adv.toLowerCase() : "neither"}**.\n4. ${mode === "nei" ? `Scope: the number of segments ${firm} serves is not given; serving all ${d.segs} would make it ${STRATS[ADVS.indexOf(adv)].toLowerCase()}, serving 1 ${STRATS[2 + ADVS.indexOf(adv)].toLowerCase()}.` : `Scope: it serves ${d.served === d.segs ? "all" : "only 1 of the"} ${d.segs} segments, so **${scope}**: the strategy is **${label.toLowerCase()}**.`}\n5. ${escapeLine(mode, truth, c.choices, "the number of segments the firm serves")}`,
       given: [{ label: "_cost", value: d.cost }, { label: "_avgcost", value: d.avgCost }, { label: "_price", value: d.price }, { label: "_avgprice", value: d.avgPrice }],
-      params: { diff, kind: "pdata", ...d },
+      params: { diff, kind: "pdata2", ...d, served: mode === "nei" ? null : d.served },
     };
   }
-  // expert: two firms, one may be stuck in the middle
+  // expert: two firms, one may be stuck in the middle; Firm B's part has escape options (ticket 034)
+  const mode = drawMode(rng);
   const a = porterData(rng, false);
-  const b = porterData(rng, true, a);
-  const ra = porterRule(a);
-  const stuckB = b.served === b.segs && b.cost > b.avgCost * 0.9 && b.price < b.avgPrice * 1.15;
-  const rb = porterRule(b);
-  if (!ra || (!rb && !stuckB)) return genPorter("expert", rng);
-  const gap = Math.round(((a.avgCost - a.cost) / a.avgCost) * 1000) / 10;
+  const b = porterData(rng, mode !== "nei", a);
+  const la = porterLabel(a), lb = porterLabel(b);
   const exact = ((a.avgCost - a.cost) / a.avgCost) * 100;
-  if (Math.abs(exact * 10 - Math.round(exact * 10)) > 0.499 && Math.abs(exact * 10 - Math.round(exact * 10)) < 0.501) return genPorter("expert", rng);
-  const name = (r) => (r ? STRATS[SCOPES.indexOf(r.scope) * 2 + ADVS.indexOf(r.adv)] : "Stuck in the middle");
-  const opts = [...STRATS, "Stuck in the middle"];
+  if (!la || la === STUCK || !lb || (mode === "nei" && lb === STUCK) || halfStep(exact)) return genPorter("expert", rng);
+  const gap = round1(exact);
+  const opts = [...STRATS, STUCK, HYBRID];
+  const truthB = mode === "nei" ? null : lb;
+  const bTxt = mode === "nei" ? `**Firm B**: unit cost **$${b.cost}** (industry average $${b.avgCost}), price **$${b.price}** (industry average $${b.avgPrice}).` : porterText(b, "**Firm B**");
+  const givenB = `cost ${signed(((b.cost - b.avgCost) / b.avgCost) * 100)}%, price ${signed(((b.price - b.avgPrice) / b.avgPrice) * 100)}%, ${b.served === 1 ? "narrow" : "broad"} scope`;
+  const cb = escapeChoice(rng, mode, truthB, PORTER_POOL, (o) => escapeWhy(o, mode, truthB, givenB)
+    || (mode === "nei" ? "This guesses a strategy, but how many segments Firm B serves is not given, and the scope depends on it." : `Firm B has ${givenB}; the rule does not give ${o.toLowerCase()}.`));
   return {
-    prompt: `Two firms in the same industry (unit cost average $${a.avgCost}, price average $${a.avgPrice}, ${a.segs} customer segments).\n\n- ${porterText(a, "**Firm A**")}\n- ${porterText(b, "**Firm B**")}\n\n${RULE_TXT} A broad firm with neither advantage is what Porter calls **stuck in the middle**.`,
+    prompt: `Two firms in the same industry (unit cost average $${a.avgCost}, price average $${a.avgPrice}, ${a.segs} customer segments).\n\n- ${porterText(a, "**Firm A**")}\n- ${bTxt}\n\n${RULE_TXT} ${SCOPE_TXT}`,
     answerType: "multi",
     parts: [
       { id: "gap", label: "Cost gap", ask: "How far below the industry average is Firm A's unit cost, in %? (Negative if above.) Round to 1 decimal place.", answerType: "number", answer: gap, tolerance: 0.05, hint: "(average − Firm A's cost) ÷ average × 100." },
-      { id: "a", label: "Firm A", ask: "Which strategy is Firm A following?", answerType: "choice", answer: name(ra), choices: opts.slice(), hint: "Check Firm A's cost, price and scope against the stated thresholds." },
-      { id: "b", label: "Firm B", ask: "Which strategy is Firm B following?", answerType: "choice", answer: name(stuckB ? null : rb), choices: opts.slice(), hint: "Does Firm B have either advantage? If it is broad with neither, Porter says it is stuck in the middle." },
+      { id: "a", label: "Firm A", ask: "Which strategy is Firm A following?", answerType: "choice", answer: la, choices: opts.slice(), hint: "Check Firm A's cost, price and scope against the stated thresholds." },
+      { id: "b", label: "Firm B", ask: "Which strategy is Firm B following?", ...cb, hint: `Does Firm B have either advantage, and what is its scope? ${escapeHint}` },
     ],
-    explanation: `1. Firm A's cost gap: (${a.avgCost} − ${a.cost}) ÷ ${a.avgCost} × 100 ≈ **${gap}%** below average.\n2. Firm A: cost ${pct(a.cost, a.avgCost)}% and price ${pct(a.price, a.avgPrice)}% against the averages, ${a.served === 1 ? "narrow" : "broad"}: **${name(ra)}**.\n3. Firm B: cost ${pct(b.cost, b.avgCost)}% and price ${pct(b.price, b.avgPrice)}% against the averages, ${b.served === 1 ? "narrow" : "broad"}: **${name(stuckB ? null : rb)}**.`,
+    explanation: `1. Firm A's cost gap: (${a.avgCost} − ${a.cost}) ÷ ${a.avgCost} × 100 ≈ **${gap}%** below average.\n2. Firm A: cost ${signed(-exact)}% and price ${signed(((a.price - a.avgPrice) / a.avgPrice) * 100)}% against the averages, ${a.served === 1 ? "narrow" : "broad"}: **${la}**.\n3. Firm B: cost ${signed(((b.cost - b.avgCost) / b.avgCost) * 100)}% and price ${signed(((b.price - b.avgPrice) / b.avgPrice) * 100)}% against the averages, ${mode === "nei" ? "segments served not given" : `${b.served === 1 ? "narrow" : "broad"}: **${lb}**`}.\n4. Firm B: ${escapeLine(mode, truthB, cb.choices, "the number of segments Firm B serves")}`,
     given: [{ label: "_avgcost", value: a.avgCost }, { label: "_avgprice", value: a.avgPrice }, { label: "_costA", value: a.cost }, { label: "_costB", value: b.cost }, { label: "_priceA", value: a.price }, { label: "_priceB", value: b.price }],
-    params: { diff, kind: "ptwo", a, b },
+    params: { diff, kind: "ptwo", a, b: { ...b, served: mode === "nei" ? null : b.served } },
   };
 }
 
@@ -809,6 +1092,54 @@ function vPorter(d) {
   return V_STRAT[`${scope}|${costAdv ? "Lower cost" : "Uniqueness"}`];
 }
 
+// "Not enough information" checks: the label must change with the missing input (null), else the
+// label itself; undefined = a broken question.
+function vPorterOrMissing(d) {
+  if (d.served !== null) return vPorter(d) ?? undefined;
+  const broad = vPorter({ ...d, served: d.segs }), narrow = vPorter({ ...d, served: 1 });
+  return broad && narrow && broad !== narrow ? null : undefined;
+}
+function vLogLabel(n, alone, welfare, vote, staff) {
+  if (2 * alone > n) return welfare ? "Paternalistic" : "Autocratic";
+  if (2 * vote > n) return "Democratic";
+  if (2 * staff > n) return "Laissez-faire";
+  return "Mixed";
+}
+function vLog(p) {
+  if (p.vote === null || p.staff === null) {
+    const rest = p.N - p.alone, seen = new Set();
+    for (let v = 1; v < rest; v++) seen.add(vLogLabel(p.N, p.alone, p.welfare, v, rest - v));
+    return seen.size > 1 ? null : undefined;
+  }
+  if (p.alone + p.vote + p.staff !== p.N || p.vote < 1 || p.staff < 1) return undefined;
+  return vLogLabel(p.N, p.alone, p.welfare, p.vote, p.staff);
+}
+const V_EXIT = { pay: "H", supervision: "H", conditions: "H", security: "H", policy: "H", promotion: "M", recognition: "M", responsibility: "M", growth: "M" };
+const V_PLAN = ["Hygiene factors first: removes dissatisfaction", "Motivators first: increases motivation", "Both together: less dissatisfaction, more motivation"];
+function vExitLabel(h, total) {
+  const pc = (h / total) * 100;
+  return pc >= 60 - 1e-9 ? V_PLAN[0] : pc <= 40 + 1e-9 ? V_PLAN[1] : V_PLAN[2];
+}
+function vExit(h, named, total) {
+  if (total === null) {
+    const seen = new Set();
+    for (let r = 1; r <= 400; r++) seen.add(vExitLabel(h, named + r));
+    return seen.size > 1 ? null : undefined;
+  }
+  return total >= named && total > 0 ? vExitLabel(h, total) : undefined;
+}
+function vSpan(p) {
+  if (!Array.isArray(p.parts) || p.parts.some((x) => !(x >= 3))) return undefined;
+  const w = p.parts.reduce((a, b) => a + b, 0);
+  const band = (m) => (w / m > p.hi ? "Too wide: add managers" : w / m < p.lo ? "Too narrow: delayer" : "Within policy: no change");
+  if (p.M === null) {
+    const seen = new Set();
+    for (let m = 1; m <= w; m++) seen.add(band(m));
+    return seen.size > 1 ? null : undefined;
+  }
+  return p.M >= 1 ? band(p.M) : undefined;
+}
+
 function expected(p) {
   switch (p.kind) {
     case "maslow": return V_MASLOW[p.item] ? [V_LEVEL[V_MASLOW[p.item]]] : null;
@@ -825,7 +1156,9 @@ function expected(p) {
     case "both": return V_MASLOW[p.item] && vHerz(p.item) ? [V_LEVEL[V_MASLOW[p.item]], vHerz(p.item)] : null;
     case "pickmotivator": {
       const mots = p.items.filter((id) => vHerz(id) === "Motivator");
-      if (mots.length !== 1 || p.items.length !== 4) return null;
+      // 4–6 listed changes with one motivator, or none ("No correct answer" must then be listed).
+      if (mots.length > 1 || p.items.length < 4 || p.items.length > 6) return null;
+      if (!mots.length) return ["(no motivator listed)"];
       const t = MOT_ITEMS.find((x) => x.id === mots[0]).text;
       return [t[0].toUpperCase() + t.slice(1)];
     }
@@ -877,9 +1210,28 @@ function multiExpected(p) {
       return { staff, span, ok: span <= p.limit ? "Yes" : "No" };
     }
     case "ptwo": {
-      const sa = vPorter(p.a), sb = vPorter(p.b);
-      if (!sa || !sb || sa === "Stuck in the middle") return null;
-      return { gap: ((p.a.avgCost - p.a.cost) / p.a.avgCost) * 100, a: sa, b: sb };
+      const sa = vPorter(p.a), sb = vPorterOrMissing(p.b);
+      if (!sa || sb === undefined || sa === "Stuck in the middle") return null;
+      return { gap: ((p.a.avgCost - p.a.cost) / p.a.avgCost) * 100, a: sa, b: { escape: sb } };
+    }
+    case "pdata2": {
+      const sb = vPorterOrMissing(p);
+      if (sb === undefined) return null;
+      return { cost: ((p.cost - p.avgCost) / p.avgCost) * 100, price: ((p.price - p.avgPrice) / p.avgPrice) * 100, strat: { escape: sb } };
+    }
+    case "dlog": {
+      if (![20, 25, 50].includes(p.N) || !(p.alone >= 1)) return null;
+      return { alone: (p.alone / p.N) * 100, style: { escape: vLog(p) } };
+    }
+    case "exit": {
+      if (!Array.isArray(p.reasons) || p.reasons.length !== p.counts?.length) return null;
+      let h = 0, named = 0;
+      for (let i = 0; i < p.reasons.length; i++) {
+        if (!V_EXIT[p.reasons[i]]) return null;
+        named += p.counts[i];
+        if (V_EXIT[p.reasons[i]] === "H") h += p.counts[i];
+      }
+      return { hyg: h, plan: { escape: vExit(h, named, p.total) } };
     }
     default: return null;
   }
@@ -898,10 +1250,14 @@ export function verify(question, answer) {
       const want = exp[pt.id];
       const v = answer[pt.id];
       if (pt.answerType === "choice") {
+        if (want && typeof want === "object" && "escape" in want) {
+          const w = escapeWant(want.escape, pt.choices);
+          return w !== null && v === w;
+        }
         if (!Array.isArray(pt.choices) || pt.choices.filter((c) => c === want).length !== 1) return false;
         return v === want;
       }
-      if (pt.id === "gap") {
+      if (pt.id === "gap" || pt.id === "cost" || pt.id === "price") {
         // Rounded to 1 dp; never on a half step.
         const r = Math.round(want * 10) / 10;
         return Math.abs(Math.abs(want * 10 - Math.trunc(want * 10)) - 0.5) > 1e-6 && numEq(v, r, 0.05);
@@ -924,10 +1280,22 @@ export function verify(question, answer) {
     }
   }
   if (question.answerType === "choice") {
+    if (p.kind === "spancheck") {
+      const w = escapeWant(vSpan(p), question.choices);
+      return w !== null && answer === w;
+    }
     const want = expected(p);
     if (!want) return false;
     if (question.choiceCols && question.choiceCols.length !== want.length) return false;
-    return choiceOk(question, answer, eqT(want));
+    const tuples = Array.isArray(question.choices) ? question.choices.map(segsOf) : [];
+    if (tuples.some(eqT(want))) return choiceOk(question, answer, eqT(want));
+    // "No correct answer": the true label is in no option (nor any Build block of its column), and
+    // the escape row keeps the other columns right.
+    const L = want.length - 1;
+    const labels = new Set(tuples.map((t) => t[L]));
+    if (question.choiceCols) for (const [col, v] of Array.isArray(question.extraSegs) ? question.extraSegs : []) if (question.choiceCols.indexOf(col) === L) labels.add(v);
+    if (labels.has(want[L])) return false;
+    return choiceOk(question, answer, eqT([...want.slice(0, L), "No correct answer"]));
   }
   return false;
 }

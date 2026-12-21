@@ -311,8 +311,14 @@ function decorate(q, mod, difficulty) {
   if (out.answerType === 'choice' && Array.isArray(out.choiceCols)) {
     const v = mod?.chooseMultiplier?.[difficulty];
     out.chooseMultiplier = typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1 ? v : (CHOOSE_MULT_DEFAULT[difficulty] ?? 1);
-    out.segBank = segBankFor(out, difficulty);
-    const want = difficulty === 'easy' ? 3 : 5;
+    // Surprise options (ticket 034): "No correct answer" / "Not enough information" only make sense
+    // against a list, so such questions are Choose-only, at full credit (no Build bank).
+    const escape = (out.choiceSegs || []).some(row => row.some(v => ESCAPE_SEGS.has(v)));
+    if (escape) out.chooseMultiplier = 1;
+    out.segBank = escape ? [] : segBankFor(out, difficulty);
+    // module.json "choiceCount": { easy, medium, hard, expert } (integers 2-10) overrides 3 / 5.
+    const cc = mod?.choiceCount?.[difficulty];
+    const want = Number.isInteger(cc) && cc >= 2 && cc <= 10 ? cc : (difficulty === 'easy' ? 3 : 5);
     if (out.choices.length !== want && !segCountWarned.has(mod.id)) {
       segCountWarned.add(mod.id);
       console.warn(`StudyBlock: module ${mod.id}: segmented choice questions should have ${want} options at ${difficulty} (got ${out.choices.length})`);
@@ -322,6 +328,7 @@ function decorate(q, mod, difficulty) {
   return out;
 }
 const segCountWarned = new Set();
+const ESCAPE_SEGS = new Set(['No correct answer', 'Not enough information']);
 
 // ---- difficulties ----
 
