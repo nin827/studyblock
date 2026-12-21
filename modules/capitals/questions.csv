@@ -19,24 +19,24 @@ asia,medium,What is the capital of Turkey?,Ankara,Ankara|Istanbul|Izmir|Antalya,
 asia,medium,What is the capital of Vietnam?,Hanoi,,Hanoi is in the north of Vietnam. Ho Chi Minh City is the largest city.
 asia,medium,What is the capital of the Philippines?,Manila,,Manila is the capital and lies on Luzon island.
 asia,medium,What is the capital of Thailand?,Bangkok,Bangkok|Chiang Mai|Phuket|Pattaya,Bangkok is the capital and by far the largest city of Thailand.
-asia,hard,What is the capital of Myanmar?,Naypyidaw,Naypyidaw|Yangon|Mandalay|Bago,"Naypyidaw replaced Yangon as the capital in 2005-2006."
+asia,hard,What is the capital of Myanmar?,Naypyidaw,Naypyidaw|Yangon|Mandalay|Bago,Naypyidaw replaced Yangon as the capital in 2005-2006.
 asia,hard,What is the capital of Bhutan?,Thimphu,,Thimphu is the capital and largest city of Bhutan.
-asia,hard,What is the legislative capital of Sri Lanka?,Sri Jayawardenepura Kotte,Sri Jayawardenepura Kotte|Colombo|Kandy|Galle,"Colombo is the commercial capital, but parliament sits in Sri Jayawardenepura Kotte."
+asia,hard,"What is the capital of Georgia, the country in the Caucasus?",Tbilisi,Tbilisi|Batumi|Kutaisi|Baku,Tbilisi lies on the Kura river. Baku is the capital of neighbouring Azerbaijan.
 asia,hard,What is the capital of Kyrgyzstan?,Bishkek,,Bishkek is the capital of Kyrgyzstan.
 asia,hard,What is the capital of Laos?,Vientiane,,Vientiane lies on the Mekong river.
 americas,easy,What is the capital of the United States?,"Washington, D.C.","Washington, D.C.|New York City|Los Angeles|Chicago","Washington, D.C. has been the capital since 1800."
 americas,easy,What is the capital of Canada?,Ottawa,Ottawa|Toronto|Montreal|Vancouver,"Ottawa is the capital, while Toronto is the largest city."
 americas,easy,What is the capital of Mexico?,Mexico City,,Mexico City is the capital and largest city of Mexico.
 americas,easy,What is the capital of Brazil?,Brasília,Brasília|Rio de Janeiro|São Paulo|Salvador,"Brasília, a planned city, replaced Rio de Janeiro as the capital in 1960."
-americas,medium,What is the capital of Argentina?,Buenos Aires,,Buenos Aires lies on the Río de la Plata.
-americas,medium,What is the capital of Peru?,Lima,,Lima was founded in 1535 by Francisco Pizarro.
+americas,easy,What is the capital of Argentina?,Buenos Aires,,Buenos Aires lies on the Río de la Plata.
+americas,easy,What is the capital of Peru?,Lima,,Lima was founded in 1535 by Francisco Pizarro.
 americas,medium,What is the capital of Colombia?,Bogotá,Bogotá|Medellín|Cali|Cartagena,Bogotá sits high in the Andes at about 2600 metres.
-americas,medium,What is the capital of Chile?,Santiago,Santiago|Valparaíso|Concepción|Antofagasta,"Santiago is the capital, although the National Congress meets in Valparaíso."
+americas,easy,What is the capital of Chile?,Santiago,Santiago|Valparaíso|Concepción|Antofagasta,"Santiago is the capital, although the National Congress meets in Valparaíso."
 americas,hard,What is the capital of Paraguay?,Asunción,Asunción|Ciudad del Este|Encarnación|Luque,Asunción is one of the oldest cities in South America.
 americas,hard,What is the capital of Belize?,Belmopan,Belmopan|Belize City|San Ignacio|Orange Walk Town,"Belmopan replaced Belize City as the capital in 1970, after Hurricane Hattie."
-americas,hard,What is the capital of Honduras?,Tegucigalpa,,Tegucigalpa is the capital and largest city of Honduras.
+americas,medium,What is the capital of Honduras?,Tegucigalpa,,Tegucigalpa is the capital and largest city of Honduras.
 americas,hard,What is the capital of Suriname?,Paramaribo,,Paramaribo lies on the Suriname river.
-americas,hard,What is the capital of Ecuador?,Quito,Quito|Guayaquil|Cuenca|Manta,"Quito is the capital, while Guayaquil is the main port and commercial centre."
+americas,medium,What is the capital of Ecuador?,Quito,Quito|Guayaquil|Cuenca|Manta,"Quito is the capital, while Guayaquil is the main port and commercial centre."
 europe,easy,What is the capital of the United Kingdom?,London,,London lies on the River Thames in southeast England.
 europe,easy,What is the capital of Greece?,Athens,Athens|Thessaloniki|Patras|Heraklion,Athens has been the capital of modern Greece since 1834.
 europe,easy,What is the capital of Russia?,Moscow,Moscow|Saint Petersburg|Novosibirsk|Kazan,Saint Petersburg was the capital of the Russian Empire until 1918.
@@ -50,11 +50,11 @@ europe,medium,What is the capital of the Czech Republic (Czechia)?,Prague,,Pragu
 europe,medium,What is the capital of Hungary?,Budapest,Budapest|Debrecen|Szeged|Pécs,Budapest was formed in 1873 by joining Buda and Óbuda on one bank of the Danube with Pest on the other.
 europe,medium,What is the capital of Belgium?,Brussels,Brussels|Antwerp|Ghent|Bruges,Brussels also hosts the main institutions of the European Union.
 europe,medium,What is the capital of Iceland?,Reykjavík,Reykjavík|Akureyri|Keflavík|Húsavík,Reykjavík is the most northerly capital of a sovereign state.
-europe,hard,What is the capital of Latvia?,Riga,Riga|Daugavpils|Liepāja|Jelgava,Riga lies where the Daugava river meets the Gulf of Riga.
-europe,hard,What is the capital of Lithuania?,Vilnius,Vilnius|Kaunas|Klaipėda|Šiauliai,Kaunas served as the temporary capital between the two world wars.
+europe,hard,What is the capital of Latvia?,Riga,Riga|Tallinn|Vilnius|Daugavpils,Riga lies where the Daugava river meets the Gulf of Riga.
+europe,hard,What is the capital of Lithuania?,Vilnius,Vilnius|Riga|Kaunas|Tallinn,Kaunas served as the temporary capital between the two world wars.
 europe,hard,What is the capital of Estonia?,Tallinn,,Tallinn's walled old town is a UNESCO World Heritage Site.
-europe,hard,What is the capital of North Macedonia?,Skopje,Skopje|Bitola|Ohrid|Kumanovo,Skopje lies on the Vardar river.
-europe,hard,What is the capital of Albania?,Tirana,,Tirana became the capital of Albania in 1920.
+europe,hard,What is the capital of North Macedonia?,Skopje,Skopje|Tirana|Sofia|Bitola,Skopje lies on the Vardar river.
+europe,hard,What is the capital of Albania?,Tirana,Tirana|Podgorica|Skopje|Durrës,Tirana became the capital of Albania in 1920.
 europe,hard,What is the capital of Malta?,Valletta,Valletta|Mdina|Sliema|Birkirkara,Valletta was built by the Knights of St John after the Great Siege of 1565. Mdina was the earlier capital.
 europe,hard,What is the capital of Belarus?,Minsk,,Minsk lies on the Svislach river.
 asia,easy,What is the capital of Saudi Arabia?,Riyadh,Riyadh|Jeddah|Mecca|Medina,Riyadh lies in the centre of the Arabian Peninsula.
@@ -73,14 +73,14 @@ asia,hard,What is the capital of Mongolia?,Ulaanbaatar,Ulaanbaatar|Erdenet|Darkh
 asia,hard,What is the capital of Uzbekistan?,Tashkent,Tashkent|Samarkand|Bukhara|Namangan,Samarkand and Bukhara were great cities of the Silk Road.
 asia,hard,What is the capital of Brunei?,Bandar Seri Begawan,Bandar Seri Begawan|Kuala Belait|Seria|Tutong,Brunei lies on the island of Borneo.
 asia,hard,What is the capital of Tajikistan?,Dushanbe,,"Dushanbe means Monday in Tajik, after a Monday market held there."
-asia,hard,What is the capital of Oman?,Muscat,Muscat|Salalah|Sohar|Nizwa,Muscat lies on the Gulf of Oman.
-asia,hard,What is the capital of Armenia?,Yerevan,,Yerevan is one of the oldest continuously inhabited cities in the world.
+asia,medium,What is the capital of Oman?,Muscat,Muscat|Salalah|Sohar|Nizwa,Muscat lies on the Gulf of Oman.
+asia,medium,What is the capital of Armenia?,Yerevan,,Yerevan is one of the oldest continuously inhabited cities in the world.
 americas,easy,What is the capital of Cuba?,Havana,Havana|Santiago de Cuba|Camagüey|Holguín,Havana lies on Cuba's northern coast.
 americas,easy,What is the capital of Jamaica?,Kingston,,Kingston has one of the largest natural harbours in the world.
 americas,easy,What is the capital of Venezuela?,Caracas,Caracas|Maracaibo|Valencia|Barquisimeto,Caracas was the birthplace of Simón Bolívar.
-americas,easy,What is the capital of Panama?,Panama City,,Panama City lies at the Pacific end of the Panama Canal.
-americas,easy,What is the capital of Guatemala?,Guatemala City,,Guatemala City lies in a highland valley in the south of the country.
-americas,easy,What is the capital of El Salvador?,San Salvador,,San Salvador lies in a valley below the San Salvador volcano.
+americas,medium,What is the capital of Panama?,Panama City,,Panama City lies at the Pacific end of the Panama Canal.
+americas,medium,What is the capital of Guatemala?,Guatemala City,,Guatemala City lies in a highland valley in the south of the country.
+americas,medium,What is the capital of El Salvador?,San Salvador,,San Salvador lies in a valley below the San Salvador volcano.
 americas,medium,What is the capital of Uruguay?,Montevideo,Montevideo|Punta del Este|Salto|Colonia del Sacramento,"Montevideo lies on the Río de la Plata, across the water from Buenos Aires."
 americas,medium,What is the capital of Costa Rica?,San José,San José|Limón|Alajuela|Cartago,Cartago was the capital until 1823.
 americas,medium,What is the capital of the Dominican Republic?,Santo Domingo,Santo Domingo|Santiago de los Caballeros|Puerto Plata|La Romana,"Santo Domingo, founded in 1496, is the oldest European-founded city in the Americas still standing."
@@ -92,3 +92,6 @@ americas,hard,Which city is the constitutional capital of Bolivia?,Sucre,Sucre|L
 americas,hard,What is the capital of Trinidad and Tobago?,Port of Spain,Port of Spain|San Fernando|Chaguanas|Scarborough,Port of Spain is on the island of Trinidad; Scarborough is the main town on Tobago.
 americas,hard,What is the capital of Barbados?,Bridgetown,,Bridgetown's historic centre is a UNESCO World Heritage Site.
 americas,hard,What is the capital of Saint Lucia?,Castries,Castries|Soufrière|Vieux Fort|Gros Islet,Castries is named after a French naval minister.
+americas,hard,What is the capital of Dominica?,Roseau,Roseau|Portsmouth|Marigot|Soufrière,"Roseau lies on the west coast of the island of Dominica, which is not the same country as the Dominican Republic."
+americas,hard,What is the capital of Saint Kitts and Nevis?,Basseterre,Basseterre|Charlestown|Sandy Point Town|Frigate Bay,Basseterre lies on the island of Saint Kitts. Charlestown is the main town of Nevis.
+asia,hard,What is the capital of Turkmenistan?,Ashgabat,Ashgabat|Turkmenabat|Dashoguz|Mary,Ashgabat lies between the Karakum Desert and the Kopet Dag mountains.

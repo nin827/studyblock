@@ -11,6 +11,8 @@
 3. Islands count with the nearest mainland: Madagascar (off East Africa) is African; Iceland (North Atlantic) is European.
 4. Landlocked small states belong to their surroundings: Burkina Faso and Malawi are African; Liechtenstein and Moldova are European.
 
+5. Countries that span two continents are placed by where most of the land lies: most of Russia is in Asia, most of Egypt is in Africa (only Sinai is Asian). The Canary Islands, though Spanish, lie off Africa.
+
 Watch out: Egypt and Morocco face Europe across the sea but are African.
 
 ## Asia and Oceania
@@ -19,6 +21,8 @@ Watch out: Egypt and Morocco face Europe across the sea but are African.
 3. For islands, ask: closer to Southeast Asia, or out in the Pacific near Australia?
 4. Himalayan states (Nepal, Bhutan) sit between India and China, so they are Asian.
 
+5. Territories follow their geography, not their owner: Hawaii and New Caledonia are in Oceania. Most of Kazakhstan is in Asia.
+
 Watch out: Papua New Guinea shares an island with Indonesia but counts as Oceania.
 
 ## The Americas
@@ -26,6 +30,8 @@ Watch out: Papua New Guinea shares an island with Indonesia but counts as Oceani
 2. So Mexico, Guatemala, Belize, Cuba and Panama are North American.
 3. Colombia and everything south of it is **South America** (Peru, Paraguay, Uruguay, Argentina).
 4. Suriname and Guyana sit on South America's north coast, so they are South American.
+
+5. Territories follow their geography, not their owner: Greenland (Denmark) is in North America; French Guiana (France) is in South America.
 
 Watch out: "Central America" is not a separate continent in this quiz; answer North America.
 
