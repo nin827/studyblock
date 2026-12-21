@@ -14,6 +14,8 @@ const rk = (x, k) => roundTo(x, k);
 const isTie = (x, k) => isHalfStep(x, k, 1e-4);
 const exactDp = (x, k) => Math.abs(x * 10 ** k - Math.round(x * 10 ** k)) < 1e-6;
 const EXACT = { fuzzyNumber: 0 };
+// Numbered worked solution: one operation per step (markdown list).
+const steps = (...s) => s.map((t, i) => `${i + 1}. ${t}`).join("\n");
 const G = 10;
 const CW = "Clockwise", ACW = "Anticlockwise";
 const ROT = [CW, ACW];
@@ -79,7 +81,7 @@ function genLevers(difficulty, rng) {
         prompt: `A lever is used to lift a load of **${L} N**. The load is **${num(a)} m** from the pivot and the effort is applied **${num(b)} m** from the pivot, on the other side. Ignore friction and the weight of the lever. What effort just balances the load, in N?`,
         answerType: "number", answer: E, tolerance: 0,
         given: [{ label: "_load", value: L }, { label: "_a", value: a }, { label: "_b", value: b }],
-        explanation: `Effort × effort distance = load × load distance: E × ${num(b)} = ${L} × ${num(a)}, so E = \`_load * _a / _b\` = ${num(L * a)} / ${num(b)} = **${E} N**.`,
+        explanation: steps(`Effort × effort distance = load × load distance: E × ${num(b)} = ${L} × ${num(a)}`, `Right-hand side: ${L} × ${num(a)} = ${num(L * a)}`, `Solve for E: \`_load * _a / _b\` = ${num(L * a)} / ${num(b)}`, `The effort is **${E} N**.`),
         hints: ["Balance: effort × its distance from the pivot = load × its distance from the pivot.", "Work out the load's moment first, then divide it by the effort's distance."],
         params: { kind, L, a, b, E },
       };
@@ -90,7 +92,7 @@ function genLevers(difficulty, rng) {
         prompt: `A lever lifts a load of **${L} N** when an effort of **${E} N** is applied. What is its mechanical advantage (MA)?`,
         answerType: "number", answer: MA, tolerance: 0, ...EXACT,
         given: [{ label: "_load", value: L }, { label: "_effort", value: E }],
-        explanation: `Mechanical advantage = load ÷ effort: \`_load / _effort\` = ${L} / ${E} = **${num(MA)}**. The lever multiplies the effort ${num(MA)} times.`,
+        explanation: steps(`Mechanical advantage = load ÷ effort`, `Substitute: \`_load / _effort\` = ${L} / ${E}`, `MA = **${num(MA)}**: the lever multiplies the effort ${num(MA)} times.`),
         hints: ["Mechanical advantage = load ÷ effort.", "Both forces are in N, so MA has no units."],
         params: { kind, L, E, MA },
       };
@@ -100,7 +102,7 @@ function genLevers(difficulty, rng) {
     return {
       prompt: `In ${what}, the pivot, the load and the effort lie along the lever in this order: **${order.join(" – ")}**. Which class of lever is it?`,
       answerType: "choice", answer: `Class ${cls}`, choices: ["Class 1", "Class 2", "Class 3"],
-      explanation: `The ${order[1].toLowerCase()} is in the middle. Pivot in the middle is class 1, load in the middle is class 2, effort in the middle is class 3, so ${what} is a **Class ${cls}** lever.`,
+      explanation: steps(`Find which of pivot, load and effort is in the middle: the ${order[1].toLowerCase()}`, `Pivot in the middle is class 1, load in the middle is class 2, effort in the middle is class 3`, `So ${what} is a **Class ${cls}** lever. The other classes put a different part in the middle.`),
       hints: ["Look at which of the three sits in the middle.", "First class: pivot in the middle. Second class: load in the middle. Third class: effort in the middle."],
       params: { kind, order, cls },
     };
@@ -119,7 +121,7 @@ function genLevers(difficulty, rng) {
         prompt: `A straight bar **${T} cm** long is used as a lever. A load of **${W} N** hangs from one end, and the pivot is placed **${a} cm** from that end. The effort pushes down at the other end of the bar. Ignore friction and the weight of the bar. What effort just balances the load, in N? Give the answer to 1 decimal place if needed.`,
         answerType: "number", answer: E, tolerance: 0.05,
         given: [{ label: "_len", value: T }, { label: "_a", value: a }, { label: "_load", value: W }],
-        explanation: `The effort arm is the rest of the bar: ${T} − ${a} = ${b} cm. Moments about the pivot: E × ${b} = ${W} × ${a}, so E = \`_load * _a / (_len - _a)\` = ${W * a} / ${b} = **${num(E)} N**.`,
+        explanation: steps(`The effort arm is the rest of the bar: ${T} − ${a} = ${b} cm`, `Moments about the pivot: E × ${b} = ${W} × ${a} = ${W * a}`, `Solve for E: \`_load * _a / (_len - _a)\` = ${W * a} / ${b}`, `The effort is **${num(E)} N**.`),
         hints: ["Only one end carries the load; the effort arm is the rest of the bar's length beyond the pivot.", "Then balance moments: effort × effort arm = load × load arm. The cm can stay as cm."],
         params: { kind, T, a, W, E },
       };
@@ -134,7 +136,7 @@ function genLevers(difficulty, rng) {
         prompt: `A lever has a velocity ratio (VR) of **${num(VR)}**. Because of friction at the pivot, it needs an effort of **${E} N** to lift a load of **${L} N**. What is its efficiency, as a percentage? Round to 1 decimal place.`,
         answerType: "number", answer: pct, tolerance: 0.05,
         given: [{ label: "_load", value: L }, { label: "_effort", value: E }, { label: "_vr", value: VR }],
-        explanation: `MA = \`_load / _effort\` = ${L} / ${E} = ${num(L / E)}. Efficiency = MA ÷ VR × 100 = \`_load / _effort / _vr * 100\` = ${num(L / E)} / ${num(VR)} × 100 ≈ **${num(pct)} %**.`,
+        explanation: steps(`MA = load ÷ effort = \`_load / _effort\` = ${L} / ${E} = ${num(L / E)}`, `Efficiency = MA ÷ VR × 100`, `Substitute: \`_load / _effort / _vr * 100\` = ${num(L / E)} / ${num(VR)} × 100`, `The efficiency is about **${num(pct)} %**.`),
         hints: ["First find the mechanical advantage: load ÷ effort.", "Efficiency = MA ÷ VR. Multiply by 100 for a percentage."],
         params: { kind, VR, E, L, pct },
       };
@@ -148,7 +150,7 @@ function genLevers(difficulty, rng) {
       prompt: `A crowbar is used as a lever to lift one edge of a crate of mass **${m} kg**. The crate presses on the bar **${a} cm** from the pivot, and the effort is applied **${b} cm** from the pivot. Take g = 10 N/kg and ignore friction. What effort just lifts the crate's edge, in N? Give the answer to 1 decimal place if needed.`,
       answerType: "number", answer: E, tolerance: 0.05,
       given: [{ label: "_mass", value: m }, { label: "_a", value: a }, { label: "_b", value: b }],
-      explanation: `Weight = ${m} × 10 = ${m * G} N. Moments about the pivot: E × ${b} = ${m * G} × ${a}, so E = \`_mass * 10 * _a / _b\` = ${m * G * a} / ${b} = **${num(E)} N**.`,
+      explanation: steps(`Weight = mass × g = ${m} × 10 = ${m * G} N`, `Moments about the pivot: E × ${b} = ${m * G} × ${a}`, `Solve for E: \`_mass * 10 * _a / _b\` = ${m * G * a} / ${b}`, `The effort is **${num(E)} N**.`),
       hints: ["Turn the mass into a weight: weight = mass × g.", "Both distances are in cm, so they can stay in cm: effort × effort distance = weight × load distance."],
       params: { kind, m, a, b, E },
     };
@@ -166,7 +168,7 @@ function genLevers(difficulty, rng) {
         prompt: `A lever lifts a load of **${L} N**. The load is **${a} cm** from the pivot and the effort is applied **${b} cm** from the pivot. Friction at the pivot makes the lever **${eta}%** efficient. What effort is actually needed, in N? Round to 1 decimal place.`,
         answerType: "number", answer: E, tolerance: 0.05,
         given: [{ label: "_load", value: L }, { label: "_a", value: a }, { label: "_b", value: b }, { label: "_eff", value: eta }],
-        explanation: `Ideal effort (no friction) = \`_load * _a / _b\` = ${L} × ${a} / ${b} = ${num((L * a) / b)} N. Friction means more is needed: real effort = ideal ÷ efficiency = \`_load * _a / _b / (_eff / 100)\` = ${num((L * a) / b)} / ${num(eta / 100)} ≈ **${num(E)} N**.`,
+        explanation: steps(`Ideal effort (no friction) = load × load arm ÷ effort arm = \`_load * _a / _b\` = ${L} × ${a} / ${b} = ${num((L * a) / b)} N`, `Friction means more is needed: real effort = ideal ÷ efficiency`, `Substitute: \`_load * _a / _b / (_eff / 100)\` = ${num((L * a) / b)} / ${num(eta / 100)}`, `The real effort is about **${num(E)} N**.`),
         hints: ["Find the effort a perfect lever would need: effort × effort distance = load × load distance.", `Friction means more effort is needed: divide that ideal effort by the efficiency as a decimal (${eta}% = ${num(eta / 100)}).`],
         params: { kind, L, a, b, eta, E },
       };
@@ -187,7 +189,7 @@ function genLevers(difficulty, rng) {
         partNum("vr", "VR", "Velocity ratio (2 decimal places if needed)", VR, 0.005, "Velocity ratio = distance moved by the effort ÷ distance moved by the load, both in the same unit."),
         partNum("eff", "Efficiency", "Efficiency, as a % (1 decimal place)", pct, 0.05, "Efficiency = MA ÷ VR, × 100 for a percentage. It is also work out ÷ work in."),
       ],
-      explanation: `MA = \`_load / _effort\` = ${L} / ${E} = **${num(MA)}**.\n\nVR = \`_de / _dl\` = ${de} / ${dl} = **${num(VR)}**.\n\nEfficiency = MA ÷ VR × 100 = ${num(MA)} / ${num(VR)} × 100 ≈ **${num(pct)} %**. (Check: work out ÷ work in = ${L} × ${dl} ÷ (${E} × ${de}) gives the same.)`,
+      explanation: steps(`MA = load ÷ effort = \`_load / _effort\` = ${L} / ${E} = **${num(MA)}**`, `VR = effort distance ÷ load distance = \`_de / _dl\` = ${de} / ${dl} = **${num(VR)}**`, `Efficiency = MA ÷ VR × 100 = ${num(MA)} / ${num(VR)} × 100`, `The efficiency is about **${num(pct)} %**. (Check: work out ÷ work in = ${L} × ${dl} ÷ (${E} × ${de}) gives the same.)`),
       params: { kind, E, L, dl, de, MA, VR, pct },
     };
   }
@@ -216,7 +218,7 @@ function genLevers(difficulty, rng) {
         partNum("move", "Movement", `With that arm, how far does the effort end move while the load rises ${h} cm? In cm, 1 decimal place`, move, 0.05, "Distances moved scale with distance from the pivot: multiply the load's rise by effort arm ÷ load arm."),
         partNum("effort", "Effort", "Effort actually needed with that arm, in N (1 decimal place)", Ereal, 0.05, "Find the ideal effort with your arm, then divide by the efficiency as a decimal. It should come out just under the maximum."),
       ],
-      explanation: `Real effort = load × load arm ÷ (effort arm × efficiency). Setting it to ${Emax} N: effort arm = \`_load * _a / (_eff / 100 * _max_effort)\` = ${W * a} / (${num(eta / 100)} × ${Emax}) ≈ ${num((W * a) / ((eta / 100) * Emax))} cm. A shorter arm would need too much effort, so round **up**: **${bReq} cm**.\n\nMovement: ${h} × ${bReq} / ${a} ≈ **${num(move)} cm**.\n\nEffort with a ${bReq} cm arm: ${W * a} / (${num(eta / 100)} × ${bReq}) ≈ **${num(Ereal)} N**, which is within the ${Emax} N limit.`,
+      explanation: steps(`Real effort = load × load arm ÷ (effort arm × efficiency); set it to the limit ${Emax} N`, `Effort arm = \`_load * _a / (_eff / 100 * _max_effort)\` = ${W * a} / (${num(eta / 100)} × ${Emax}) ≈ ${num((W * a) / ((eta / 100) * Emax))} cm`, `A shorter arm would need too much effort, so round **up**: **${bReq} cm**`, `Movement = ${h} × ${bReq} / ${a} ≈ **${num(move)} cm**`, `Effort with a ${bReq} cm arm = ${W * a} / (${num(eta / 100)} × ${bReq}) ≈ **${num(Ereal)} N**, within the ${Emax} N limit.`),
       params: { kind, W, a, Emax, eta, bReq, h, move, Ereal },
     };
   }
@@ -236,7 +238,7 @@ function genLevers(difficulty, rng) {
       partNum("ma", "Overall", "Overall mechanical advantage (2 decimal places if needed)", MA, 0.005, "Find lever 2's MA the same way. Levers in series multiply their MAs."),
       partNum("force", "Force", "Cutting force at the jaws, in N (1 decimal place if needed)", F, 0.05, "Cutting force = squeeze force × overall MA."),
     ],
-    explanation: `Lever 1: MA = \`_b1 / _a1\` = ${num(b1)} / ${a1} = **${num(MA1)}**.\n\nLever 2: MA = ${num(b2)} / ${a2} = ${num(b2 / a2)}. Overall MA = ${num(MA1)} × ${num(b2 / a2)} = **${num(MA)}**.\n\nCutting force = \`_effort * _b1 / _a1 * _b2 / _a2\` = ${E} × ${num(MA)} = **${num(F)} N**.`,
+    explanation: steps(`Lever 1: MA = effort arm ÷ load arm = \`_b1 / _a1\` = ${num(b1)} / ${a1} = **${num(MA1)}**`, `Lever 2: MA = ${num(b2)} / ${a2} = ${num(b2 / a2)}`, `Overall MA = ${num(MA1)} × ${num(b2 / a2)} = **${num(MA)}**`, `Cutting force = effort × overall MA = \`_effort * _b1 / _a1 * _b2 / _a2\` = ${E} × ${num(MA)}`, `The cutting force is **${num(F)} N**.`),
     params: { kind, a1, a2, b1, b2, E, MA1, MA, F },
   };
 }
@@ -303,7 +305,7 @@ function genGears(difficulty, rng) {
         prompt: `A driver gear with **${T1} teeth** meshes with a driven gear with **${T2} teeth**. What is the gear ratio ${RATIO_CONV}? Give it as a single number, such as 2.5.`,
         answerType: "number", answer: R, tolerance: 0, ...EXACT,
         given: [{ label: "_driver", value: T1 }, { label: "_driven", value: T2 }],
-        explanation: `Gear ratio = driven teeth ÷ driver teeth = \`_driven / _driver\` = ${T2} / ${T1} = **${num(R)}**, often written ${num(R)} : 1. The driven gear turns ${num(R)} times slower than the driver.`,
+        explanation: steps(`Gear ratio = driven teeth ÷ driver teeth`, `Substitute: \`_driven / _driver\` = ${T2} / ${T1}`, `The ratio is **${num(R)}**, often written ${num(R)} : 1. The driven gear turns ${num(R)} times slower than the driver.`),
         hints: ["Gear ratio = teeth on the driven gear ÷ teeth on the driver gear.", "A ratio above 1 means the output turns slower (and with more torque)."],
         params: { kind, T1, T2, R },
       };
@@ -318,7 +320,7 @@ function genGears(difficulty, rng) {
         prompt: `A driver gear with **${T1} teeth** turns at **${N1} rpm** and meshes with a driven gear with **${T2} teeth**. What is the speed of the driven gear, in rpm?`,
         answerType: "number", answer: N2, tolerance: 0,
         given: [{ label: "_n1", value: N1 }, { label: "_t1", value: T1 }, { label: "_t2", value: T2 }],
-        explanation: `The same number of teeth pass the meshing point on both gears: ${T1} × ${N1} = ${T2} × N₂, so N₂ = \`_n1 * _t1 / _t2\` = ${N1 * T1} / ${T2} = **${N2} rpm**.`,
+        explanation: steps(`The same number of teeth pass the meshing point on both gears: teeth × speed is equal`, `${T1} × ${N1} = ${T2} × N₂, so ${T1 * N1} = ${T2} × N₂`, `Solve for N₂: \`_n1 * _t1 / _t2\` = ${N1 * T1} / ${T2}`, `The driven gear turns at **${N2} rpm**.`),
         hints: ["Teeth × speed is the same for two meshing gears.", "So driven speed = driver speed × driver teeth ÷ driven teeth. A bigger driven gear turns slower."],
         params: { kind, N1, T1, T2, N2 },
       };
@@ -328,7 +330,7 @@ function genGears(difficulty, rng) {
     return {
       prompt: `**${n} gears** are in a row, each meshing with the next. The first gear turns **${start.toLowerCase()}**. Which way does the last gear (gear ${n}) turn?`,
       answerType: "choice", answer: ans, choices: ROT.slice(),
-      explanation: `Each mesh reverses the direction. From gear 1 to gear ${n} there are ${n - 1} meshes, ${(n - 1) % 2 === 1 ? "an odd number, so the last gear turns the opposite way" : "an even number, so the last gear turns the same way"}: **${ans}**.`,
+      explanation: steps(`Each mesh reverses the direction`, `From gear 1 to gear ${n} there are ${n - 1} meshes`, `${(n - 1) % 2 === 1 ? "An odd number of meshes, so the last gear turns the opposite way" : "An even number of meshes, so the last gear turns the same way"}: **${ans}**.`),
       hints: ["When one gear drives another, the second turns the opposite way.", `Count the meshes between gear 1 and gear ${n}.`],
       params: { kind, n, start },
     };
@@ -346,7 +348,7 @@ function genGears(difficulty, rng) {
         prompt: `A motor turns a **${T1}-tooth** driver gear at **${N1} rpm**. The driven gear must turn at **${N2} rpm**. How many teeth must the driven gear have?`,
         answerType: "number", answer: T2, tolerance: 0, ...EXACT,
         given: [{ label: "_n1", value: N1 }, { label: "_t1", value: T1 }, { label: "_n2", value: N2 }],
-        explanation: `Teeth × speed is the same on both gears: ${T1} × ${N1} = T × ${N2}, so T = \`_t1 * _n1 / _n2\` = ${T1 * N1} / ${N2} = **${T2} teeth**.`,
+        explanation: steps(`Teeth × speed is the same on both gears: ${T1} × ${N1} = T × ${N2}`, `So ${T1 * N1} = T × ${N2}`, `Solve for T: \`_t1 * _n1 / _n2\` = ${T1 * N1} / ${N2}`, `The driven gear has **${T2} teeth**.`),
         hints: ["For meshing gears, driver teeth × driver speed = driven teeth × driven speed.", "Rearrange for the driven teeth."],
         params: { kind, N1, T1, N2, T2 },
       };
@@ -371,7 +373,7 @@ function genGears(difficulty, rng) {
           partNum("speed", "Speed", "Speed of the output gear, in rpm", N2, 0, "An idler changes nothing about the overall ratio: only the first and last gears' teeth matter."),
           partChoice("dir", "Direction", "Which way does the output gear turn?", dir, ROT.slice(), `Each mesh reverses the direction. Count the meshes from the driver to the output gear through ${k === 1 ? "the idler" : "both idlers"}.`),
         ],
-        explanation: `Speed: the idler${k === 1 ? "" : "s"} cancel out of the ratio, so N = \`_n1 * _t1 / _t2\` = ${N1} × ${T1} / ${T2} = **${N2} rpm**.\n\nDirection: there are ${k + 1} meshes, ${(k + 1) % 2 === 1 ? "an odd number, so the output turns the opposite way to the driver" : "an even number, so the output turns the same way as the driver"}: **${dir}**.`,
+        explanation: steps(`The idler${k === 1 ? "" : "s"} cancel out of the speed ratio, so only the two end gears count`, `Speed: \`_n1 * _t1 / _t2\` = ${N1} × ${T1} / ${T2} = **${N2} rpm**`, `Count the meshes: there are ${k + 1}, each reversing the direction`, `${(k + 1) % 2 === 1 ? "An odd number, so the output turns the opposite way to the driver" : "An even number, so the output turns the same way as the driver"}: **${dir}**.`),
         params: { kind, N1, T1, T2, idlers, N2, start },
       };
     }
@@ -384,7 +386,7 @@ function genGears(difficulty, rng) {
       prompt: `A motor applies a torque of **${Tin} N·m** to a driver gear with **${T1} teeth**, which meshes with a driven gear with **${T2} teeth**. Ignoring friction, what torque does the driven gear's shaft deliver, in N·m? Give the answer to 1 decimal place if needed.`,
       answerType: "number", answer: Tout, tolerance: 0.05,
       given: [{ label: "_torque_in", value: Tin }, { label: "_t1", value: T1 }, { label: "_t2", value: T2 }],
-      explanation: `Gear ratio = ${T2} / ${T1} = ${num(T2 / T1)}. The driven gear turns slower by that factor, so (with no losses) its torque is larger by the same factor: \`_torque_in * _t2 / _t1\` = ${Tin} × ${num(T2 / T1)} = **${num(Tout)} N·m**.`,
+      explanation: steps(`Gear ratio = driven teeth ÷ driver teeth = ${T2} / ${T1} = ${num(T2 / T1)}`, `The driven gear turns slower by that factor, so with no losses its torque is larger by the same factor`, `Output torque = input torque × ratio = \`_torque_in * _t2 / _t1\` = ${Tin} × ${num(T2 / T1)}`, `The output torque is **${num(Tout)} N·m**.`),
       hints: ["Find the gear ratio: driven teeth ÷ driver teeth.", "With no losses, power in = power out, so torque goes up by the same factor as speed goes down."],
       params: { kind, Tin, T1, T2, Tout },
     };
@@ -407,7 +409,7 @@ function genGears(difficulty, rng) {
           partNum("ratio", "Ratio", `Overall gear ratio, motor speed ÷ output speed (2 decimal places if needed)`, R, 0.005, "Find each stage's ratio (driven teeth ÷ driver teeth) and multiply them."),
           partNum("speed", "Speed", "Speed of the output gear D, in rpm (1 decimal place)", N, 0.05, "Output speed = motor speed ÷ overall ratio."),
         ],
-        explanation: `Stage 1: ${TB} / ${TA} = ${num(TB / TA)}. Stage 2: ${TD} / ${TC} = ${num(TD / TC)}. Overall ratio = \`_tb / _ta * _td / _tc\` = **${num(R)}**.\n\nOutput speed = ${N1} / ${num(R)} ≈ **${num(N)} rpm**.`,
+        explanation: steps(`Stage 1 ratio = ${TB} / ${TA} = ${num(TB / TA)}`, `Stage 2 ratio = ${TD} / ${TC} = ${num(TD / TC)}`, `Overall ratio = the product = \`_tb / _ta * _td / _tc\` = **${num(R)}**`, `Output speed = input speed ÷ ratio = ${N1} / ${num(R)}`, `The output turns at about **${num(N)} rpm**.`),
         params: { kind, TA, TB, TC, TD, N1, R, N },
       };
     }
@@ -425,7 +427,7 @@ function genGears(difficulty, rng) {
         partNum("speed", "Speed", "Output speed, in rpm", N2, 0, "Friction does not change the speed: teeth × speed is the same on both gears."),
         partNum("torque", "Torque", "Output torque, in N·m (1 decimal place)", Tout, 0.05, "Ideal output torque = input torque × gear ratio. Friction reduces it: multiply by the efficiency as a decimal."),
       ],
-      explanation: `Speed: \`_n1 * _t1 / _t2\` = ${N1} × ${T1} / ${T2} = **${N2} rpm** (losses do not change speed).\n\nTorque: ratio = ${T2} / ${T1} = ${num(T2 / T1)}. Output torque = \`_torque_in * _t2 / _t1 * _eff / 100\` = ${Tin} × ${num(T2 / T1)} × ${num(eta / 100)} ≈ **${num(Tout)} N·m**.`,
+      explanation: steps(`Speed: \`_n1 * _t1 / _t2\` = ${N1} × ${T1} / ${T2} = **${N2} rpm** (losses do not change speed)`, `Gear ratio = ${T2} / ${T1} = ${num(T2 / T1)}`, `Ideal torque = input torque × ratio, then × efficiency for the losses`, `Output torque = \`_torque_in * _t2 / _t1 * _eff / 100\` = ${Tin} × ${num(T2 / T1)} × ${num(eta / 100)}`, `The output torque is about **${num(Tout)} N·m**.`),
       params: { kind, N1, T1, T2, Tin, eta, N2, Tout },
     };
   }
@@ -457,7 +459,7 @@ function genGears(difficulty, rng) {
         partChoice("pair", "Gear pair", "Which pair gives that speed? (motor gear → shaft gear)", labels[0], rng.shuffle(labels), "Check each pair: driven teeth ÷ driver teeth must equal the ratio you found. Watch the order: the first number is the motor gear."),
         partNum("torque", "Torque", "Torque at the machine shaft, in N·m (1 decimal place)", Tout, 0.05, "Output torque = motor torque × ratio × efficiency (as a decimal)."),
       ],
-      explanation: `Ratio = input speed ÷ output speed = \`_n1 / _n2\` = ${N1} / ${N2} = **${num(R)}**.\n\nThe pair with driven ÷ driver = ${num(R)} is **${labels[0]}**. (Swapping the gears would speed the shaft up instead.)\n\nTorque = \`_torque_in * _n1 / _n2 * _eff / 100\` = ${Tm} × ${num(R)} × ${num(eta / 100)} ≈ **${num(Tout)} N·m**.`,
+      explanation: steps(`Ratio = input speed ÷ output speed = \`_n1 / _n2\` = ${N1} / ${N2} = **${num(R)}**`, `The pair with driven ÷ driver = ${num(R)} is **${labels[0]}** (swapping the gears would speed the shaft up instead)`, `Output torque = input torque × ratio × efficiency`, `Substitute: \`_torque_in * _n1 / _n2 * _eff / 100\` = ${Tm} × ${num(R)} × ${num(eta / 100)}`, `The output torque is about **${num(Tout)} N·m**.`),
       params: { kind, R, N1, N2, Tm, eta, Tout },
     };
   }
@@ -481,7 +483,7 @@ function genGears(difficulty, rng) {
       partNum("td", "Teeth on D", "Number of teeth gear D needs", TD, 0, "C turns at the shaft speed. Use teeth × speed being equal for C and D, and solve for D's teeth.", EXACT),
       partChoice("dir", "Direction", "Which way does the output gear D turn?", dir, ROT.slice(), `Gears on one shaft turn the same way; each mesh reverses. Count the meshes from A to D${idler ? ", including both meshes through the idler" : ""}.`),
     ],
-    explanation: `Shaft speed: \`_n1 * _ta / _tb\` = ${N1} × ${TA} / ${TB} = **${NB} rpm**. C turns at this speed too.\n\nTeeth on D: ${TC} × ${NB} = T × ${Nout}, so T = \`_tc * _n1 * _ta / _tb / _n_out\` = ${TC * NB} / ${Nout} = **${TD} teeth**.${idler ? " (The idler does not change the speed.)" : ""}\n\nDirection: A → B reverses (anticlockwise), C turns with B, then ${idler ? "C → idler → D is two more reversals" : "C → D reverses once more"}. That is ${meshes} meshes in all, so D turns **${dir.toLowerCase()}**.`,
+    explanation: steps(`Shaft speed = \`_n1 * _ta / _tb\` = ${N1} × ${TA} / ${TB} = **${NB} rpm**; C turns at this speed too`, `Teeth × speed is equal for C and D: ${TC} × ${NB} = T × ${Nout}${idler ? " (the idler does not change the speed)" : ""}`, `Solve for T: \`_tc * _n1 * _ta / _tb / _n_out\` = ${TC * NB} / ${Nout} = **${TD} teeth**`, `Direction: A → B reverses (anticlockwise), C turns with B, then ${idler ? "C → idler → D is two more reversals" : "C → D reverses once more"}`, `That is ${meshes} meshes in all, so D turns **${dir.toLowerCase()}**.`),
     params: { kind, N1, TA, TB, TC, NB, TD, Nout, idler },
   };
 }
@@ -549,7 +551,7 @@ function genPulleys(difficulty, rng) {
         prompt: `A pulley system has **${n} sections of rope** supporting the moving pulley block. ${IDEAL_PULLEY} What effort is needed to lift a load of **${W} N**, in N?`,
         answerType: "number", answer: E, tolerance: 0,
         given: [{ label: "_load", value: W }, { label: "_n", value: n }],
-        explanation: `The ${n} supporting sections share the load equally, so MA = ${n}. Effort = \`_load / _n\` = ${W} / ${n} = **${E} N**.`,
+        explanation: steps(`The ${n} supporting sections share the load equally, so MA = ${n}`, `Effort = load ÷ n = \`_load / _n\` = ${W} / ${n}`, `The effort is **${E} N**.`),
         hints: ["In an ideal pulley system, the load is shared equally between the rope sections holding up the moving block.", "So MA = the number of supporting sections, and effort = load ÷ MA."],
         params: { kind, n, W, E },
       };
@@ -560,7 +562,7 @@ function genPulleys(difficulty, rng) {
         prompt: `A pulley system has **${n} sections of rope** supporting the moving pulley block. To raise the load by **${h} cm**, how much rope must be pulled through, in cm?`,
         answerType: "number", answer: pulled, tolerance: 0,
         given: [{ label: "_n", value: n }, { label: "_h", value: h }],
-        explanation: `Each of the ${n} supporting sections must shorten by ${h} cm, so the velocity ratio is ${n}: rope pulled = \`_n * _h\` = **${pulled} cm**.`,
+        explanation: steps(`Each of the ${n} supporting sections must shorten by ${h} cm, so the velocity ratio is ${n}`, `Rope pulled = \`_n * _h\` = ${n} × ${h}`, `The rope pulled is **${pulled} cm**.`),
         hints: ["When the block rises, every supporting rope section gets shorter by that same amount.", "So velocity ratio = number of supporting sections. Multiply the rise by it."],
         params: { kind, n, h, pulled },
       };
@@ -574,7 +576,7 @@ function genPulleys(difficulty, rng) {
       prompt: `In a belt drive, the driver pulley has a diameter of **${D1} mm** and turns at **${N1} rpm**. The driven pulley has a diameter of **${D2} mm**. The belt does not slip. What is the speed of the driven pulley, in rpm?`,
       answerType: "number", answer: N2, tolerance: 0,
       given: [{ label: "_n1", value: N1 }, { label: "_d1", value: D1 }, { label: "_d2", value: D2 }],
-      explanation: `The belt moves at one speed over both pulleys, so diameter × speed is the same: ${D1} × ${N1} = ${D2} × N₂, so N₂ = \`_n1 * _d1 / _d2\` = **${N2} rpm**.`,
+      explanation: steps(`The belt moves at one speed over both pulleys, so diameter × speed is the same`, `${D1} × ${N1} = ${D2} × N₂, so ${D1 * N1} = ${D2} × N₂`, `Solve for N₂: \`_n1 * _d1 / _d2\` = ${D1 * N1} / ${D2}`, `The second pulley turns at **${N2} rpm**.`),
       hints: ["The belt runs at the same speed round both pulleys, so diameter × rpm is the same for both.", "A bigger driven pulley turns slower."],
       params: { kind, N1, D1, D2, N2 },
     };
@@ -592,7 +594,7 @@ function genPulleys(difficulty, rng) {
         prompt: `A pulley system has **${n} sections of rope** supporting the load. Because of friction and the weight of the moving block, an effort of **${E} N** is needed to lift a load of **${W} N**. What is the efficiency of the system, as a percentage? Round to 1 decimal place.`,
         answerType: "number", answer: pct, tolerance: 0.05,
         given: [{ label: "_load", value: W }, { label: "_effort", value: E }, { label: "_n", value: n }],
-        explanation: `MA = \`_load / _effort\` = ${W} / ${E} = ${num(W / E)}. VR = number of supporting sections = ${n}. Efficiency = MA ÷ VR × 100 = \`_load / _effort / _n * 100\` ≈ **${num(pct)} %**.`,
+        explanation: steps(`MA = load ÷ effort = \`_load / _effort\` = ${W} / ${E} = ${num(W / E)}`, `VR = number of supporting sections = ${n}`, `Efficiency = MA ÷ VR × 100 = \`_load / _effort / _n * 100\``, `The efficiency is about **${num(pct)} %**.`),
         hints: ["Velocity ratio = the number of supporting rope sections.", "Mechanical advantage = load ÷ effort. Efficiency = MA ÷ VR × 100."],
         params: { kind, n, W, E, pct },
       };
@@ -607,7 +609,7 @@ function genPulleys(difficulty, rng) {
         prompt: `A block and tackle with **${n} supporting rope sections** is **${eta}%** efficient. What effort is needed to lift a mass of **${m} kg**, in N? Take g = 10 N/kg. Round to 1 decimal place.`,
         answerType: "number", answer: E, tolerance: 0.05,
         given: [{ label: "_mass", value: m }, { label: "_n", value: n }, { label: "_eff", value: eta }],
-        explanation: `Load = ${m} × 10 = ${m * G} N. Ideal effort = ${m * G} / ${n} = ${num((m * G) / n)} N. Real effort = \`_mass * 10 / _n / (_eff / 100)\` = ${num((m * G) / n)} / ${num(eta / 100)} ≈ **${num(E)} N**.`,
+        explanation: steps(`Load = mass × g = ${m} × 10 = ${m * G} N`, `Ideal effort = load ÷ n = ${m * G} / ${n} = ${num((m * G) / n)} N`, `Real effort = ideal ÷ efficiency = \`_mass * 10 / _n / (_eff / 100)\` = ${num((m * G) / n)} / ${num(eta / 100)}`, `The real effort is about **${num(E)} N**.`),
         hints: ["Turn the mass into a weight first (× g).", "Ideal effort = load ÷ number of supporting sections.", "Friction means more effort: divide by the efficiency as a decimal."],
         params: { kind, m, n, eta, E },
       };
@@ -621,7 +623,7 @@ function genPulleys(difficulty, rng) {
       prompt: `A motor turns at **${N1} rpm** with a **${D1} mm** pulley on its shaft. A belt drives a pulley on a machine that must turn at **${N2} rpm**. The belt does not slip. What diameter must the machine's pulley have, in mm?`,
       answerType: "number", answer: D2, tolerance: 0, ...EXACT,
       given: [{ label: "_n1", value: N1 }, { label: "_d1", value: D1 }, { label: "_n2", value: N2 }],
-      explanation: `Diameter × speed is the same on both pulleys: ${D1} × ${N1} = D × ${N2}, so D = \`_d1 * _n1 / _n2\` = ${D1 * N1} / ${N2} = **${D2} mm**.`,
+      explanation: steps(`Diameter × speed is the same on both pulleys: ${D1} × ${N1} = D × ${N2}`, `So ${D1 * N1} = D × ${N2}`, `Solve for D: \`_d1 * _n1 / _n2\` = ${D1 * N1} / ${N2}`, `The second pulley's diameter is **${D2} mm**.`),
       hints: ["The belt speed is the same at both pulleys, so diameter × rpm is the same for both.", "Rearrange for the machine pulley's diameter."],
       params: { kind, N1, D1, N2, D2 },
     };
@@ -647,7 +649,7 @@ function genPulleys(difficulty, rng) {
           partNum("rope", "Rope pulled", "Length of rope pulled through, in m", pulled, 0.005, "Each supporting section shortens by the height the load rises."),
           partNum("eff", "Efficiency", "Efficiency, as a % (1 decimal place)", pct, 0.05, "Efficiency = work out ÷ work in = (load × height) ÷ (effort × rope pulled), × 100."),
         ],
-        explanation: `Load = ${m} × 10 = ${W} N. MA = \`_mass * 10 / _effort\` = ${W} / ${E} = **${num(MA)}**.\n\nRope pulled = \`_n * _h\` = ${n} × ${num(h)} = **${num(pulled)} m**.\n\nEfficiency = (${W} × ${num(h)}) ÷ (${E} × ${num(pulled)}) × 100 = MA ÷ VR × 100 = ${num(MA)} / ${n} × 100 ≈ **${num(pct)} %**.`,
+        explanation: steps(`Load = mass × g = ${m} × 10 = ${W} N`, `MA = load ÷ effort = \`_mass * 10 / _effort\` = ${W} / ${E} = **${num(MA)}**`, `Rope pulled = \`_n * _h\` = ${n} × ${num(h)} = **${num(pulled)} m**`, `Efficiency = work out ÷ work in × 100 = (${W} × ${num(h)}) ÷ (${E} × ${num(pulled)}) × 100`, `This equals MA ÷ VR × 100 = ${num(MA)} / ${n} × 100, about **${num(pct)} %**.`),
         params: { kind, m, n, E, h, W, MA, pct, pulled },
       };
     }
@@ -667,7 +669,7 @@ function genPulleys(difficulty, rng) {
         partNum("speed", "Machine speed", "Speed of the machine shaft, in rpm", N3, 0, "The two pulleys on the countershaft turn together, so start the second belt from the countershaft's speed."),
         partNum("ratio", "Overall ratio", "Overall speed ratio (motor rpm ÷ machine rpm), 2 decimal places", ratio, 0.005, "Divide the motor speed by the machine speed you found."),
       ],
-      explanation: `Countershaft: \`_n1 * _d1 / _d2\` = ${N1} × ${D1} / ${D2} = **${N2} rpm**.\n\nMachine shaft: ${N2} × ${D3} / ${D4} = **${N3} rpm**.\n\nOverall ratio = ${N1} / ${N3} ≈ **${num(ratio)}** (the same as ${D2} × ${D4} ÷ (${D1} × ${D3})).`,
+      explanation: steps(`Countershaft: speed × diameter is equal across a belt, \`_n1 * _d1 / _d2\` = ${N1} × ${D1} / ${D2} = **${N2} rpm**`, `Machine shaft: ${N2} × ${D3} / ${D4} = **${N3} rpm**`, `Overall ratio = input speed ÷ output speed = ${N1} / ${N3}`, `The ratio is about **${num(ratio)}** (the same as ${D2} × ${D4} ÷ (${D1} × ${D3})).`),
       params: { kind, N1, D1, D2, D3, D4, N2, N3, ratio },
     };
   }
@@ -695,7 +697,7 @@ function genPulleys(difficulty, rng) {
         partNum("rope", "Rope pulled", `With that many sections, how much rope must be pulled to raise the load ${num(h)} m? In m`, n * h, 0.005, "Every supporting section shortens by the height the load rises."),
         partNum("effort", "Effort", "Effort actually needed with that many sections, in N (1 decimal place)", E, 0.05, "Ideal effort = load ÷ sections. Divide by the efficiency as a decimal."),
       ],
-      explanation: `Load = ${m} × 10 = ${W} N. Sections needed: \`_mass * 10 / (_eff / 100 * _max_effort)\` = ${W} / (${num(eta / 100)} × ${Emax}) ≈ ${num(W / ((eta / 100) * Emax))}. A part of a rope section is impossible and fewer would need too much effort, so round **up**: **${n} sections**.\n\nRope pulled = ${n} × ${num(h)} = **${num(n * h)} m**.\n\nEffort = ${W} / (${n} × ${num(eta / 100)}) ≈ **${num(E)} N**, within the ${Emax} N limit.`,
+      explanation: steps(`Load = mass × g = ${m} × 10 = ${W} N`, `Sections needed = \`_mass * 10 / (_eff / 100 * _max_effort)\` = ${W} / (${num(eta / 100)} × ${Emax}) ≈ ${num(W / ((eta / 100) * Emax))}`, `A part of a rope section is impossible and fewer would need too much effort, so round **up**: **${n} sections**`, `Rope pulled = ${n} × ${num(h)} = **${num(n * h)} m**`, `Effort = load ÷ (n × efficiency) = ${W} / (${n} × ${num(eta / 100)}) ≈ **${num(E)} N**, within the ${Emax} N limit.`),
       params: { kind, m, Emax, eta, W, n, h, E },
     };
   }
@@ -717,7 +719,7 @@ function genPulleys(difficulty, rng) {
       partNum("belt", "Belt speed", "Speed of the belt, in m/s (2 decimal places)", vb, 0.005, "Belt speed = π × D (in m) × rpm ÷ 60, using either pulley."),
       partChoice("ok", "Within rating", "Is the belt within its speed rating?", ok, ["Yes", "No"], `Compare your belt speed with the ${Vmax} m/s rating.`),
     ],
-    explanation: `Pulley: \`_d1 * _n1 / _n2\` = ${D1 * N1} / ${N2} = **${D2} mm**.\n\nBelt speed = \`pi * _d1 / 1000 * _n1 / 60\` = π × ${num(D1 / 1000)} × ${N1} / 60 ≈ **${num(vb)} m/s**.\n\n${num(vb)} m/s is ${ok === "Yes" ? "within" : "above"} the ${Vmax} m/s rating: **${ok}**.`,
+    explanation: steps(`Diameter × speed is equal for the two pulleys: \`_d1 * _n1 / _n2\` = ${D1 * N1} / ${N2} = **${D2} mm**`, `Belt speed = π × D × rpm ÷ 60, with D in metres: \`pi * _d1 / 1000 * _n1 / 60\` = π × ${num(D1 / 1000)} × ${N1} / 60 ≈ **${num(vb)} m/s**`, `Compare with the rating: ${num(vb)} m/s is ${ok === "Yes" ? "within" : "above"} ${Vmax} m/s, so **${ok}**.`),
     params: { kind, N1, D1, D2, N2, vb, Vmax },
   };
 }
@@ -785,7 +787,7 @@ function genPower(difficulty, rng) {
         prompt: `A shaft turns at **${N} rpm**. What is its angular speed, in rad/s? Round to 2 decimal places.`,
         answerType: "number", answer: w, tolerance: 0.005,
         given: [{ label: "_rpm", value: N }],
-        explanation: `One revolution is 2π radians and one minute is 60 s: ω = \`2 * pi * _rpm / 60\` = 2π × ${N} / 60 ≈ **${num(w)} rad/s**.`,
+        explanation: steps(`One revolution is 2π radians and one minute is 60 s`, `ω = 2π × rpm ÷ 60 = \`2 * pi * _rpm / 60\` = 2π × ${N} / 60`, `ω is about **${num(w)} rad/s**.`),
         hints: ["One revolution = 2π radians.", "rpm counts revolutions per minute: divide by 60 for per second."],
         params: { kind, N, w },
       };
@@ -796,7 +798,7 @@ function genPower(difficulty, rng) {
         prompt: `A shaft transmits a torque of **${T} N·m** while turning at **${w} rad/s**. What power does it transmit, in W?`,
         answerType: "number", answer: P, tolerance: 0,
         given: [{ label: "_torque", value: T }, { label: "_omega", value: w }],
-        explanation: `Power = torque × angular speed: P = \`_torque * _omega\` = ${T} × ${w} = **${P} W**.`,
+        explanation: steps(`Power = torque × angular speed`, `P = \`_torque * _omega\` = ${T} × ${w}`, `The power is **${P} W**.`),
         hints: ["Power = torque × angular speed (P = Tω).", "N·m × rad/s gives W."],
         params: { kind, T, w, P },
       };
@@ -805,7 +807,7 @@ function genPower(difficulty, rng) {
       prompt: `A shaft transmits **${P} W** while turning at **${w} rad/s**. What torque does it carry, in N·m?`,
       answerType: "number", answer: T, tolerance: 0,
       given: [{ label: "_power", value: P }, { label: "_omega", value: w }],
-      explanation: `P = Tω, so T = \`_power / _omega\` = ${P} / ${w} = **${T} N·m**.`,
+      explanation: steps(`Rearrange P = Tω for the torque: T = P ÷ ω`, `T = \`_power / _omega\` = ${P} / ${w}`, `The torque is **${T} N·m**.`),
       hints: ["Power = torque × angular speed. Rearrange for the torque."],
       params: { kind, T, w, P },
     };
@@ -823,7 +825,7 @@ function genPower(difficulty, rng) {
         prompt: `A shaft carries a torque of **${T} N·m** at **${N} rpm**. What power does it transmit, in kW? Round to 2 decimal places.`,
         answerType: "number", answer: P, tolerance: 0.005,
         given: [{ label: "_torque", value: T }, { label: "_rpm", value: N }],
-        explanation: `ω = 2π × ${N} / 60 ≈ ${num((TWO_PI * N) / 60)} rad/s. P = Tω = \`_torque * 2 * pi * _rpm / 60 / 1000\` ≈ ${num((T * TWO_PI * N) / 60)} W ≈ **${num(P)} kW**.`,
+        explanation: steps(`ω = 2π × rpm ÷ 60 = 2π × ${N} / 60 ≈ ${num((TWO_PI * N) / 60)} rad/s`, `P = Tω = \`_torque * 2 * pi * _rpm / 60 / 1000\` ≈ ${num((T * TWO_PI * N) / 60)} W`, `Convert to kW (÷ 1000): about **${num(P)} kW**.`),
         hints: ["Turn rpm into rad/s first: × 2π ÷ 60.", "P = torque × ω gives watts; divide by 1000 for kW."],
         params: { kind, T, N, P },
       };
@@ -838,7 +840,7 @@ function genPower(difficulty, rng) {
         prompt: `An electric motor is rated at **${num(P)} kW** at **${N} rpm**. What torque does it give at full power, in N·m? Round to 2 decimal places.`,
         answerType: "number", answer: T, tolerance: 0.005,
         given: [{ label: "_power_kw", value: P }, { label: "_rpm", value: N }],
-        explanation: `ω = 2π × ${N} / 60 ≈ ${num((TWO_PI * N) / 60)} rad/s. T = P ÷ ω = \`_power_kw * 1000 / (2 * pi * _rpm / 60)\` = ${num(P * 1000)} / ${num((TWO_PI * N) / 60)} ≈ **${num(T)} N·m**.`,
+        explanation: steps(`ω = 2π × rpm ÷ 60 = 2π × ${N} / 60 ≈ ${num((TWO_PI * N) / 60)} rad/s`, `Power in W: ${num(P)} kW × 1000 = ${num(P * 1000)} W`, `T = P ÷ ω = \`_power_kw * 1000 / (2 * pi * _rpm / 60)\` = ${num(P * 1000)} / ${num((TWO_PI * N) / 60)}`, `The torque is about **${num(T)} N·m**.`),
         hints: ["Convert kW to W, and rpm to rad/s (× 2π ÷ 60).", "P = Tω, so T = P ÷ ω."],
         params: { kind, P, N, T },
       };
@@ -856,7 +858,7 @@ function genPower(difficulty, rng) {
         partNum("out", "Output", "Output power, in kW (2 decimal places if needed)", out, 0.005, "Output power = input power × efficiency (as a decimal)."),
         partNum("lost", "Lost", "Power lost (as heat and noise), in kW (2 decimal places if needed)", lost, 0.005, "What goes in either comes out or is lost."),
       ],
-      explanation: `Output = \`_power_in * _eff / 100\` = ${num(Pin)} × ${num(eta / 100)} = **${num(out)} kW**.\n\nLost = ${num(Pin)} − ${num(out)} = **${num(lost)} kW**.`,
+      explanation: steps(`Output power = input power × efficiency = \`_power_in * _eff / 100\` = ${num(Pin)} × ${num(eta / 100)} = **${num(out)} kW**`, `Power lost = input − output = ${num(Pin)} − ${num(out)}`, `The lost power is **${num(lost)} kW**.`),
       params: { kind, Pin, eta, out, lost },
     };
   }
@@ -887,7 +889,7 @@ function genPower(difficulty, rng) {
           partNum("out", "Output", "Power reaching the machine, in kW (2 decimal places)", out, 0.005, "Output power = input power × overall efficiency."),
           partNum("lost", "Lost", "Total power lost, in kW (2 decimal places)", lost, 0.005, "Lost = input − output."),
         ],
-        explanation: `Overall efficiency = ${etas.map((e) => num(e / 100)).join(" × ")} = ${num(overall / 100)}, so **${num(overall)} %**. (Not the sum or average of the losses.)\n\nOutput = ${num(Pin)} × ${num(overall / 100)} ≈ **${num(out)} kW**.\n\nLost = ${num(Pin)} − ${num(out)} = **${num(lost)} kW**.`,
+        explanation: steps(`Overall efficiency = the product of the stages: ${etas.map((e) => num(e / 100)).join(" × ")} = ${num(overall / 100)}, so **${num(overall)} %** (not the sum or average of the losses)`, `Output = ${num(Pin)} × ${num(overall / 100)} ≈ **${num(out)} kW**`, `Lost = ${num(Pin)} − ${num(out)} = **${num(lost)} kW**.`),
         params: { kind, etas, Pin, overall, out, lost },
       };
     }
@@ -909,7 +911,7 @@ function genPower(difficulty, rng) {
         partNum("power", "Power", "Output power, in kW (2 decimal places if needed)", Pout, 0.005, "Output power = input power × efficiency."),
         partNum("torque", "Torque", "Output torque, in N·m (1 decimal place)", Tout, 0.05, "T = P ÷ ω: output power in W, and output speed in rad/s (× 2π ÷ 60)."),
       ],
-      explanation: `Output speed = \`_rpm / _ratio\` = ${N1} / ${R} = **${Nout} rpm**.\n\nOutput power = \`_power_kw * _eff / 100\` = ${num(P)} × ${num(eta / 100)} = **${num(Pout)} kW**.\n\nω = 2π × ${Nout} / 60 ≈ ${num((TWO_PI * Nout) / 60)} rad/s. Torque = ${num(Pout * 1000)} / ${num((TWO_PI * Nout) / 60)} ≈ **${num(Tout)} N·m**.`,
+      explanation: steps(`Output speed = input speed ÷ ratio = \`_rpm / _ratio\` = ${N1} / ${R} = **${Nout} rpm**`, `Output power = \`_power_kw * _eff / 100\` = ${num(P)} × ${num(eta / 100)} = **${num(Pout)} kW**`, `ω = 2π × ${Nout} / 60 ≈ ${num((TWO_PI * Nout) / 60)} rad/s`, `Power in W: ${num(Pout)} × 1000 = ${num(Pout * 1000)} W`, `Torque = P ÷ ω = ${num(Pout * 1000)} / ${num((TWO_PI * Nout) / 60)} ≈ **${num(Tout)} N·m**.`),
       params: { kind, P, N1, R, eta, Nout, Pout, Tout },
     };
   }
@@ -940,7 +942,7 @@ function genPower(difficulty, rng) {
         partNum("power", "Power", "Motor power needed, in kW (2 decimal places)", Pin, 0.005, "Power at the drum = T × ω (ω in rad/s). The motor must also cover the gearbox losses: divide by the efficiency."),
         partChoice("motor", "Motor", "Smallest standard motor that is enough", pick, opts, "Take the first standard size at or above the power you found, never one below."),
       ],
-      explanation: `Motor speed = \`_rpm * _ratio\` = ${Nout} × ${R} = **${Nm} rpm**.\n\nPower at the drum = \`_torque * 2 * pi * _rpm / 60\` ≈ ${num((Tout * TWO_PI * Nout) / 60)} W. Motor power = that ÷ ${num(eta / 100)} ≈ ${num((Tout * TWO_PI * Nout) / 60 / (eta / 100))} W ≈ **${num(Pin)} kW**.\n\nThe smallest standard size at or above it is **${pick}**.`,
+      explanation: steps(`Motor speed = drum speed × ratio = \`_rpm * _ratio\` = ${Nout} × ${R} = **${Nm} rpm**`, `Power at the drum = T × ω = \`_torque * 2 * pi * _rpm / 60\` ≈ ${num((Tout * TWO_PI * Nout) / 60)} W`, `Motor power = that ÷ efficiency = ${num((Tout * TWO_PI * Nout) / 60)} / ${num(eta / 100)} ≈ ${num((Tout * TWO_PI * Nout) / 60 / (eta / 100))} W ≈ **${num(Pin)} kW**`, `The smallest standard size at or above it is **${pick}**.`),
       params: { kind, Tout, Nout, R, eta, Nm, Pin },
     };
   }
@@ -963,7 +965,7 @@ function genPower(difficulty, rng) {
       partNum("torque", "Torque", "Output shaft torque, in N·m (1 decimal place)", Tout, 0.05, "Torque is multiplied by each stage's ratio and by each stage's efficiency."),
       partNum("eff", "Efficiency", "Overall efficiency, as a % (2 decimal places if needed)", eff, 0.005, "Efficiencies in series multiply."),
     ],
-    explanation: `Belt ratio = ${D2} / ${D1} = ${num(D2 / D1)}; gear ratio = ${T2} / ${T1} = ${num(T2 / T1)}; overall ratio = ${num((D2 / D1) * (T2 / T1))}.\n\nSpeed = \`_n1 * _d1 / _d2 * _t1 / _t2\` = ${N1} / ${num((D2 / D1) * (T2 / T1))} ≈ **${num(Nout)} rpm**.\n\nTorque = \`_torque_in * _d2 / _d1 * _t2 / _t1 * _eff_belt / 100 * _eff_gear / 100\` = ${Tm} × ${num((D2 / D1) * (T2 / T1))} × ${num(etaB / 100)} × ${num(etaG / 100)} ≈ **${num(Tout)} N·m**.\n\nOverall efficiency = ${num(etaB / 100)} × ${num(etaG / 100)} = ${num(eff / 100)} = **${num(eff)} %**.`,
+    explanation: steps(`Belt ratio = ${D2} / ${D1} = ${num(D2 / D1)}; gear ratio = ${T2} / ${T1} = ${num(T2 / T1)}; overall ratio = ${num((D2 / D1) * (T2 / T1))}`, `Speed = input ÷ ratio = \`_n1 * _d1 / _d2 * _t1 / _t2\` = ${N1} / ${num((D2 / D1) * (T2 / T1))} ≈ **${num(Nout)} rpm**`, `Torque = input × ratio × both efficiencies = \`_torque_in * _d2 / _d1 * _t2 / _t1 * _eff_belt / 100 * _eff_gear / 100\``, `Substitute: ${Tm} × ${num((D2 / D1) * (T2 / T1))} × ${num(etaB / 100)} × ${num(etaG / 100)} ≈ **${num(Tout)} N·m**`, `Overall efficiency = ${num(etaB / 100)} × ${num(etaG / 100)} = ${num(eff / 100)}, which is **${num(eff)} %**.`),
     params: { kind, N1, Tm, D1, D2, T1, T2, etaB, etaG, Nout, Tout, eff },
   };
 }

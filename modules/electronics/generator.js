@@ -14,6 +14,8 @@ const num = (n) => fmtNum(n, 4);
 const rk = (x, k) => roundTo(x, k);
 const isTie = (x, k) => isHalfStep(x, k, 1e-4);
 const EXACT = { fuzzyNumber: 0 };
+// Numbered worked solution: one operation per step (markdown list).
+const steps = (...s) => s.map((t, i) => `${i + 1}. ${t}`).join("\n");
 
 // Redraw until `fn` returns a truthy draw.
 function redraw(fn) {
@@ -72,7 +74,7 @@ function genCodes(difficulty, rng) {
       return {
         prompt: `A 4-band resistor has the colour bands **${bandText(b)}**, ${BAND_ORDER}. What is its resistance, in Ω? Give the full number of ohms, without a k or M prefix.`,
         answerType: "number", answer: v, tolerance: 0, ...EXACT,
-        explanation: `Digits: ${digitsRead(b, 2)}, so ${n}. Multiplier: ${b[2]} = ${multText(exp)}. Value = ${n} ${multText(exp)} = **${v} Ω** (${ohms(v)}). The ${b[3]} band is the tolerance, ±${tol}%; it does not change the value.`,
+        explanation: steps(`Read the digit bands: ${digitsRead(b, 2)}, so the digits make ${n}`, `Multiplier band ${b[2]} = ${multText(exp)}`, `Value = ${n} ${multText(exp)} = **${v} Ω** (${ohms(v)})`, `The ${b[3]} band is the tolerance, ±${tol}%; it does not change the value.`),
         hints: ["The first two bands are digits. The third band is the multiplier: its digit is the number of zeros to add.", "The last band is the tolerance; it does not change the value."],
         params: { kind, bands: b },
       };
@@ -85,7 +87,7 @@ function genCodes(difficulty, rng) {
       return {
         prompt: `In the resistor colour code, which colour stands for the digit **${d}**?`,
         answerType: "choice", answer: COLOURS[d], choices,
-        explanation: `The code is ${COLOURS.map((c, i) => `${i} ${c}`).join(", ")}. So ${d} is **${COLOURS[d]}**.`,
+        explanation: steps(`The digit colours in order are ${COLOURS.map((c, i) => `${i} ${c}`).join(", ")}`, `Digit ${d} is **${COLOURS[d]}**.`),
         hints: [hint],
         params: { kind, d },
       };
@@ -95,7 +97,7 @@ function genCodes(difficulty, rng) {
     return {
       prompt: `The last (tolerance) band of a 4-band resistor is **${colour}**. What tolerance does it mark?`,
       answerType: "choice", answer: `±${t}%`, choices: rng.shuffle(["±1%", "±2%", "±5%", "±10%"]),
-      explanation: `On 4-band resistors: brown ±1%, red ±2%, gold ±5%, silver ±10%. So ${colour} is **±${t}%**.`,
+      explanation: steps(`Tolerance colours on 4-band resistors: brown ±1%, red ±2%, gold ±5%, silver ±10%`, `${colour} is **±${t}%**.`),
       hints: ["The two metallic colours mark the looser tolerances; brown and red mark tighter ones.", "A coloured tolerance band means the same percentage as that colour's digit. Of the metals, gold is the tighter."],
       params: { kind, colour },
     };
@@ -109,7 +111,7 @@ function genCodes(difficulty, rng) {
       return {
         prompt: `A 4-band resistor has the colour bands **${bandText(b)}**, ${BAND_ORDER}. What is its resistance? Give the answer in kΩ (1 kΩ = 1000 Ω).`,
         answerType: "number", answer: rk(v / 1000, 6), tolerance: 0, ...EXACT,
-        explanation: `Digits: ${digitsRead(b, 2)}, so ${n}. Multiplier: ${b[2]} = ${multText(exp)}. Value = ${n} ${multText(exp)} = ${v} Ω = **${kohm(v / 1000)}**.`,
+        explanation: steps(`Read the digit bands: ${digitsRead(b, 2)}, so the digits make ${n}`, `Multiplier band ${b[2]} = ${multText(exp)}`, `Value = ${n} ${multText(exp)} = ${v} Ω`, `Convert to kΩ (÷ 1000): **${kohm(v / 1000)}**.`),
         hints: ["Read the value in ohms first: two digits, then the multiplier band's digit as a number of zeros.", "Divide the ohms by a thousand to get kΩ."],
         params: { kind, bands: b },
       };
@@ -120,7 +122,7 @@ function genCodes(difficulty, rng) {
       return {
         prompt: `A small 4-band resistor has the colour bands **${bandText(b)}**, ${BAND_ORDER}. What is its resistance, in Ω? Give the exact value.`,
         answerType: "number", answer: v, tolerance: 0, ...EXACT,
-        explanation: `Digits: ${digitsRead(b, 2)}, so ${n}. Multiplier: ${b[2]} = ${multText(exp)}. Value = ${n} ${multText(exp)} = **${num(v)} Ω**.`,
+        explanation: steps(`Read the digit bands: ${digitsRead(b, 2)}, so the digits make ${n}`, `Multiplier band ${b[2]} = ${multText(exp)}`, `Value = ${n} ${multText(exp)} = **${num(v)} Ω**.`),
         hints: ["The first two bands are digits.", "In the multiplier position, gold divides by 10 and silver divides by 100."],
         params: { kind, bands: b },
       };
@@ -131,7 +133,7 @@ function genCodes(difficulty, rng) {
       return {
         prompt: `A 5-band precision resistor has the colour bands **${bandText(b)}**, ${BAND_ORDER}. What is its resistance? Give the answer in kΩ (1 kΩ = 1000 Ω).`,
         answerType: "number", answer: rk(v / 1000, 6), tolerance: 0, ...EXACT,
-        explanation: `Digits: ${digitsRead(b, 3)}, so ${n}. Multiplier: ${b[3]} = ${multText(exp)}. Value = ${n} ${multText(exp)} = ${v} Ω = **${kohm(v / 1000)}**. The ${b[4]} band is the tolerance, ±${tol}%.`,
+        explanation: steps(`Read the three digit bands: ${digitsRead(b, 3)}, so the digits make ${n}`, `Multiplier band ${b[3]} = ${multText(exp)}`, `Value = ${n} ${multText(exp)} = ${v} Ω`, `Convert to kΩ (÷ 1000): **${kohm(v / 1000)}**`, `The ${b[4]} band is the tolerance, ±${tol}%.`),
         hints: ["On a 5-band resistor the first three bands are digits and the fourth is the multiplier.", "Work out the ohms, then divide by 1000 for kΩ."],
         params: { kind, bands: b },
       };
@@ -155,7 +157,7 @@ function genCodes(difficulty, rng) {
     return {
       prompt: `Which colour bands mark a **${ohms(v)} ±${tol}%** resistor on the 4-band code? The bands are listed from the end away from the tolerance band.`,
       answerType: "choice", answer: right, choices,
-      explanation: `${v >= 1000 ? `${ohms(v)} = ${v} Ω` : `${v} Ω`} = ${n} ${multText(exp)}. Digits ${d1} and ${d2}, multiplier ${multText(exp)} (${multName(exp)}), tolerance ±${tol}% (${TOL_COLOUR.get(tol)}): **${right}**.`,
+      explanation: steps(`Write the value as digits and a multiplier: ${v >= 1000 ? `${ohms(v)} = ${v} Ω` : `${v} Ω`} = ${n} ${multText(exp)}`, `Digit bands: ${d1} and ${d2}`, `Multiplier ${multText(exp)} is ${multName(exp)}`, `Tolerance ±${tol}% is ${TOL_COLOUR.get(tol)}`, `The right bands are **${right}**. The other options have a power of ten out, or the digits swapped or changed.`),
       hints: ["Write the value in ohms, then split it into two digits followed by some zeros.", "The multiplier band's digit is the number of zeros after the two digits."],
       params: { kind, v, tol },
     };
@@ -185,7 +187,7 @@ function genCodes(difficulty, rng) {
         partNum("hi", "Highest", "Highest value its tolerance allows, in Ω (round to 2 decimal places if needed)", hi, 0.005, "Highest = nominal × (1 + tolerance ÷ 100)."),
         partChoice("ok", "Check", "Is the meter reading within the tolerance?", inside ? "Yes" : "No", rng.shuffle(["Yes", "No"]), "Compare the reading with your two limits."),
       ],
-      explanation: `Digits: ${digitsRead(b, nd)}, so ${n}; multiplier ${b[nd]} = ${multText(exp)}. Nominal = **${v} Ω**, tolerance ${b[nd + 1]} = ±${tol}%.\n\nLowest = ${v} × (1 − ${tol / 100}) = **${num(lo)} Ω**. Highest = ${v} × (1 + ${tol / 100}) = **${num(hi)} Ω**.\n\n${num(reading)} Ω is ${inside ? "inside" : "outside"} that range: **${inside ? "Yes" : "No"}**.`,
+      explanation: steps(`Read the bands: ${digitsRead(b, nd)}, so the digits make ${n}; multiplier ${b[nd]} = ${multText(exp)}`, `Nominal = ${n} ${multText(exp)} = **${v} Ω**; tolerance ${b[nd + 1]} = ±${tol}%`, `Lowest = ${v} × (1 − ${tol / 100}) = **${num(lo)} Ω**`, `Highest = ${v} × (1 + ${tol / 100}) = **${num(hi)} Ω**`, `${num(reading)} Ω is ${inside ? "inside" : "outside"} the range ${num(lo)} to ${num(hi)} Ω, so **${inside ? "Yes" : "No"}**.`),
       params: { kind: "range", bands: b, reading },
     };
   }
@@ -222,7 +224,7 @@ function genCodes(difficulty, rng) {
         partChoice("res", "Resistor", "Which resistor's whole tolerance range fits inside the window?", right, rng.shuffle(cands.map(text)), "For each resistor, decode its nominal value and tolerance, then work out its lowest and highest possible values."),
         partNum("max", "Highest", "Highest value that resistor can have, in Ω (round to 2 decimal places if needed)", max, 0.005, "Highest = nominal × (1 + tolerance ÷ 100), for the resistor you chose."),
       ],
-      explanation: `Each resistor's range is nominal × (1 ± tolerance):\n\n${cands.map((c) => { const val = valueOf(c.n, c.exp); return `- ${text(c)}: ${val} Ω ±${c.t}% → ${num(val * (1 - c.t / 100))} to ${num(val * (1 + c.t / 100))} Ω`; }).join("\n")}\n\nOnly **${right}** stays inside ${num(lo)} to ${num(hi)} Ω. Its highest value is ${v0} × ${1 + t / 100} = **${num(max)} Ω**.`,
+      explanation: steps(`Each resistor's range is nominal × (1 ± tolerance)`, `${cands.map((c) => { const val = valueOf(c.n, c.exp); return `${text(c)}: ${val} Ω ±${c.t}% gives ${num(val * (1 - c.t / 100))} to ${num(val * (1 + c.t / 100))} Ω`; }).join("; ")}`, `Only **${right}** stays inside ${num(lo)} to ${num(hi)} Ω`, `Its highest value is ${v0} × ${1 + t / 100} = **${num(max)} Ω**.`),
       params: { kind, lo, hi },
     };
   }
@@ -243,7 +245,7 @@ function genCodes(difficulty, rng) {
       partNum("nom", "Nominal", "Nominal value, in Ω (the full number of ohms)", v, 0, `The digit bands give a two-digit number. Try it × 1, × 10, × 100, …: only one lands within ±${t}% of the reading.`, EXACT),
       partChoice("mult", "Multiplier", "Which colour was the worn multiplier band?", multName(exp), choices, "Nominal ÷ the two-digit number is a power of 10; the colour's digit is that number of zeros (gold is × 0.1)."),
     ],
-    explanation: `The digit bands are ${digitsRead(b, 2)}, so the value is ${n} × a power of 10. The reading ${ohms(reading)} is within ±${t}% of only one of these: **${v} Ω**. That is ${n} ${multText(exp)}, so the multiplier band was **${multName(exp)}**.`,
+    explanation: steps(`The digit bands are ${digitsRead(b, 2)}, so the value is ${n} × a power of 10`, `The reading ${ohms(reading)} is within ±${t}% of only one of these: **${v} Ω**`, `${v} Ω = ${n} ${multText(exp)}`, `So the multiplier band was **${multName(exp)}**.`),
     params: { kind, n, t, reading },
   };
 }
@@ -268,7 +270,7 @@ function genDividers(difficulty, rng) {
       return {
         prompt: `${base} What is the output voltage Vout (across R2), in V? Round to 2 decimal places.`,
         answerType: "number", answer: vx, tolerance: 0.005, given,
-        explanation: `Vout = Vin × R2 ÷ (R1 + R2) = \`_vin * _r2 / (_r1 + _r2)\` = ${num(vin)} × ${num(r2)} ÷ ${num(r1 + r2)} ≈ **${num(vx)} V**.`,
+        explanation: steps(`Divider formula: Vout = Vin × R2 ÷ (R1 + R2)`, `Substitute: \`_vin * _r2 / (_r1 + _r2)\` = ${num(vin)} × ${num(r2)} ÷ ${num(r1 + r2)}`, `Vout is about **${num(vx)} V**.`),
         hints: ["Vout = Vin × R2 ÷ (R1 + R2), with R2 the bottom resistor.", "Both resistors are in kΩ, so the units cancel."],
         params: { kind, vin, r1, r2 },
       };
@@ -276,7 +278,7 @@ function genDividers(difficulty, rng) {
     return {
       prompt: `${base} What is the voltage across R1, in V? Round to 2 decimal places.`,
       answerType: "number", answer: vx, tolerance: 0.005, given,
-      explanation: `The supply voltage splits in proportion to the resistances. Across R1: \`_vin * _r1 / (_r1 + _r2)\` = ${num(vin)} × ${num(r1)} ÷ ${num(r1 + r2)} ≈ **${num(vx)} V** (the same as Vin − Vout).`,
+      explanation: steps(`The supply voltage splits in proportion to the resistances: R1's share is R1 ÷ (R1 + R2)`, `Substitute: \`_vin * _r1 / (_r1 + _r2)\` = ${num(vin)} × ${num(r1)} ÷ ${num(r1 + r2)}`, `The voltage across R1 is about **${num(vx)} V** (the same as Vin − Vout).`),
       hints: ["The voltage splits in proportion: R1's share is R1 ÷ (R1 + R2) of the supply.", "Check: the voltages across R1 and R2 add up to the supply."],
       params: { kind, vin, r1, r2 },
     };
@@ -295,7 +297,7 @@ function genDividers(difficulty, rng) {
         prompt: `A voltage divider runs from a **${vin} V** supply. ${SETUP}: R1 = **${num(r1)} Ω**, R2 = **${kohm(r2)}**. What current does the supply deliver to the divider (the output is unloaded), in mA? Round to 2 decimal places.`,
         answerType: "number", answer: I, tolerance: 0.005,
         given: [{ label: "_vin", value: vin }, { label: "_r1_ohm", value: r1 }, { label: "_r2_kohm", value: r2 }],
-        explanation: `Put both in ohms: R2 = ${num(r2)} × 1000 = ${num(r2 * 1000)} Ω. The two resistors are in series, so I = Vin ÷ (R1 + R2) = \`_vin / (_r1_ohm + _r2_kohm * 1000)\` = ${vin} ÷ ${num(r1 + r2 * 1000)} A. In mA (× 1000): ≈ **${num(I)} mA**.`,
+        explanation: steps(`Put both in ohms: R2 = ${num(r2)} × 1000 = ${num(r2 * 1000)} Ω`, `The resistors are in series, so I = Vin ÷ (R1 + R2)`, `Substitute: \`_vin / (_r1_ohm + _r2_kohm * 1000)\` = ${vin} ÷ ${num(r1 + r2 * 1000)} A`, `Convert to mA (× 1000): about **${num(I)} mA**.`),
         hints: ["The two resistors are in different units: convert kΩ to Ω (× 1000) first.", "They are in series, so the same current flows through both: I = Vin ÷ (R1 + R2), in A. × 1000 for mA."],
         params: { kind, vin, r1, r2 },
       };
@@ -313,7 +315,7 @@ function genDividers(difficulty, rng) {
         prompt: `A voltage divider on a **${vin} V** supply must give **${num(vout)} V** at its output. ${SETUP}. R1 is **${kohm(known)}**. What value of R2 is needed, in kΩ? Round to 2 decimal places.`,
         answerType: "number", answer: x, tolerance: 0.005,
         given: [{ label: "_vin", value: vin }, { label: "_vout", value: vout }, { label: "_r1", value: known }],
-        explanation: `The resistances split in the same ratio as the voltages: R2 ÷ R1 = Vout ÷ (Vin − Vout). So R2 = \`_r1 * _vout / (_vin - _vout)\` = ${num(known)} × ${num(vout)} ÷ ${num(vin - vout)} ≈ **${kohm(x)}**.`,
+        explanation: steps(`The resistances split in the same ratio as the voltages: R2 ÷ R1 = Vout ÷ (Vin − Vout)`, `Vin − Vout = ${num(vin)} − ${num(vout)} = ${num(vin - vout)} V`, `R2 = \`_r1 * _vout / (_vin - _vout)\` = ${num(known)} × ${num(vout)} ÷ ${num(vin - vout)}`, `R2 is about **${kohm(x)}**.`),
         hints: ["R1 takes Vin − Vout and R2 takes Vout.", "The voltages are in the same ratio as the resistances: R2 ÷ R1 = Vout ÷ (Vin − Vout)."],
         params: { kind, vin, vout, known },
       };
@@ -322,7 +324,7 @@ function genDividers(difficulty, rng) {
       prompt: `A voltage divider on a **${vin} V** supply must give **${num(vout)} V** at its output. ${SETUP}. R2 is **${kohm(known)}**. What value of R1 is needed, in kΩ? Round to 2 decimal places.`,
       answerType: "number", answer: x, tolerance: 0.005,
       given: [{ label: "_vin", value: vin }, { label: "_vout", value: vout }, { label: "_r2", value: known }],
-      explanation: `R1 takes Vin − Vout = ${num(vin - vout)} V and R2 takes ${num(vout)} V, and the resistances are in the same ratio. So R1 = \`_r2 * (_vin - _vout) / _vout\` = ${num(known)} × ${num(vin - vout)} ÷ ${num(vout)} ≈ **${kohm(x)}**.`,
+      explanation: steps(`R1 takes Vin − Vout = ${num(vin)} − ${num(vout)} = ${num(vin - vout)} V and R2 takes ${num(vout)} V, and the resistances are in the same ratio`, `R1 = R2 × (Vin − Vout) ÷ Vout = \`_r2 * (_vin - _vout) / _vout\` = ${num(known)} × ${num(vin - vout)} ÷ ${num(vout)}`, `R1 is about **${kohm(x)}**.`),
       hints: ["R1 takes Vin − Vout and R2 takes Vout.", "R1 ÷ R2 = (Vin − Vout) ÷ Vout."],
       params: { kind, vin, vout, known },
     };
@@ -358,7 +360,7 @@ function genDividers(difficulty, rng) {
           partChoice("e12", "E12", "E12 value of R2 that gives the output closest to the target", ohms(pick), rng.shuffle(opts.map(ohms)), "Work out Vout with the E12 values just below and just above your exact R2, and keep the closer one."),
           partNum("vout", "Actual", "Actual output with that E12 resistor, in V (2 decimal places)", act, 0.005, "Vout = Vin × R2 ÷ (R1 + R2), using the E12 value for R2."),
         ],
-        explanation: `Exact: R2 = \`_r1 * _target / (_vin - _target)\` = ${num(r1)} × ${num(target)} ÷ ${num(vin - target)} ≈ **${kohm(r2)}**.\n\nThe E12 values either side give outputs of ${opts.slice(1, 3).map((r) => `${ohms(r)} → ${num(rk((vin * r) / (r1 * 1000 + r), 3))} V`).join(" and ")}, so the closer one is **${ohms(pick)}**.\n\nActual Vout = ${vin} × ${num(pick / 1000)} ÷ (${num(r1)} + ${num(pick / 1000)}) ≈ **${num(act)} V**.`,
+        explanation: steps(`Exact R2 = \`_r1 * _target / (_vin - _target)\` = ${num(r1)} × ${num(target)} ÷ ${num(vin - target)} ≈ **${kohm(r2)}**`, `The E12 values either side give outputs of ${opts.slice(1, 3).map((r) => `${ohms(r)} → ${num(rk((vin * r) / (r1 * 1000 + r), 3))} V`).join(" and ")}`, `The closer to ${num(target)} V is **${ohms(pick)}**`, `Actual Vout = Vin × R2 ÷ (R1 + R2) = ${vin} × ${num(pick / 1000)} ÷ (${num(r1)} + ${num(pick / 1000)}) ≈ **${num(act)} V**.`),
         params: { kind, vin, target, r1 },
       };
     }
@@ -388,8 +390,8 @@ function genDividers(difficulty, rng) {
         partChoice("dir", "Change", `${s.change}, does Vout rise or fall?`, dir, ["Rises", "Falls"], "Compare your two output voltages."),
       ],
       explanation: pos === "bottom"
-        ? `The sensor is R2. ${s.la}: \`_vin * _ra / (_fixed + _ra)\` = ${vin} × ${ra} ÷ ${num(fixed + ra)} ≈ **${num(va)} V**. ${s.lb}: \`_vin * _rb / (_fixed + _rb)\` = ${vin} × ${rb} ÷ ${num(fixed + rb)} ≈ **${num(vb)} V**. So Vout **${dir.toLowerCase()}**.`
-        : `The sensor is R1, so the fixed resistor is R2. ${s.la}: \`_vin * _fixed / (_ra + _fixed)\` = ${vin} × ${num(fixed)} ÷ ${num(fixed + ra)} ≈ **${num(va)} V**. ${s.lb}: \`_vin * _fixed / (_rb + _fixed)\` = ${vin} × ${num(fixed)} ÷ ${num(fixed + rb)} ≈ **${num(vb)} V**. So Vout **${dir.toLowerCase()}**.`,
+        ? steps(`The sensor is R2, so Vout = Vin × R2 ÷ (R1 + R2)`, `${s.la}: \`_vin * _ra / (_fixed + _ra)\` = ${vin} × ${ra} ÷ ${num(fixed + ra)} ≈ **${num(va)} V**`, `${s.lb}: \`_vin * _rb / (_fixed + _rb)\` = ${vin} × ${rb} ÷ ${num(fixed + rb)} ≈ **${num(vb)} V**`, `Compare: ${num(va)} V to ${num(vb)} V, so Vout **${dir.toLowerCase()}**.`)
+        : steps(`The sensor is R1, so the fixed resistor is R2 and Vout = Vin × R2 ÷ (R1 + R2)`, `${s.la}: \`_vin * _fixed / (_ra + _fixed)\` = ${vin} × ${num(fixed)} ÷ ${num(fixed + ra)} ≈ **${num(va)} V**`, `${s.lb}: \`_vin * _fixed / (_rb + _fixed)\` = ${vin} × ${num(fixed)} ÷ ${num(fixed + rb)} ≈ **${num(vb)} V**`, `Compare: ${num(va)} V to ${num(vb)} V, so Vout **${dir.toLowerCase()}**.`),
       params: { kind, vin, fixed, ra, rb, pos },
     };
   }
@@ -418,7 +420,7 @@ function genDividers(difficulty, rng) {
         partNum("loaded", "Loaded", "Vout with the load connected, in V (2 decimal places)", lod, 0.005, "Combine R2 and the load in parallel (product ÷ sum), then use that in place of R2."),
         partChoice("ok", "Within 10%", "Is the loaded output within 10% of the unloaded output?", ok ? "Yes" : "No", rng.shuffle(["Yes", "No"]), "Drop as a percentage = (unloaded − loaded) ÷ unloaded × 100."),
       ],
-      explanation: `No load: \`_vin * _r2 / (_r1 + _r2)\` = ${vin} × ${num(r2)} ÷ ${num(r1 + r2)} ≈ **${num(unl)} V**.\n\nR2 ∥ load = \`_r2 * _rl / (_r2 + _rl)\` ≈ ${num(rk(rp, 3))} kΩ, so loaded Vout = ${vin} × ${num(rk(rp, 3))} ÷ (${num(r1)} + ${num(rk(rp, 3))}) ≈ **${num(lod)} V**.\n\nThe drop is about ${num(rk(drop * 100, 1))}%, so **${ok ? "Yes" : "No"}**${ok ? "" : ": the load is too heavy for this divider"}.`,
+      explanation: steps(`No load: Vout = \`_vin * _r2 / (_r1 + _r2)\` = ${vin} × ${num(r2)} ÷ ${num(r1 + r2)} ≈ **${num(unl)} V**`, `The load is in parallel with R2: product ÷ sum = \`_r2 * _rl / (_r2 + _rl)\` ≈ ${num(rk(rp, 3))} kΩ`, `Loaded Vout = ${vin} × ${num(rk(rp, 3))} ÷ (${num(r1)} + ${num(rk(rp, 3))}) ≈ **${num(lod)} V**`, `Drop = (${num(unl)} − ${num(lod)}) ÷ ${num(unl)} ≈ ${num(rk(drop * 100, 1))}%`, `Within 10%? **${ok ? "Yes" : "No"}**${ok ? "" : ": the load is too heavy for this divider"}.`),
       params: { kind, vin, r1, r2, rl },
     };
   }
@@ -441,7 +443,7 @@ function genDividers(difficulty, rng) {
       partNum("rp", "Bottom", "Resistance of R2 and the load together, in kΩ (2 decimal places)", rp, 0.005, "R2 and the load are in parallel: product ÷ sum."),
       partNum("r1", "R1", "R1 needed, in kΩ (2 decimal places)", r1, 0.005, "Treat the parallel pair as the bottom resistor: R1 ÷ bottom = (Vin − Vout) ÷ Vout."),
     ],
-    explanation: `Bottom of the divider: R2 ∥ load = \`_r2 * _rl / (_r2 + _rl)\` ≈ **${kohm(rp)}**.\n\nR1 takes ${num(vin - target)} V and the bottom takes ${num(target)} V, so R1 = bottom × (Vin − Vout) ÷ Vout = \`(_r2 * _rl / (_r2 + _rl)) * (_vin - _target) / _target\` ≈ ${num(rp)} × ${num(vin - target)} ÷ ${num(target)} ≈ **${kohm(r1)}**.`,
+    explanation: steps(`Bottom of the divider: R2 in parallel with the load = \`_r2 * _rl / (_r2 + _rl)\` ≈ **${kohm(rp)}**`, `R1 takes Vin − Vout = ${num(vin)} − ${num(target)} = ${num(vin - target)} V and the bottom takes ${num(target)} V`, `R1 = bottom × (Vin − Vout) ÷ Vout = \`(_r2 * _rl / (_r2 + _rl)) * (_vin - _target) / _target\``, `Substitute: ${num(rp)} × ${num(vin - target)} ÷ ${num(target)}`, `R1 is about **${kohm(r1)}**.`),
     params: { kind, vin, target, r2, rl },
   };
 }
@@ -464,7 +466,7 @@ function genLed(difficulty, rng) {
         prompt: `${aLed(col)} LED with a forward voltage of **${num(vf)} V** is lit from a **${num(vs)} V** supply. ${SERIES}. What voltage is across the resistor, in V?`,
         answerType: "number", answer: vr, tolerance: 0.005,
         given: [{ label: "_vs", value: vs }, { label: "_vf", value: vf }],
-        explanation: `In series the voltages add up to the supply, so the resistor takes \`_vs - _vf\` = ${num(vs)} − ${num(vf)} = **${num(vr)} V**.`,
+        explanation: steps(`In series the voltages add up to the supply, so the resistor takes the supply minus the LED's forward voltage`, `\`_vs - _vf\` = ${num(vs)} − ${num(vf)}`, `The resistor takes **${num(vr)} V**.`),
         hints: ["In a series circuit the voltages across the parts add up to the supply.", "The LED takes its forward voltage; the resistor takes the rest."],
         params: { kind, vs, vf },
       };
@@ -480,7 +482,7 @@ function genLed(difficulty, rng) {
         prompt: `${aLed(col)} LED with a forward voltage of **${num(vf)} V** runs from a **${vs} V** supply through a **${num(r)} Ω** resistor. ${SERIES}. What current flows, in mA? Round to 1 decimal place.`,
         answerType: "number", answer: i, tolerance: 0.05,
         given: [{ label: "_vs", value: vs }, { label: "_vf", value: vf }, { label: "_r", value: r }],
-        explanation: `The resistor takes ${vs} − ${num(vf)} = ${num(vs - vf)} V. I = V ÷ R = \`(_vs - _vf) / _r * 1000\` = ${num(vs - vf)} ÷ ${num(r)} × 1000 ≈ **${num(i)} mA**.`,
+        explanation: steps(`The resistor takes ${vs} − ${num(vf)} = ${num(vs - vf)} V`, `I = V ÷ R = \`(_vs - _vf) / _r * 1000\` = ${num(vs - vf)} ÷ ${num(r)} × 1000 (× 1000 for mA)`, `The current is about **${num(i)} mA**.`),
         hints: ["The resistor's voltage is the supply minus the LED's forward voltage.", "I = V ÷ R gives amps; × 1000 for mA."],
         params: { kind, vs, vf, r },
       };
@@ -495,7 +497,7 @@ function genLed(difficulty, rng) {
       prompt: `${aLed(col)} LED with a forward voltage of **${num(vf)} V** should carry **${i} mA** from a **${num(vs)} V** supply. ${SERIES}. What resistance gives exactly that current, in Ω? Round to 1 decimal place.`,
       answerType: "number", answer: R, tolerance: 0.05,
       given: [{ label: "_vs", value: vs }, { label: "_vf", value: vf }, { label: "_i_ma", value: i }],
-      explanation: `The resistor takes ${num(vs)} − ${num(vf)} = ${num(vs - vf)} V. R = V ÷ I = \`(_vs - _vf) / (_i_ma / 1000)\` = ${num(vs - vf)} ÷ ${num(i / 1000)} ≈ **${num(R)} Ω**.`,
+      explanation: steps(`The resistor takes ${num(vs)} − ${num(vf)} = ${num(vs - vf)} V`, `Current in A: ${i} mA ÷ 1000 = ${num(i / 1000)} A`, `R = V ÷ I = \`(_vs - _vf) / (_i_ma / 1000)\` = ${num(vs - vf)} ÷ ${num(i / 1000)}`, `R is about **${num(R)} Ω**.`),
       hints: ["The resistor takes whatever voltage the LED does not: Vs − Vf.", "R = V ÷ I, with I in amps (mA ÷ 1000)."],
       params: { kind, vs, vf, i },
     };
@@ -510,7 +512,7 @@ function genLed(difficulty, rng) {
         prompt: `${aLed(col)} LED with a forward voltage of **${num(vf)} V** carries **${i} mA** from a **${vs} V** supply. ${SERIES}. How much power does the resistor turn into heat, in mW? Give the exact value.`,
         answerType: "number", answer: p, tolerance: 0.005,
         given: [{ label: "_vs", value: vs }, { label: "_vf", value: vf }, { label: "_i_ma", value: i }],
-        explanation: `The resistor takes ${vs} − ${num(vf)} = ${num(vs - vf)} V. P = V × I = \`(_vs - _vf) * _i_ma\` = ${num(vs - vf)} × ${i} = **${num(p)} mW** (V × mA gives mW).`,
+        explanation: steps(`The resistor takes ${vs} − ${num(vf)} = ${num(vs - vf)} V`, `P = V × I = \`(_vs - _vf) * _i_ma\` = ${num(vs - vf)} × ${i}`, `V × mA gives mW: **${num(p)} mW**.`),
         hints: ["First find the voltage across the resistor: Vs − Vf.", "P = V × I. Volts × milliamps gives milliwatts."],
         params: { kind, vs, vf, i },
       };
@@ -531,7 +533,7 @@ function genLed(difficulty, rng) {
         partNum("exact", "R", "Exact resistance for that current, in Ω (1 decimal place)", R, 0.05, "R = (Vs − Vf) ÷ I, with I in amps."),
         partChoice("e12", "E12", "E12 resistor to fit", ohms(pick), rng.shuffle(opts.map(ohms)), "Going lower would let more current flow than the target, so round up."),
       ],
-      explanation: `R = \`(_vs - _vf) / (_i_ma / 1000)\` = ${num(vs - vf)} ÷ ${num(i / 1000)} ≈ **${num(R)} Ω**. The next E12 value at or above it is **${ohms(pick)}**.`,
+      explanation: steps(`The resistor takes ${num(vs - vf)} V; current in A = ${i} ÷ 1000 = ${num(i / 1000)} A`, `Exact R = V ÷ I = \`(_vs - _vf) / (_i_ma / 1000)\` = ${num(vs - vf)} ÷ ${num(i / 1000)} ≈ ${num(R)} Ω`, `The next E12 value at or above it is **${ohms(pick)}**.`),
       params: { kind, vs, vf, i },
     };
   }
@@ -561,7 +563,7 @@ function genLed(difficulty, rng) {
           partNum("i", "I", "Current through the LED, in mA (2 decimal places)", ia, 0.005, "Current = the resistor's voltage (Vs − Vf) ÷ its resistance; × 1000 for mA."),
           partNum("p", "P", "Power in the resistor, in mW (1 decimal place)", p, 0.05, "P = V × I for the resistor. Volts × milliamps gives milliwatts."),
         ],
-        explanation: `The resistor takes ${vs} − ${num(vf)} = ${num(vs - vf)} V. I = \`(_vs - _vf) / _r * 1000\` = ${num(vs - vf)} ÷ ${num(re)} × 1000 ≈ **${num(ia)} mA**.\n\nP = ${num(vs - vf)} V × ${num(ia)} mA ≈ **${num(p)} mW**.`,
+        explanation: steps(`The resistor takes ${vs} − ${num(vf)} = ${num(vs - vf)} V`, `I = V ÷ R = \`(_vs - _vf) / _r * 1000\` = ${num(vs - vf)} ÷ ${num(re)} × 1000 ≈ **${num(ia)} mA**`, `P = V × I = ${num(vs - vf)} V × ${num(ia)} mA ≈ **${num(p)} mW**.`),
         params: { kind, vs, vf, re },
       };
     }
@@ -575,7 +577,7 @@ function genLed(difficulty, rng) {
         partNum("i", "I", "Actual current with that resistor, in mA (2 decimal places)", ia, 0.005, "Same voltage across the resistor, divided by the E12 value."),
         partNum("p", "P", "Power in the resistor, in mW (1 decimal place)", p, 0.05, "P = V × I for the resistor. Volts × milliamps gives milliwatts."),
       ],
-      explanation: `The resistor takes ${vs} − ${num(vf)} = ${num(vs - vf)} V. Exact R = \`(_vs - _vf) / (_i_ma / 1000)\` ≈ **${num(R)} Ω**, so fit **${ohms(re)}**.\n\nActual I = ${num(vs - vf)} ÷ ${num(re)} × 1000 ≈ **${num(ia)} mA** (a little under the target, as intended).\n\nP = ${num(vs - vf)} V × ${num(ia)} mA ≈ **${num(p)} mW**.`,
+      explanation: steps(`The resistor takes ${vs} − ${num(vf)} = ${num(vs - vf)} V`, `Exact R = \`(_vs - _vf) / (_i_ma / 1000)\` ≈ ${num(R)} Ω, so fit the E12 value **${ohms(re)}**`, `Actual I = ${num(vs - vf)} ÷ ${num(re)} × 1000 ≈ **${num(ia)} mA** (a little under the target, as intended)`, `P = ${num(vs - vf)} V × ${num(ia)} mA ≈ **${num(p)} mW**.`),
       params: { kind, vs, vf, i },
     };
   }
@@ -606,7 +608,7 @@ function genLed(difficulty, rng) {
         partChoice("e12", "Resistor", "E12 resistor to fit", ohms(re), rng.shuffle(opts.map(ohms)), "The resistor takes Vs − (number of LEDs × Vf). Find R = V ÷ I, then round up to the E12 series."),
         partNum("i", "Current", "Actual current with that resistor, in mA (1 decimal place)", ia, 0.05, "Resistor voltage ÷ the E12 value; × 1000 for mA."),
       ],
-      explanation: `The LEDs may use up to ${vs} − 2 = ${vs - 2} V. \`(_vs - 2) / _vf\` = ${vs - 2} ÷ ${num(vf)} ≈ ${num(rk((vs - 2) / vf, 2))}, so **${n} LEDs** (round down).\n\nThe resistor then takes ${vs} − ${n} × ${num(vf)} = ${num(vr)} V. Exact R = \`(_vs - ${n} * _vf) / (_i_ma / 1000)\` = ${num(vr)} ÷ ${num(i / 1000)} ≈ ${num(rk(R, 1))} Ω, so fit **${ohms(re)}**.\n\nActual I = ${num(vr)} ÷ ${num(re)} × 1000 ≈ **${num(ia)} mA**.`,
+      explanation: steps(`The LEDs may use up to ${vs} − 2 = ${vs - 2} V`, `Number of LEDs: \`(_vs - 2) / _vf\` = ${vs - 2} ÷ ${num(vf)} ≈ ${num(rk((vs - 2) / vf, 2))}, round down to **${n} LEDs**`, `The resistor takes ${vs} − ${n} × ${num(vf)} = ${num(vr)} V`, `Exact R = \`(_vs - ${n} * _vf) / (_i_ma / 1000)\` = ${num(vr)} ÷ ${num(i / 1000)} ≈ ${num(rk(R, 1))} Ω, so fit **${ohms(re)}**`, `Actual I = ${num(vr)} ÷ ${num(re)} × 1000 ≈ **${num(ia)} mA**.`),
       params: { kind, vs, vf, i },
     };
   }
@@ -633,7 +635,7 @@ function genLed(difficulty, rng) {
       partNum("p", "Power", "Power in that resistor, in mW (1 decimal place)", p, 0.05, "With the E12 resistor fitted, P = V² ÷ R, where V = Vs − Vf. × 1000 for mW."),
       partChoice("rating", "Rating", "Power rating to buy", wText(rating), RATINGS.map(wText), "Double the power, convert to watts, and take the first rating that is at least that."),
     ],
-    explanation: `The resistor takes ${vs} − ${num(vf)} = ${num(vr)} V. Exact R = \`(_vs - _vf) / (_i_ma / 1000)\` = ${num(vr)} ÷ ${num(i / 1000)} ≈ ${num(rk(R, 1))} Ω, so fit **${ohms(re)}**.\n\nP = V² ÷ R = \`(_vs - _vf)^2 / ${num(re)} * 1000\` ≈ **${num(p)} mW**.\n\nTwice that is ${num(rk(2 * p, 1))} mW = ${num(rk((2 * p) / 1000, 4))} W, so the smallest rating that covers it is **${wText(rating)}**.`,
+    explanation: steps(`The resistor takes ${vs} − ${num(vf)} = ${num(vr)} V`, `Exact R = \`(_vs - _vf) / (_i_ma / 1000)\` = ${num(vr)} ÷ ${num(i / 1000)} ≈ ${num(rk(R, 1))} Ω, so fit **${ohms(re)}**`, `P = V² ÷ R = \`(_vs - _vf)^2 / ${num(re)} * 1000\` ≈ **${num(p)} mW**`, `Twice that is ${num(rk(2 * p, 1))} mW = ${num(rk((2 * p) / 1000, 4))} W`, `The smallest rating that covers it is **${wText(rating)}**.`),
     params: { kind, vs, vf, i },
   };
 }
@@ -656,7 +658,7 @@ function genRc(difficulty, rng) {
       return {
         prompt: `A capacitor charges from 0 V through a resistor. After **${k} time constant${k > 1 ? "s" : ""}** (${k}τ), roughly what percentage of the supply voltage has it reached?`,
         answerType: "choice", answer: right, choices: rng.shuffle([right, ...others]),
-        explanation: `V ÷ Vs = 1 − e^(−${k}) ≈ ${num(rk(100 * (1 - Math.exp(-k)), 1))}%, so about **${right}**. (1τ: 63%, 2τ: 86%, 3τ: 95%, 4τ: 98%, 5τ: 99%, which is why 5τ is taken as fully charged.)`,
+        explanation: steps(`Charging: V ÷ Vs = 1 − e^(−t ÷ τ), with t = ${k}τ`, `1 − e^(−${k}) ≈ ${num(rk(100 * (1 - Math.exp(-k)), 1))}%`, `So about **${right}**. (1τ: 63%, 2τ: 86%, 3τ: 95%, 4τ: 98%, 5τ: 99%, which is why 5τ is taken as fully charged.)`),
         hints,
         params: { kind, k },
       };
@@ -671,7 +673,7 @@ function genRc(difficulty, rng) {
         prompt: `A **${kohm(r)}** resistor charges a **${c} µF** capacitor. Taking the capacitor as fully charged after 5 time constants (5τ), how long does it take to charge fully, in seconds? Round to 2 decimal places.`,
         answerType: "number", answer: t, tolerance: 0.005,
         given: [{ label: "_r_kohm", value: r }, { label: "_c_uf", value: c }],
-        explanation: `τ = R × C. kΩ × µF gives ms: \`_r_kohm * _c_uf\` = ${num(r)} × ${c} = ${num(r * c)} ms. Full charge = 5τ = ${num(5 * r * c)} ms, and in seconds \`5 * _r_kohm * _c_uf / 1000\` ≈ **${num(t)} s**.`,
+        explanation: steps(`τ = R × C, and kΩ × µF gives ms: \`_r_kohm * _c_uf\` = ${num(r)} × ${c} = ${num(r * c)} ms`, `Full charge = 5τ = 5 × ${num(r * c)} = ${num(5 * r * c)} ms`, `Convert to seconds (÷ 1000): \`5 * _r_kohm * _c_uf / 1000\` ≈ **${num(t)} s**.`),
         hints: ["τ = R × C. With R in kΩ and C in µF, the answer is in milliseconds.", "Multiply τ by 5, then divide by 1000 for seconds."],
         params: { kind, r, c },
       };
@@ -682,7 +684,7 @@ function genRc(difficulty, rng) {
       prompt: `A **${kohm(r)}** resistor charges a **${c} µF** capacitor. What is the time constant τ = RC, in milliseconds (ms)? Give the exact value.`,
       answerType: "number", answer: tau, tolerance: 0,
       given: [{ label: "_r_kohm", value: r }, { label: "_c_uf", value: c }],
-      explanation: `kΩ × µF = (10³ Ω) × (10⁻⁶ F) = 10⁻³ s, which is ms. τ = \`_r_kohm * _c_uf\` = ${num(r)} × ${c} = **${num(tau)} ms**.`,
+      explanation: steps(`kΩ × µF = (10³ Ω) × (10⁻⁶ F) = 10⁻³ s, which is ms`, `τ = R × C = \`_r_kohm * _c_uf\` = ${num(r)} × ${c}`, `τ is **${num(tau)} ms**.`),
       hints: ["τ = R × C.", "1 kΩ × 1 µF = 1000 Ω × 0.000001 F = 0.001 s, which is 1 ms."],
       params: { kind, r, c },
     };
@@ -713,7 +715,7 @@ function genRc(difficulty, rng) {
         prompt: `A **${num(r)} ${R.u}** resistor charges a **${num(c)} ${C.u}** capacitor. What is the time constant τ = RC, in milliseconds (ms)? Round to 2 decimal places.`,
         answerType: "number", answer: tau, tolerance: 0.005,
         given: [{ label: R.lab, value: r }, { label: C.lab, value: c }],
-        explanation: `In base units: R = ${R.f === 1 ? `${num(r)} Ω` : `${num(r)} ${R.u} = ${num(rOhm)} Ω`} and C = ${num(c)} ${C.u} = ${num(c)} × 10⁻${C.u === "nF" ? "⁹" : "⁶"} F. τ = R × C = \`${R.lab}${R.f === 1 ? "" : ` * ${R.f}`} * ${C.lab} * ${C.f} * 1000\` ≈ **${num(tau)} ms** (× 1000 turns seconds into ms).`,
+        explanation: steps(`Convert to base units: R = ${R.f === 1 ? `${num(r)} Ω` : `${num(r)} ${R.u} = ${num(rOhm)} Ω`}`, `C = ${num(c)} ${C.u} = ${num(c)} × 10⁻${C.u === "nF" ? "⁹" : "⁶"} F`, `τ = R × C = \`${R.lab}${R.f === 1 ? "" : ` * ${R.f}`} * ${C.lab} * ${C.f} * 1000\` (× 1000 turns seconds into ms)`, `τ is about **${num(tau)} ms**.`),
         hints: ["Convert both to base units first: Ω and F (k = 10³, M = 10⁶, µ = 10⁻⁶, n = 10⁻⁹).", "τ = R × C gives seconds; × 1000 for ms."],
         params: { kind, rf: R.f, cf: C.f, r, c },
       };
@@ -728,7 +730,7 @@ function genRc(difficulty, rng) {
         prompt: `An RC timer needs a time constant of **${tau} ms**, using a **${kohm(r)}** resistor. What capacitance is needed, in µF? Round to 2 decimal places.`,
         answerType: "number", answer: c, tolerance: 0.005,
         given: [{ label: "_tau_ms", value: tau }, { label: "_r_kohm", value: r }],
-        explanation: `τ = R × C, so C = τ ÷ R. ms ÷ kΩ gives µF: \`_tau_ms / _r_kohm\` = ${tau} ÷ ${num(r)} ≈ **${num(c)} µF**.`,
+        explanation: steps(`τ = R × C, so C = τ ÷ R; ms ÷ kΩ gives µF`, `C = \`_tau_ms / _r_kohm\` = ${tau} ÷ ${num(r)}`, `C is about **${num(c)} µF**.`),
         hints: ["Rearrange τ = R × C for C.", "With τ in ms and R in kΩ, the answer comes out in µF."],
         params: { kind, tau, r },
       };
@@ -742,7 +744,7 @@ function genRc(difficulty, rng) {
       prompt: `A **${c} µF** capacitor must be fully charged in **${num(T)} s**, taking "fully charged" as 5 time constants (5τ). What resistance is needed, in kΩ? Round to 2 decimal places.`,
       answerType: "number", answer: r, tolerance: 0.005,
       given: [{ label: "_t_s", value: T }, { label: "_c_uf", value: c }],
-      explanation: `5τ = ${num(T)} s, so τ = ${num(T)} ÷ 5 = ${num(T / 5)} s = ${num((T / 5) * 1000)} ms. R = τ ÷ C = \`_t_s * 1000 / 5 / _c_uf\` = ${num((T / 5) * 1000)} ÷ ${c} ≈ **${kohm(r)}** (ms ÷ µF gives kΩ).`,
+      explanation: steps(`5τ = ${num(T)} s, so τ = ${num(T)} ÷ 5 = ${num(T / 5)} s`, `In ms: ${num(T / 5)} × 1000 = ${num((T / 5) * 1000)} ms`, `R = τ ÷ C = \`_t_s * 1000 / 5 / _c_uf\` = ${num((T / 5) * 1000)} ÷ ${c} (ms ÷ µF gives kΩ)`, `R is about **${kohm(r)}**.`),
       hints: ["Full charge takes 5τ, so τ is the time ÷ 5.", "R = τ ÷ C. With τ in ms and C in µF, R comes out in kΩ."],
       params: { kind, T, c },
     };
@@ -772,7 +774,7 @@ function genRc(difficulty, rng) {
         prompt: `A **${c} µF** capacitor, starting at 0 V, charges through a **${kohm(r)}** resistor from a **${vs} V** supply. How long does it take to reach **${num(v1)} V**, in ms? Use t = −RC × ln(1 − V ÷ Vs). Round to 1 decimal place.`,
         answerType: "number", answer: t, tolerance: 0.05,
         given: [...given, { label: "_v1", value: v1 }],
-        explanation: `τ = R × C = ${num(r)} × ${c} = ${num(tau)} ms. t = \`-_r_kohm * _c_uf * ln(1 - _v1 / _vs)\` = −${num(tau)} × ln(1 − ${num(v1)} ÷ ${vs}) ≈ **${num(t)} ms**.`,
+        explanation: steps(`τ = R × C = ${num(r)} × ${c} = ${num(tau)} ms`, `Rearrange V = Vs × (1 − e^(−t ÷ τ)): t = −τ × ln(1 − V ÷ Vs)`, `Substitute: \`-_r_kohm * _c_uf * ln(1 - _v1 / _vs)\` = −${num(tau)} × ln(1 − ${num(v1)} ÷ ${vs})`, `t is about **${num(t)} ms**.`),
         hints: ["τ = R × C; kΩ × µF gives ms.", "V ÷ Vs is the fraction charged. Take ln(1 − that fraction), then multiply by −τ."],
         params: { kind, vs, tau, v1 },
       };
@@ -783,7 +785,7 @@ function genRc(difficulty, rng) {
         prompt: `A **${c} µF** capacitor, starting at 0 V, charges through a **${kohm(r)}** resistor from a **${vs} V** supply. What is its voltage after **${t} ms**, in V? Use V = Vs × (1 − e^(−t ÷ RC)). Round to 2 decimal places.`,
         answerType: "number", answer: v, tolerance: 0.005,
         given: [...given, { label: "_t_ms", value: t }],
-        explanation: `τ = R × C = ${num(r)} × ${c} = ${num(tau)} ms, so t ÷ τ = ${num(rk(t / tau, 4))}. V = \`_vs * (1 - exp(-_t_ms / (_r_kohm * _c_uf)))\` ≈ **${num(v)} V**.`,
+        explanation: steps(`τ = R × C = ${num(r)} × ${c} = ${num(tau)} ms`, `t ÷ τ = ${num(rk(t / tau, 4))}`, `Charging: V = Vs × (1 − e^(−t ÷ τ)) = \`_vs * (1 - exp(-_t_ms / (_r_kohm * _c_uf)))\``, `V is about **${num(v)} V**.`),
         hints: ["τ = R × C; kΩ × µF gives ms, the same unit as t.", "Work out e^(−t ÷ τ), take it from 1, then multiply by the supply voltage."],
         params: { kind, vs, tau, t },
       };
@@ -792,7 +794,7 @@ function genRc(difficulty, rng) {
       prompt: `A **${c} µF** capacitor charged to **${vs} V** discharges through a **${kohm(r)}** resistor. What is its voltage after **${t} ms**, in V? Use V = V0 × e^(−t ÷ RC). Round to 2 decimal places.`,
       answerType: "number", answer: v, tolerance: 0.005,
       given: [{ label: "_v0", value: vs }, { label: "_r_kohm", value: r }, { label: "_c_uf", value: c }, { label: "_t_ms", value: t }],
-      explanation: `τ = R × C = ${num(r)} × ${c} = ${num(tau)} ms, so t ÷ τ = ${num(rk(t / tau, 4))}. V = \`_v0 * exp(-_t_ms / (_r_kohm * _c_uf))\` ≈ **${num(v)} V**.`,
+      explanation: steps(`τ = R × C = ${num(r)} × ${c} = ${num(tau)} ms`, `t ÷ τ = ${num(rk(t / tau, 4))}`, `Discharging: V = V0 × e^(−t ÷ τ) = \`_v0 * exp(-_t_ms / (_r_kohm * _c_uf))\``, `V is about **${num(v)} V**.`),
       hints: ["τ = R × C; kΩ × µF gives ms, the same unit as t.", "Multiply the starting voltage by e^(−t ÷ τ)."],
       params: { kind, vs, tau, t },
     };
@@ -826,7 +828,7 @@ function genRc(difficulty, rng) {
         partChoice("e12", "E12", "E12 value closest to the exact resistance", ohms(re), rng.shuffle(opts.map(ohms)), "Compare the distance from your exact R to the E12 value just below and just above it."),
         partNum("delay", "Delay", "Actual delay with that E12 resistor, in s (2 decimal places)", ta, 0.005, "Put the E12 value back into t = RC × ln(Vs ÷ (Vs − V)). kΩ × µF gives ms."),
       ],
-      explanation: `ln(${vs} ÷ (${vs} − ${num(vth)})) ≈ ${num(rk(k, 4))}. R = \`_t_s * 1000 / (_c_uf * ln(_vs / (_vs - _vth)))\` ≈ **${kohm(R)}**.\n\nThe nearest E12 value is **${ohms(re)}**.\n\nActual delay = ${num(re / 1000)} × ${c} × ${num(rk(k, 4))} ≈ ${num(rk((re / 1000) * c * k, 1))} ms ≈ **${num(ta)} s**.`,
+      explanation: steps(`ln(Vs ÷ (Vs − V)) = ln(${vs} ÷ (${vs} − ${num(vth)})) ≈ ${num(rk(k, 4))}`, `R = t ÷ (C × ln(…)) = \`_t_s * 1000 / (_c_uf * ln(_vs / (_vs - _vth)))\` ≈ **${kohm(R)}**`, `The nearest E12 value is **${ohms(re)}**`, `Actual delay = R × C × ln(…) = ${num(re / 1000)} × ${c} × ${num(rk(k, 4))} ≈ ${num(rk((re / 1000) * c * k, 1))} ms`, `Convert to seconds (÷ 1000): about **${num(ta)} s**.`),
       params: { kind, vs, vth, c, T },
     };
   }
@@ -852,7 +854,7 @@ function genRc(difficulty, rng) {
       partNum("tau", "τ", "Time constant, in ms (1 decimal place)", tau, 0.05, "Rearrange: e^(−t ÷ τ) = 1 − V ÷ Vs, so τ = −t ÷ ln(1 − V ÷ Vs)."),
       partNum("c", "C", "Capacitance, in µF (2 decimal places)", c, 0.005, "C = τ ÷ R. With τ in ms and R in kΩ, C is in µF."),
     ],
-    explanation: `1 − ${num(v1)} ÷ ${vs} ≈ ${num(rk(1 - v1 / vs, 4))}. τ = \`-_t_ms / ln(1 - _v1 / _vs)\` ≈ **${num(tau)} ms**.\n\nC = τ ÷ R = \`-_t_ms / ln(1 - _v1 / _vs) / _r_kohm\` ≈ ${num(tau)} ÷ ${num(r)} ≈ **${num(c)} µF** (ms ÷ kΩ gives µF).`,
+    explanation: steps(`1 − V ÷ Vs = 1 − ${num(v1)} ÷ ${vs} ≈ ${num(rk(1 - v1 / vs, 4))}`, `τ = −t ÷ ln(1 − V ÷ Vs) = \`-_t_ms / ln(1 - _v1 / _vs)\` ≈ **${num(tau)} ms**`, `C = τ ÷ R = ${num(tau)} ÷ ${num(r)} (ms ÷ kΩ gives µF)`, `C is about **${num(c)} µF**.`),
     params: { kind, vs, r, t1, v1 },
   };
 }

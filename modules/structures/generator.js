@@ -15,6 +15,8 @@ const isTie = (x, k) => isHalfStep(x, k, 1e-4);
 const exactDp = (x, k) => Math.abs(x * 10 ** k - Math.round(x * 10 ** k)) < 1e-6;
 const EXACT = { fuzzyNumber: 0 };
 const MAT = [["aluminium", 70], ["copper", 110], ["steel", 200], ["brass", 100]];
+// Numbered worked solution: one operation per step (markdown list).
+const steps = (...s) => s.map((t, i) => `${i + 1}. ${t}`).join("\n");
 
 // Redraw until `fn` returns a truthy draw.
 function redraw(fn) {
@@ -70,7 +72,7 @@ function genMoments(difficulty, rng) {
         prompt: `${what} is pushed with a force of **${F} N** at a perpendicular distance of **${num(d)} m** from ${piv}. What is the moment about ${piv}, in N·m?`,
         answerType: "number", answer: M, tolerance: 0,
         given: [{ label: "_force", value: F }, { label: "_distance", value: d }],
-        explanation: `Moment = force × distance: \`_force * _distance\` = ${F} × ${num(d)} = **${num(M)} N·m**.`,
+        explanation: steps(`Moment = force × distance: \`_force * _distance\``, `Substitute: ${F} × ${num(d)} = ${num(M)}`, `The moment is **${num(M)} N·m**.`),
         hints: ["Moment = force × perpendicular distance from the pivot.", "N × m gives N·m."],
         params: { kind, F, d, M },
       };
@@ -80,7 +82,7 @@ function genMoments(difficulty, rng) {
         prompt: `${what} turns about ${piv} with a moment of **${num(M)} N·m**. The force acts at a perpendicular distance of **${num(d)} m** from ${piv}. What is the force, in N?`,
         answerType: "number", answer: F, tolerance: 0,
         given: [{ label: "_moment", value: M }, { label: "_distance", value: d }],
-        explanation: `Force = moment ÷ distance: \`_moment / _distance\` = ${num(M)} / ${num(d)} = **${F} N**.`,
+        explanation: steps(`Rearrange moment = force × distance for the force: force = moment ÷ distance`, `Substitute: \`_moment / _distance\` = ${num(M)} / ${num(d)} = ${F}`, `The force is **${F} N**.`),
         hints: ["Moment = force × distance, so force = moment ÷ distance."],
         params: { kind, F, d, M },
       };
@@ -89,7 +91,7 @@ function genMoments(difficulty, rng) {
       prompt: `${what} turns about ${piv} when a force of **${F} N** produces a moment of **${num(M)} N·m**. At what perpendicular distance from ${piv} does the force act, in m?`,
       answerType: "number", answer: d, tolerance: 0,
       given: [{ label: "_force", value: F }, { label: "_moment", value: M }],
-      explanation: `Distance = moment ÷ force: \`_moment / _force\` = ${num(M)} / ${F} = **${num(d)} m**.`,
+      explanation: steps(`Rearrange moment = force × distance for the distance: distance = moment ÷ force`, `Substitute: \`_moment / _force\` = ${num(M)} / ${F} = ${num(d)}`, `The distance is **${num(d)} m**.`),
       hints: ["Moment = force × distance, so distance = moment ÷ force."],
       params: { kind, F, d, M },
     };
@@ -107,7 +109,7 @@ function genMoments(difficulty, rng) {
         prompt: `A see-saw is balanced on a pivot at its centre. A girl weighing **${W1} N** sits **${num(d1)} m** from the pivot. A boy weighing **${W2} N** sits on the other side. How far from the pivot must he sit, in m?`,
         answerType: "number", answer: d2, tolerance: 0.05,
         given: [{ label: "_w1", value: W1 }, { label: "_d1", value: d1 }, { label: "_w2", value: W2 }],
-        explanation: `Balance: clockwise moment = anticlockwise moment. ${W1} × ${num(d1)} = ${W2} × d, so d = \`_w1 * _d1 / _w2\` = **${num(d2)} m**.`,
+        explanation: steps(`Balanced means clockwise moment = anticlockwise moment, and moment = weight × distance`, `Write it out: ${W1} × ${num(d1)} = ${W2} × d`, `Solve for d: \`_w1 * _d1 / _w2\` = ${W1 * d1} / ${W2}`, `The boy sits **${num(d2)} m** from the pivot.`),
         hints: ["Balanced means the two moments about the pivot are equal.", "Girl: weight × her distance. Boy: weight × the distance you want."],
         params: { kind, W1, d1, W2, d2 },
       };
@@ -122,7 +124,7 @@ function genMoments(difficulty, rng) {
         prompt: `A see-saw is balanced on a pivot at its centre. A child of mass **${m1} kg** sits **${num(d1)} m** from the pivot. A second child sits **${num(d2)} m** from the pivot on the other side. What is the second child's mass, in kg?`,
         answerType: "number", answer: m2, tolerance: 0, ...EXACT,
         given: [{ label: "_m1", value: m1 }, { label: "_d1", value: d1 }, { label: "_d2", value: d2 }],
-        explanation: `The weights are mass × g, and g is on both sides so it cancels: ${m1} × ${num(d1)} = m × ${num(d2)}, so m = \`_m1 * _d1 / _d2\` = **${m2} kg**.`,
+        explanation: steps(`Each weight is mass × g, and g is on both sides so it cancels: mass × distance balances`, `Write it out: ${m1} × ${num(d1)} = m × ${num(d2)}`, `Solve for m: \`_m1 * _d1 / _d2\` = ${m1 * d1} / ${num(d2)}`, `The second child's mass is **${m2} kg**.`),
         hints: ["Balanced: the two moments about the pivot are equal.", "Weight = mass × g on both sides, so you can work in kg directly."],
         params: { kind, m1, d1, m2, d2 },
       };
@@ -137,7 +139,7 @@ function genMoments(difficulty, rng) {
         prompt: `A long steel lever bar is used to lift a rock of mass **${m} kg**. The rock's weight acts **${num(a)} m** from the pivot (the fulcrum). The effort is applied on the other side of the pivot, **${num(b)} m** from it. Take g = 10 N/kg. What is the smallest effort that just lifts the rock, in N?`,
         answerType: "number", answer: E, tolerance: 0, ...EXACT,
         given: [{ label: "_mass", value: m }, { label: "_a", value: a }, { label: "_b", value: b }],
-        explanation: `Weight = ${m} × 10 = ${m * 10} N. Moments about the pivot: E × ${num(b)} = ${m * 10} × ${num(a)}, so E = \`_mass * 10 * _a / _b\` = **${E} N**.`,
+        explanation: steps(`Weight = mass × g = ${m} × 10 = ${m * 10} N`, `Just lifting: effort moment = rock moment about the pivot, E × ${num(b)} = ${m * 10} × ${num(a)}`, `Solve for E: \`_mass * 10 * _a / _b\` = ${num(m * 10 * a)} / ${num(b)}`, `The smallest effort is **${E} N**.`),
         hints: ["Turn the mass into a weight first: weight = mass × g.", "Just lifting means the effort's moment equals the rock's moment about the pivot."],
         params: { kind, m, a, b, E },
       };
@@ -148,7 +150,7 @@ function genMoments(difficulty, rng) {
       prompt: `A force of **${F} N** acts at a perpendicular distance of **${dcm} cm** from a pivot. What is its moment about the pivot, in N·m?`,
       answerType: "number", answer: rk(M, 2), tolerance: 0,
       given: [{ label: "_force", value: F }, { label: "_cm", value: dcm }],
-      explanation: `${dcm} cm = ${num(dcm / 100)} m. Moment = \`_force * _cm / 100\` = ${F} × ${num(dcm / 100)} = **${num(M)} N·m**.`,
+      explanation: steps(`Convert the distance to metres: ${dcm} cm ÷ 100 = ${num(dcm / 100)} m`, `Moment = force × distance = \`_force * _cm / 100\` = ${F} × ${num(dcm / 100)}`, `The moment is **${num(M)} N·m**.`),
       hints: ["N·m needs the distance in metres: divide centimetres by 100.", "Then moment = force × distance."],
       params: { kind, F, dcm, M },
     };
@@ -175,7 +177,7 @@ function genMoments(difficulty, rng) {
           prompt: `${base} A downward force F is applied on the right, **${x} m** from the pivot, and the beam balances. What is F, in N?`,
           answerType: "number", answer: F, tolerance: 0, ...EXACT,
           given: [{ label: "_w1", value: W1 }, { label: "_d1", value: d1 }, { label: "_w2", value: W2 }, { label: "_d2", value: d2 }, { label: "_x", value: x }],
-          explanation: `Anticlockwise: \`_w1 * _d1 + _w2 * _d2\` = ${W1 * d1} + ${W2 * d2} = ${W1 * d1 + W2 * d2} N·m. Clockwise: F × ${x}. So F = ${W1 * d1 + W2 * d2} / ${x} = **${F} N**.`,
+          explanation: steps(`Anticlockwise moments = weight × distance for each load: \`_w1 * _d1 + _w2 * _d2\``, `Substitute: ${W1} × ${d1} + ${W2} × ${d2} = ${W1 * d1} + ${W2 * d2} = ${W1 * d1 + W2 * d2} N·m`, `Balance: F × ${x} = ${W1 * d1 + W2 * d2}`, `Solve for F: ${W1 * d1 + W2 * d2} / ${x}`, `F is **${F} N**.`),
           hints: ["Add the moments of the two loads on the left.", "The beam balances when the right-hand moment equals that total."],
           params: { kind, ask, W1, W2, d1, d2, x, F },
         };
@@ -184,7 +186,7 @@ function genMoments(difficulty, rng) {
         prompt: `${base} A load of **${F} N** hangs on the right and the beam balances. How far from the pivot does it hang, in m?`,
         answerType: "number", answer: x, tolerance: 0.05,
         given: [{ label: "_w1", value: W1 }, { label: "_d1", value: d1 }, { label: "_w2", value: W2 }, { label: "_d2", value: d2 }, { label: "_f", value: F }],
-        explanation: `Anticlockwise: \`_w1 * _d1 + _w2 * _d2\` = ${W1 * d1} + ${W2 * d2} = ${W1 * d1 + W2 * d2} N·m. Clockwise: ${F} × x. So x = ${W1 * d1 + W2 * d2} / ${F} = **${num(x)} m**.`,
+        explanation: steps(`Anticlockwise moments = weight × distance for each load: \`_w1 * _d1 + _w2 * _d2\``, `Substitute: ${W1} × ${d1} + ${W2} × ${d2} = ${W1 * d1} + ${W2 * d2} = ${W1 * d1 + W2 * d2} N·m`, `Balance: ${F} × x = ${W1 * d1 + W2 * d2}`, `Solve for x: ${W1 * d1 + W2 * d2} / ${F}`, `x is **${num(x)} m** from the pivot.`),
         hints: ["Add the moments of the two loads on the left.", "Set that equal to the right-hand load × its distance, and solve for the distance."],
         params: { kind, ask, W1, W2, d1, d2, x, F },
       };
@@ -201,7 +203,7 @@ function genMoments(difficulty, rng) {
       prompt: `A uniform plank of length **${L} m** and weight **${Wb} N** is pivoted **${num(p)} m** from its left end. A load of **${W} N** hangs from the left end. A downward force F is applied at the right end to hold the plank level. What is F, in N? Give the answer to 1 decimal place.`,
       answerType: "number", answer: F, tolerance: 0.05,
       given: [{ label: "_len", value: L }, { label: "_wb", value: Wb }, { label: "_p", value: p }, { label: "_w", value: W }],
-      explanation: `The plank's weight acts at its midpoint, ${L / 2} m from the left end, so ${num(L / 2 - p)} m to the right of the pivot. Anticlockwise: ${W} × ${num(p)} = ${num(W * p)} N·m. Clockwise: ${Wb} × ${num(L / 2 - p)} + F × ${num(L - p)}. So F = (${num(W * p)} − ${num(Wb * (L / 2 - p))}) / ${num(L - p)} = **${num(F)} N**.`,
+      explanation: steps(`The plank's weight acts at its midpoint, ${L / 2} m from the left end, so ${num(L / 2 - p)} m to the right of the pivot`, `Anticlockwise: ${W} × ${num(p)} = ${num(W * p)} N·m`, `Clockwise: ${Wb} × ${num(L / 2 - p)} + F × ${num(L - p)} = ${num(Wb * (L / 2 - p))} + F × ${num(L - p)}`, `Balance: F × ${num(L - p)} = ${num(W * p)} − ${num(Wb * (L / 2 - p))}`, `Solve for F: (${num(W * p)} − ${num(Wb * (L / 2 - p))}) / ${num(L - p)} = **${num(F)} N**.`),
       hints: ["The plank's own weight acts at its midpoint. Which side of the pivot is that on?", "Anticlockwise moment = load × distance to the pivot. Clockwise = the plank's weight moment + F × the distance to the right end.", `The right end is ${num(L - p)} m from the pivot.`],
       params: { kind, L, p, Wb, W, F },
     };
@@ -228,7 +230,7 @@ function genMoments(difficulty, rng) {
         partNum("ra", "RA", "Reaction at A, in N", ra, 0.05, "Take moments about B, where RB has no moment, or use RA + RB = total weight once RB is known."),
         partNum("rb", "RB", "Reaction at B, in N", rb, 0.05, `Take moments about A: RB × ${b} = the plank's weight × ${L / 2} + the person's weight × ${c}.`),
       ],
-      explanation: `Moments about A: RB × ${b} = ${Wb} × ${L / 2} + ${P} × ${c} = ${Wb * (L / 2) + P * c}, so RB = **${num(rb)} N**. Up = down: RA = ${Wb} + ${P} − ${num(rb)} = **${num(ra)} N**.`,
+      explanation: steps(`Moments about A (RA has no moment there): RB × ${b} = ${Wb} × ${L / 2} + ${P} × ${c}`, `Right-hand side: ${Wb * (L / 2)} + ${P * c} = ${Wb * (L / 2) + P * c} N·m`, `Solve for RB: ${Wb * (L / 2) + P * c} / ${b} = **${num(rb)} N**`, `Up = down: RA = ${Wb} + ${P} − ${num(rb)}`, `RA is **${num(ra)} N**.`),
       params: { kind, L, b, c, Wb, P, ra, rb },
     };
   }
@@ -247,7 +249,7 @@ function genMoments(difficulty, rng) {
       partNum("dist", "Distance", "How far beyond B can the person stand, in m, before the plank tips? Give 1 decimal place", y, 0.05, `Take moments about B with RA = 0. The plank's weight is ${num(b - L / 2)} m to the left of B.`),
       partNum("rb", "RB", "What is the reaction at B at that moment, in N?", Wb + W, 0, "With RA = 0, B carries everything.", EXACT),
     ],
-    explanation: `Take moments about B with RA = 0. The plank's weight acts ${L / 2} m from A, so ${num(b - L / 2)} m to the left of B: ${Wb} × ${num(b - L / 2)} = ${W} × y, so y = ${num(Wb * (b - L / 2))} / ${W} = **${num(y)} m**. Then RB = ${Wb} + ${W} = **${Wb + W} N**.`,
+    explanation: steps(`At the tipping point RA = 0, so take moments about B`, `The plank's weight acts ${L / 2} m from A, so ${num(b - L / 2)} m to the left of B: ${Wb} × ${num(b - L / 2)} = ${num(Wb * (b - L / 2))} N·m`, `The person's moment: ${W} × y, set equal to that`, `Solve for y: ${num(Wb * (b - L / 2))} / ${W} = **${num(y)} m**`, `With RA = 0, B carries everything: RB = ${Wb} + ${W} = **${Wb + W} N**.`),
     params: { kind, L, b, Wb, W, y },
   };
 }
@@ -301,7 +303,7 @@ function genStress(difficulty, rng) {
           prompt: `A concrete pad foundation with a base area of **${num(A)} m²** carries a downward (compressive) load of **${F} N**. What is the stress (pressure) on the ground under it, in Pa (N/m²)?`,
           answerType: "number", answer: sigma, tolerance: 0,
           given: [{ label: "_force", value: F }, { label: "_area", value: A }],
-          explanation: `Stress = force ÷ area: \`_force / _area\` = ${F} / ${num(A)} = **${sigma} Pa**.`,
+          explanation: steps(`Stress = force ÷ area: \`_force / _area\``, `Substitute: ${F} / ${num(A)}`, `The stress is **${sigma} Pa**.`),
           hints: ["Stress = force ÷ cross-sectional area.", "N ÷ m² gives Pa."],
           params: { kind, A, sigma, F },
         };
@@ -310,7 +312,7 @@ function genStress(difficulty, rng) {
         prompt: `A concrete pad foundation with a base area of **${num(A)} m²** puts a stress (pressure) of **${sigma} Pa** on the ground under it. What downward load does it carry, in N?`,
         answerType: "number", answer: F, tolerance: 0,
         given: [{ label: "_stress", value: sigma }, { label: "_area", value: A }],
-        explanation: `Force = stress × area: \`_stress * _area\` = ${sigma} × ${num(A)} = **${F} N**.`,
+        explanation: steps(`Rearrange stress = force ÷ area: force = stress × area`, `Substitute: \`_stress * _area\` = ${sigma} × ${num(A)}`, `The force is **${F} N**.`),
         hints: ["Stress = force ÷ area, so force = stress × area."],
         params: { kind, A, sigma, F },
       };
@@ -322,7 +324,7 @@ function genStress(difficulty, rng) {
         prompt: `A wire of original length **${L} mm** stretches by **${dL} mm**. What is the strain? Give it as a decimal (no units).`,
         answerType: "number", answer: rk(eps, 6), tolerance: 1e-9,
         given: [{ label: "_ext", value: dL }, { label: "_len", value: L }],
-        explanation: `Strain = extension ÷ original length: \`_ext / _len\` = ${dL} / ${L} = **${numS(eps)}**.`,
+        explanation: steps(`Strain = extension ÷ original length: \`_ext / _len\``, `Substitute: ${dL} / ${L}`, `The strain is **${numS(eps)}** (no unit).`),
         hints: ["Strain = change in length ÷ original length.", "Both lengths are in mm, so the units cancel."],
         params: { kind, L, dL, eps },
       };
@@ -333,7 +335,7 @@ function genStress(difficulty, rng) {
       prompt: `A rod of original length **${L} mm** is under a strain of **${eps}**. By how much does it extend, in mm?`,
       answerType: "number", answer: rk(dL, 3), tolerance: 1e-9,
       given: [{ label: "_strain", value: eps }, { label: "_len", value: L }],
-      explanation: `Extension = strain × original length: \`_strain * _len\` = ${eps} × ${L} = **${num(dL)} mm**.`,
+      explanation: steps(`Rearrange strain = extension ÷ original length: extension = strain × original length`, `Substitute: \`_strain * _len\` = ${eps} × ${L}`, `The extension is **${num(dL)} mm**.`),
       hints: ["Strain = extension ÷ original length, so extension = strain × original length."],
       params: { kind, L, eps, dL },
     };
@@ -351,7 +353,7 @@ function genStress(difficulty, rng) {
         prompt: `A tie bar with a cross-sectional area of **${A} mm²** carries a tensile force of **${F} kN**. What is the stress in it, in MPa (N/mm²)?`,
         answerType: "number", answer: sigma, tolerance: 0,
         given: [{ label: "_force_kn", value: F }, { label: "_area", value: A }],
-        explanation: `${F} kN = ${F * 1000} N. Stress = \`_force_kn * 1000 / _area\` = ${F * 1000} / ${A} = **${sigma} MPa**.`,
+        explanation: steps(`Convert kN to N: ${F} kN × 1000 = ${F * 1000} N`, `Stress = force ÷ area: \`_force_kn * 1000 / _area\` = ${F * 1000} / ${A}`, `The stress is **${sigma} MPa** (1 N/mm² = 1 MPa).`),
         hints: ["Convert kN to N first: × 1000.", "N ÷ mm² gives N/mm², which is MPa."],
         params: { kind, F, A, sigma },
       };
@@ -366,7 +368,7 @@ function genStress(difficulty, rng) {
         prompt: `A steel plate has a cross-sectional area of **${A} cm²** and carries a tensile force of **${F} kN**. What is the stress in it, in MPa (N/mm²)? (1 cm² = 100 mm².)`,
         answerType: "number", answer: sigma, tolerance: 1e-9,
         given: [{ label: "_force_kn", value: F }, { label: "_area_cm2", value: A }],
-        explanation: `${A} cm² = ${A * 100} mm² and ${F} kN = ${F * 1000} N. Stress = \`_force_kn * 1000 / (_area_cm2 * 100)\` = ${F * 1000} / ${A * 100} = **${num(sigma)} MPa**.`,
+        explanation: steps(`Convert kN to N: ${F} kN × 1000 = ${F * 1000} N`, `Convert cm² to mm²: ${A} cm² × 100 = ${A * 100} mm²`, `Stress = force ÷ area: \`_force_kn * 1000 / (_area_cm2 * 100)\` = ${F * 1000} / ${A * 100}`, `The stress is **${num(sigma)} MPa**.`),
         hints: ["Both units need converting: kN to N, and cm² to mm² (1 cm = 10 mm, so 1 cm² = 100 mm²).", "Then stress = force in N ÷ area in mm², which is MPa."],
         params: { kind, F, A, sigma },
       };
@@ -381,7 +383,7 @@ function genStress(difficulty, rng) {
         prompt: `A solid round rod of diameter **${d} mm** carries a tensile force of **${F} kN**. What is the stress in it, in MPa? Round to 1 decimal place.`,
         answerType: "number", answer: sigma, tolerance: 0.05,
         given: [{ label: "_d", value: d }, { label: "_force_kn", value: F }],
-        explanation: `Area = π × ${d}² ÷ 4 = \`pi * _d^2 / 4\` = ${num(Math.PI * d * d / 4)} mm². Stress = \`_force_kn * 1000 / (pi * _d^2 / 4)\` = ${F * 1000} / ${num(Math.PI * d * d / 4)} ≈ **${num(sigma)} MPa**.`,
+        explanation: steps(`Convert kN to N: ${F} kN × 1000 = ${F * 1000} N`, `Area of the circle = π × d² ÷ 4 = \`pi * _d^2 / 4\` = π × ${d}² ÷ 4 = ${num(Math.PI * d * d / 4)} mm²`, `Stress = force ÷ area: \`_force_kn * 1000 / (pi * _d^2 / 4)\` = ${F * 1000} / ${num(Math.PI * d * d / 4)}`, `The stress is about **${num(sigma)} MPa**.`),
         hints: ["A circle's area is π × d² ÷ 4. Keep the units in mm.", "Convert kN to N, then stress = force ÷ area in N/mm² (MPa)."],
         params: { kind, d, F, sigma },
       };
@@ -395,7 +397,7 @@ function genStress(difficulty, rng) {
       prompt: `A cable of original length **${L} m** stretches by **${dL} mm** under load. What is the strain, as a percentage? Round to 3 decimal places if needed.`,
       answerType: "number", answer: pct, tolerance: 0.0005,
       given: [{ label: "_ext_mm", value: dL }, { label: "_len_m", value: L }],
-      explanation: `Put both lengths in mm: ${L} m = ${L * 1000} mm. Strain = ${dL} / ${L * 1000} = ${numS(dL / (L * 1000))}. As a percentage (× 100): \`_ext_mm / (_len_m * 1000) * 100\` = **${num(pct)} %**.`,
+      explanation: steps(`Put both lengths in mm: ${L} m × 1000 = ${L * 1000} mm`, `Strain = extension ÷ length = ${dL} / ${L * 1000} = ${numS(dL / (L * 1000))}`, `As a percentage, × 100: \`_ext_mm / (_len_m * 1000) * 100\``, `The strain is **${num(pct)} %**.`),
       hints: ["Use the same unit for both lengths: convert metres to mm (× 1000).", "Strain = extension ÷ original length; × 100 for a percentage."],
       params: { kind, dL, L, pct },
     };
@@ -415,7 +417,7 @@ function genStress(difficulty, rng) {
         prompt: `A test bar of an unknown metal, with cross-sectional area **${A} mm²** and length **${num(L)} m**, carries a tensile force of **${F} kN** and is measured to extend by **${num(dL)} mm**. What is the Young's modulus of the material, in GPa?`,
         answerType: "number", answer: E0, tolerance: 0,
         given: [{ label: "_force_kn", value: F }, { label: "_area", value: A }, { label: "_len_m", value: L }, { label: "_ext", value: dL }],
-        explanation: `Stress = ${F * 1000} / ${A} = ${num((F * 1000) / A)} MPa. Strain = ${num(dL)} / ${L * 1000} = ${numS(dL / (L * 1000))}. E = stress ÷ strain = ${num((F * 1000) / A / (dL / (L * 1000)))} MPa = **${E0} GPa**.`,
+        explanation: steps(`Stress = force ÷ area = ${F * 1000} / ${A} = ${num((F * 1000) / A)} MPa`, `Strain = extension ÷ length = ${num(dL)} / ${L * 1000} = ${numS(dL / (L * 1000))}`, `E = stress ÷ strain = ${num((F * 1000) / A)} / ${numS(dL / (L * 1000))} = ${num((F * 1000) / A / (dL / (L * 1000)))} MPa`, `Convert MPa to GPa (÷ 1000): E is **${E0} GPa**.`),
         hints: ["Stress = F ÷ A, with F in N and A in mm² (so MPa).", "Strain = extension ÷ original length, both in mm.", "E = stress ÷ strain, then ÷ 1000 to turn MPa into GPa."],
         params: { kind, F, A, L, dL, E: E0 },
       };
@@ -431,7 +433,7 @@ function genStress(difficulty, rng) {
         prompt: `A ${mat} bar (E = **${E0} GPa**) of cross-sectional area **${A} mm²** and length **${num(L)} m** carries a tensile force of **${F} kN**. By how much does it extend, in mm? Round to 2 decimal places.`,
         answerType: "number", answer: dL, tolerance: 0.005,
         given: [{ label: "_force_kn", value: F }, { label: "_area", value: A }, { label: "_len_m", value: L }, { label: "_e_gpa", value: E0 }],
-        explanation: `Stress = \`_force_kn * 1000 / _area\` = ${num((F * 1000) / A)} MPa. Strain = stress ÷ E = ${num((F * 1000) / A)} / ${E0 * 1000} = ${numS((F * 1000) / A / (E0 * 1000))}. Extension = strain × ${L * 1000} mm ≈ **${num(dL)} mm**.`,
+        explanation: steps(`Stress = force ÷ area = \`_force_kn * 1000 / _area\` = ${F * 1000} / ${A} = ${num((F * 1000) / A)} MPa`, `E in MPa: ${E0} GPa × 1000 = ${E0 * 1000} MPa`, `Strain = stress ÷ E = ${num((F * 1000) / A)} / ${E0 * 1000} = ${numS((F * 1000) / A / (E0 * 1000))}`, `Extension = strain × length = ${numS((F * 1000) / A / (E0 * 1000))} × ${L * 1000} mm`, `The extension is about **${num(dL)} mm**.`),
         hints: ["Find the stress first, in MPa.", "Strain = stress ÷ E, with E in MPa (GPa × 1000).", "Extension = strain × original length in mm."],
         params: { kind, F, A, L, dL, E: E0 },
       };
@@ -446,7 +448,7 @@ function genStress(difficulty, rng) {
       prompt: `A ${mat} rod (E = **${E0} GPa**) of cross-sectional area **${A} mm²** and length **${num(L)} m** extends by **${num(dL)} mm**. What tensile force is it carrying, in kN? Give 1 decimal place.`,
       answerType: "number", answer: F, tolerance: 0.05,
       given: [{ label: "_area", value: A }, { label: "_len_m", value: L }, { label: "_ext", value: dL }, { label: "_e_gpa", value: E0 }],
-      explanation: `Strain = ${num(dL)} / ${L * 1000} = ${numS(dL / (L * 1000))}. Stress = E × strain = ${E0 * 1000} × ${numS(dL / (L * 1000))} = ${num((E0 * 1000 * dL) / (L * 1000))} MPa. Force = stress × area = ${num((E0 * 1000 * dL) / (L * 1000))} × ${A} = ${num(F * 1000)} N = **${num(F)} kN**.`,
+      explanation: steps(`Strain = extension ÷ length = ${num(dL)} / ${L * 1000} = ${numS(dL / (L * 1000))}`, `Stress = E × strain = ${E0 * 1000} × ${numS(dL / (L * 1000))} = ${num((E0 * 1000 * dL) / (L * 1000))} MPa`, `Force = stress × area = ${num((E0 * 1000 * dL) / (L * 1000))} × ${A} = ${num(F * 1000)} N`, `Convert to kN (÷ 1000): the force is **${num(F)} kN**.`),
       hints: ["Strain = extension ÷ original length, both in mm.", "Stress = E × strain (E in MPa).", "Force = stress × area, then convert N to kN."],
       params: { kind, A, L, dL, F, E: E0 },
     };
@@ -473,7 +475,7 @@ function genStress(difficulty, rng) {
         partNum("dia", "Diameter", "Minimum diameter, in mm (1 decimal place)", d, 0.05, "Use area = π × d² ÷ 4 and solve for d."),
         partNum("ext", "Extension", "Extension of the rod at that stress, in mm (2 decimal places)", dL, 0.005, "Strain = stress ÷ E (E in MPa), then × the length in mm."),
       ],
-      explanation: `Minimum area: A = F ÷ σ = \`_force_kn * 1000 / _sigma\` = ${F * 1000} / ${sig} = **${A} mm²**.\n\nDiameter: d = √(4A ÷ π) = √(4 × ${A} / π) ≈ **${num(d)} mm**.\n\nExtension: strain = ${sig} / ${E * 1000} = ${numS(sig / (E * 1000))}, so ΔL = strain × ${L * 1000} mm ≈ **${num(dL)} mm**. (It depends only on the stress, not on the area.)`,
+      explanation: steps(`Minimum area: A = F ÷ σ = \`_force_kn * 1000 / _sigma\` = ${F * 1000} / ${sig} = **${A} mm²**`, `Diameter from area = π d² ÷ 4: d = √(4A ÷ π) = √(4 × ${A} / π) ≈ **${num(d)} mm**`, `Strain = stress ÷ E = ${sig} / ${E * 1000} = ${numS(sig / (E * 1000))}`, `Extension ΔL = strain × length = ${numS(sig / (E * 1000))} × ${L * 1000} mm ≈ **${num(dL)} mm**`, `Note that the extension depends only on the stress, not on the area.`),
       params: { kind, sig, F, L, A, d, dL, E },
     };
   }
@@ -495,7 +497,7 @@ function genStress(difficulty, rng) {
       partNum("ext", "Extension", "Largest force allowed by the extension limit, in kN (1 decimal place)", Fe, 0.05, "ΔL = F × L ÷ (A × E): rearrange for F, keeping E in MPa and L in mm."),
       partNum("safe", "Safe load", "Largest force the rod may carry, in kN (1 decimal place)", Fsafe, 0.05, "The rod must satisfy both limits: take the smaller force."),
     ],
-    explanation: `Area = π × ${d}² ÷ 4 = ${num(Math.PI * d * d / 4)} mm².\n\nStress limit: F = ${sig} × ${num(Math.PI * d * d / 4)} / 1000 ≈ **${num(Fs)} kN**.\n\nExtension limit: F = ΔL × A × E ÷ L = ${num(dMax)} × ${num(Math.PI * d * d / 4)} × ${E * 1000} / ${L * 1000} / 1000 ≈ **${num(Fe)} kN**.\n\nBoth must hold, so the safe load is the smaller: **${num(Fsafe)} kN**.`,
+    explanation: steps(`Area = π × ${d}² ÷ 4 = ${num(Math.PI * d * d / 4)} mm²`, `Stress limit: F = stress × area = ${sig} × ${num(Math.PI * d * d / 4)} / 1000 ≈ **${num(Fs)} kN**`, `Extension limit: rearrange ΔL = F L ÷ (A E) to F = ΔL × A × E ÷ L`, `Substitute: ${num(dMax)} × ${num(Math.PI * d * d / 4)} × ${E * 1000} / ${L * 1000} / 1000 ≈ **${num(Fe)} kN**`, `Both limits must hold, so the safe load is the smaller: **${num(Fsafe)} kN**.`),
     params: { kind, d, L, sig, dMax, E, Fs, Fe, Fsafe },
   };
 }
@@ -553,7 +555,7 @@ function genBeams(difficulty, rng) {
         prompt: `${BEAM_INTRO} The span AB is **${L} m**. A single load of **${P} kN** acts at the midpoint of the beam. What is the reaction at A, in kN?`,
         answerType: "number", answer: P / 2, tolerance: 0,
         given: [{ label: "_p", value: P }, { label: "_span", value: L }],
-        explanation: `The load is at the middle, so the two supports share it equally: RA = RB = \`_p / 2\` = **${P / 2} kN**.`,
+        explanation: steps(`The load is at the middle, so the two supports share it equally`, `RA = RB = \`_p / 2\` = ${P} / 2`, `The reaction at A is **${P / 2} kN**.`),
         hints: ["Where is the load: is it nearer one support?", "Total downward load = RA + RB."],
         params: { kind, L, P, a: L / 2, ask: "ra" },
       };
@@ -571,8 +573,8 @@ function genBeams(difficulty, rng) {
       answerType: "number", answer: ans, tolerance: 0, ...EXACT,
       given: [{ label: "_p", value: P }, { label: "_a", value: a }, { label: "_span", value: L }],
       explanation: ask === "rb"
-        ? `Moments about A: RB × ${L} = ${P} × ${a}, so RB = \`_p * _a / _span\` = **${rb} kN**.`
-        : `Moments about B: RA × ${L} = ${P} × ${L - a} (the load is ${L - a} m from B), so RA = **${ra} kN**. (Check: RA + RB = ${ra} + ${rb} = ${P} kN.)`,
+        ? steps(`Take moments about A, so RA drops out: RB × ${L} = ${P} × ${a}`, `Solve for RB: \`_p * _a / _span\` = ${P * a} / ${L}`, `RB is **${rb} kN**.`)
+        : steps(`Take moments about B, so RB drops out; the load is ${L - a} m from B: RA × ${L} = ${P} × ${L - a}`, `Solve for RA: ${P * (L - a)} / ${L}`, `RA is **${ra} kN**.`, `Check: RA + RB = ${ra} + ${rb} = ${P} kN.`),
       hints: ask === "rb"
         ? ["Take moments about A: the reaction at A then has no moment.", "RB × span = load × its distance from A."]
         : ["Take moments about B: the reaction at B then has no moment.", "RA × span = load × its distance from B."],
@@ -596,8 +598,8 @@ function genBeams(difficulty, rng) {
         answerType: "number", answer: ans, tolerance: 0.05,
         given: [{ label: "_w", value: Wt }, { label: "_p", value: P }, { label: "_a", value: a }, { label: "_span", value: L }],
         explanation: ask === "rb"
-          ? `The weight acts ${num(L / 2)} m from A. Moments about A: RB × ${L} = ${Wt} × ${num(L / 2)} + ${P} × ${a} = ${num(Wt * L / 2 + P * a)}, so RB = **${num(rb)} kN**. (Check: RA = ${Wt + P} − ${num(rb)} = ${num(ra)} kN.)`
-          : `The weight acts ${num(L / 2)} m from B. Moments about B: RA × ${L} = ${Wt} × ${num(L / 2)} + ${P} × ${L - a} = ${num(Wt * L / 2 + P * (L - a))}, so RA = **${num(ra)} kN**. (Check: RB = ${Wt + P} − ${num(ra)} = ${num(rb)} kN.)`,
+          ? steps(`The beam's weight acts at its midpoint, ${num(L / 2)} m from A`, `Moments about A: RB × ${L} = ${Wt} × ${num(L / 2)} + ${P} × ${a} = ${num(Wt * L / 2 + P * a)}`, `Solve for RB: ${num(Wt * L / 2 + P * a)} / ${L}`, `RB is **${num(rb)} kN**.`, `Check: RA = ${Wt + P} − ${num(rb)} = ${num(ra)} kN.`)
+          : steps(`The beam's weight acts at its midpoint, ${num(L / 2)} m from B`, `Moments about B: RA × ${L} = ${Wt} × ${num(L / 2)} + ${P} × ${L - a} = ${num(Wt * L / 2 + P * (L - a))}`, `Solve for RA: ${num(Wt * L / 2 + P * (L - a))} / ${L}`, `RA is **${num(ra)} kN**.`, `Check: RB = ${Wt + P} − ${num(ra)} = ${num(rb)} kN.`),
         hints: ["The beam's own weight is a load too: it acts at the midpoint of the beam.", ask === "rb" ? "Take moments about A so that RA drops out." : "Take moments about B so that RB drops out.", "Check with RA + RB = beam weight + point load."],
         params: { kind: "self-weight", L, a, Wt, P, ask, ra, rb },
       };
@@ -617,8 +619,8 @@ function genBeams(difficulty, rng) {
       answerType: "number", answer: P, tolerance: 0.05,
       given: [{ label: "_react", value: known }, { label: "_span", value: L }, { label: "_a", value: a }],
       explanation: ask === "rb"
-        ? `Moments about A: RB × ${L} = P × ${a}, so P = \`_react * _span / _a\` = ${num(known)} × ${L} / ${a} = **${num(P)} kN**.`
-        : `Moments about B: RA × ${L} = P × ${L - a} (the load is ${L - a} m from B), so P = ${num(known)} × ${L} / ${L - a} = **${num(P)} kN**.`,
+        ? steps(`Take moments about A: RB × ${L} = P × ${a}`, `Rearrange for P: P = RB × ${L} ÷ ${a} = \`_react * _span / _a\` = ${num(known)} × ${L} / ${a}`, `The load is **${num(P)} kN**.`)
+        : steps(`Take moments about B; the load is ${L - a} m from B: RA × ${L} = P × ${L - a}`, `Rearrange for P: P = RA × ${L} ÷ ${L - a} = ${num(known)} × ${L} / ${L - a}`, `The load is **${num(P)} kN**.`),
       hints: [ask === "rb" ? "Take moments about A: RB × span equals the load times its distance from A." : "Take moments about B: RA × span equals the load times its distance from B.", "Rearrange that moment equation for the load."],
       params: { kind: "find-load", L, a, P, ask, ra, rb, known, dist },
     };
@@ -646,7 +648,7 @@ function genBeams(difficulty, rng) {
           partNum("ra", "RA", "Reaction at A, in kN", ra, 0.05, "Take moments about B: RA × span = the sum of load × its distance from B."),
           partNum("rb", "RB", "Reaction at B, in kN", rb, 0.05, "Take moments about A: RB × span = the sum of load × its distance from A."),
         ],
-        explanation: `Moments about A: RB × ${L} = ${loads.map((l) => `${l.P} × ${l.x}`).join(" + ")} = ${loads.reduce((s, l) => s + l.P * l.x, 0)}, so RB = **${num(rb)} kN**.\n\nUp = down: RA = ${total} − ${num(rb)} = **${num(ra)} kN**.`,
+        explanation: steps(`Moments about A (RA has no moment there): RB × ${L} = ${loads.map((l) => `${l.P} × ${l.x}`).join(" + ")}`, `Right-hand side: ${loads.reduce((s, l) => s + l.P * l.x, 0)} kN·m`, `Solve for RB: ${loads.reduce((s, l) => s + l.P * l.x, 0)} / ${L} = **${num(rb)} kN**`, `Up = down: RA = ${total} − ${num(rb)}`, `RA is **${num(ra)} kN**.`),
         params: { kind, L, loads, ra, rb },
       };
     }
@@ -666,7 +668,7 @@ function genBeams(difficulty, rng) {
         partNum("ra", "RA", "Reaction at A, in kN", ra, 0.05, "Use up = down once RB is known, or take moments about B: the end load is on one side of B and the first load on the other."),
         partNum("rb", "RB", "Reaction at B, in kN", rb, 0.05, `Take moments about A. The end load is ${b + o} m from A, not ${o} m: distances are measured from A.`),
       ],
-      explanation: `Moments about A: RB × ${b} = ${P1} × ${x1} + ${P2} × ${b + o} = ${P1 * x1 + P2 * (b + o)}, so RB = **${num(rb)} kN**.\n\nUp = down: RA = ${P1 + P2} − ${num(rb)} = **${num(ra)} kN**.`,
+      explanation: steps(`Moments about A (RA has no moment there): RB × ${b} = ${P1} × ${x1} + ${P2} × ${b + o}`, `Right-hand side: ${P1 * x1} + ${P2 * (b + o)} = ${P1 * x1 + P2 * (b + o)} kN·m`, `Solve for RB: ${P1 * x1 + P2 * (b + o)} / ${b} = **${num(rb)} kN**`, `Up = down: RA = ${P1 + P2} − ${num(rb)}`, `RA is **${num(ra)} kN**.`),
       params: { kind, b, o, x1, P1, P2, loads, ra, rb },
     };
   }
@@ -698,7 +700,7 @@ function genBeams(difficulty, rng) {
       partNum("rb", "RB", "Reaction at B, in kN", rb, 0.05, "Take moments about A: the UDL resultant acts at the midpoint of its length."),
       partNum("shear", "Shear", `Shear force at ${xs} m from A, in kN (negative if downward)`, V, 0.05, "Start with RA, then subtract the loads to the left of the section. Only the part of a UDL to the left counts."),
     ],
-    explanation: `UDL resultant = ${w} × ${e - s} = ${w * (e - s)} kN at ${num((s + e) / 2)} m from A.\n\nMoments about A: RB × ${L} = ${w * (e - s)} × ${num((s + e) / 2)} + ${P} × ${c} = ${num(w * (e - s) * ((s + e) / 2) + P * c)}, so RB = **${num(rb)} kN**. Then RA = ${w * (e - s) + P} − ${num(rb)} = **${num(ra)} kN**.\n\nShear at ${xs} m: RA − (UDL to the left: ${w} × ${num(left)} = ${num(w * left)})${c < xs ? ` − ${P} (the point load is to the left)` : ""} = **${num(V)} kN**.`,
+    explanation: steps(`UDL resultant = ${w} × ${e - s} = ${w * (e - s)} kN, acting at ${num((s + e) / 2)} m from A`, `Moments about A: RB × ${L} = ${w * (e - s)} × ${num((s + e) / 2)} + ${P} × ${c} = ${num(w * (e - s) * ((s + e) / 2) + P * c)}`, `Solve for RB: ${num(w * (e - s) * ((s + e) / 2) + P * c)} / ${L} = **${num(rb)} kN**`, `Up = down: RA = ${w * (e - s) + P} − ${num(rb)} = **${num(ra)} kN**`, `Shear at ${xs} m = RA − (UDL to the left: ${w} × ${num(left)} = ${num(w * left)})${c < xs ? ` − ${P} (the point load is to the left)` : ""}`, `The shear force is **${num(V)} kN**.`),
     params: { kind: "udl", L, full, s, e, w, c, P, xs, ra, rb, V },
   };
 }
@@ -763,7 +765,7 @@ function genFos(difficulty, rng) {
         prompt: `A ${what} fails at a stress of **${su} MPa** (its failure stress). In use, the working stress in it is **${sw} MPa**. What is the factor of safety?`,
         answerType: "number", answer: f, tolerance: 0,
         given: [{ label: "_failure", value: su }, { label: "_working", value: sw }],
-        explanation: `Factor of safety = failure stress ÷ working stress: \`_failure / _working\` = ${su} / ${sw} = **${num(f)}**.`,
+        explanation: steps(`Factor of safety = failure stress ÷ working stress: \`_failure / _working\``, `Substitute: ${su} / ${sw}`, `The factor of safety is **${num(f)}**.`),
         hints: ["Factor of safety = failure stress ÷ working stress.", "Both stresses are already in MPa."],
         params: { kind, f, sw, su },
       };
@@ -773,7 +775,7 @@ function genFos(difficulty, rng) {
         prompt: `A ${what} fails at a stress of **${su} MPa**. It is designed with a factor of safety of **${num(f)}**. What is the working stress, in MPa?`,
         answerType: "number", answer: sw, tolerance: 0,
         given: [{ label: "_failure", value: su }, { label: "_fos", value: f }],
-        explanation: `Working stress = failure stress ÷ factor of safety: \`_failure / _fos\` = ${su} / ${num(f)} = **${sw} MPa**.`,
+        explanation: steps(`Rearrange FoS = failure stress ÷ working stress: working stress = failure stress ÷ FoS`, `Substitute: \`_failure / _fos\` = ${su} / ${num(f)}`, `The working stress is **${sw} MPa**.`),
         hints: ["Factor of safety = failure stress ÷ working stress. Rearrange for the working stress."],
         params: { kind, f, sw, su },
       };
@@ -782,7 +784,7 @@ function genFos(difficulty, rng) {
       prompt: `A ${what} has a working stress of **${sw} MPa** and is designed with a factor of safety of **${num(f)}**. At what stress does it fail, in MPa?`,
       answerType: "number", answer: su, tolerance: 0,
       given: [{ label: "_working", value: sw }, { label: "_fos", value: f }],
-      explanation: `Failure stress = working stress × factor of safety: \`_working * _fos\` = ${sw} × ${num(f)} = **${su} MPa**.`,
+      explanation: steps(`Rearrange FoS = failure stress ÷ working stress: failure stress = working stress × FoS`, `Substitute: \`_working * _fos\` = ${sw} × ${num(f)}`, `The failure stress is **${su} MPa**.`),
       hints: ["Factor of safety = failure stress ÷ working stress. Rearrange for the failure stress."],
       params: { kind, f, sw, su },
     };
@@ -797,7 +799,7 @@ function genFos(difficulty, rng) {
         prompt: `A tie rod with a cross-sectional area of **${A} mm²** carries a tensile force of **${num(F)} kN**. The material fails at a stress of **${su} MPa**. What is the factor of safety?`,
         answerType: "number", answer: f, tolerance: 0,
         given: [{ label: "_force_kn", value: F }, { label: "_area", value: A }, { label: "_failure", value: su }],
-        explanation: `Working stress = \`_force_kn * 1000 / _area\` = ${num(F * 1000)} / ${A} = ${sw} MPa. Factor of safety = failure stress ÷ working stress = ${su} / ${sw} = **${num(f)}**.`,
+        explanation: steps(`Working stress = force ÷ area = \`_force_kn * 1000 / _area\` = ${num(F * 1000)} / ${A} = ${sw} MPa`, `Factor of safety = failure stress ÷ working stress = ${su} / ${sw}`, `The factor of safety is **${num(f)}**.`),
         hints: ["Find the working stress first: force in N ÷ area in mm² gives MPa.", "Then factor of safety = failure stress ÷ working stress."],
         params: { kind, f, F, A, su },
       };
@@ -813,7 +815,7 @@ function genFos(difficulty, rng) {
         prompt: `A rod with a cross-sectional area of **${A} mm²** is made of a material that fails at **${su} MPa**. A factor of safety of **${num(f)}** is required. What is the largest safe tensile load, in kN? Give 1 decimal place.`,
         answerType: "number", answer: P, tolerance: 0.05,
         given: [{ label: "_failure", value: su }, { label: "_area", value: A }, { label: "_fos", value: f }],
-        explanation: `Working stress = ${su} / ${num(f)} = ${num(su / f)} MPa. Safe load = working stress × area = \`_failure / _fos * _area\` = ${num((su / f) * A)} N = **${num(P)} kN**.`,
+        explanation: steps(`Working stress = failure stress ÷ FoS = ${su} / ${num(f)} = ${num(su / f)} MPa`, `Safe load = working stress × area = \`_failure / _fos * _area\` = ${num(su / f)} × ${A} = ${num((su / f) * A)} N`, `Convert to kN (÷ 1000): the safe load is **${num(P)} kN**.`),
         hints: ["First find the working (allowed) stress: failure stress ÷ factor of safety.", "Then load = stress × area, in N because MPa × mm² = N. Convert to kN."],
         params: { kind, su, A, f, P },
       };
@@ -829,7 +831,7 @@ function genFos(difficulty, rng) {
       prompt: `A platform load of **${W} kN** is hung from identical cables. Each cable breaks at **${B} kN**, and a factor of safety of **${num(f)}** is required for the whole load. How many cables are needed at least?`,
       answerType: "number", answer: n, tolerance: 0, ...EXACT,
       given: [{ label: "_load", value: W }, { label: "_breaking", value: B }, { label: "_fos", value: f }],
-      explanation: `The cables together must break at ${W} × ${num(f)} = ${num(W * f)} kN. Each gives ${B} kN: ${num(W * f)} / ${B} = ${num((W * f) / B)}, so round **up** to **${n} cables**.`,
+      explanation: steps(`The cables together must break at load × FoS = ${W} × ${num(f)} = ${num(W * f)} kN`, `Each cable gives ${B} kN: ${num(W * f)} / ${B} = ${num((W * f) / B)}`, `A part-cable doesn't exist, so round **up**: **${n} cables**.`),
       hints: ["The total breaking load needed is the working load × the factor of safety.", "Divide by one cable's breaking load, then round up: you cannot use part of a cable."],
       params: { kind, B, W, f, n },
     };
@@ -857,7 +859,7 @@ function genFos(difficulty, rng) {
           partNum("fos", "FoS", "Factor of safety (2 decimal places)", f, 0.005, "Factor of safety = failure stress ÷ working stress."),
           { id: "ok", label: "Meets rule", ask: "Does the bar meet the required factor of safety?", answerType: "choice", answer: meet ? "Yes" : "No", choices: rng.shuffle(["Yes", "No"]), hint: `Compare the factor of safety you found with ${num(req)}.` },
         ],
-        explanation: `Working stress = \`_force_kn * 1000 / _area\` = ${F * 1000} / ${A} = **${sw} MPa**.\n\nFactor of safety = ${su} / ${sw} ≈ **${num(f)}**.\n\n${num(f)} is ${meet ? "at least" : "less than"} the required ${num(req)}: **${meet ? "Yes" : "No"}**.`,
+        explanation: steps(`Working stress = force ÷ area = \`_force_kn * 1000 / _area\` = ${F * 1000} / ${A} = **${sw} MPa**`, `Factor of safety = ${su} / ${sw} ≈ **${num(f)}**`, `Compare with the required ${num(req)}: ${num(f)} is ${meet ? "at least" : "less than"} that, so the answer is **${meet ? "Yes" : "No"}**.`),
         params: { kind, su, F, A, sw, f, req, meet },
       };
     }
@@ -872,7 +874,7 @@ function genFos(difficulty, rng) {
       prompt: `A hanger rod has a cross-sectional area of **${A} mm²** and fails at a stress of **${su} MPa**. It must keep a factor of safety of at least **${num(f)}** when a mass hangs from it. Take g = **${g} N/kg**. What is the greatest mass it may carry, in whole kg? Round **down**.`,
       answerType: "number", answer: m, tolerance: 0, ...EXACT,
       given: [{ label: "_failure", value: su }, { label: "_area", value: A }, { label: "_fos", value: f }, { label: "_g", value: g }],
-      explanation: `Failure load = ${su} × ${A} = ${su * A} N. Safe load = ${su * A} / ${num(f)} = ${num((su * A) / f)} N. Mass = load ÷ g = \`_failure * _area / _fos / _g\` = ${num((su * A) / f)} / ${g} ≈ ${num((su * A) / (f * g))} kg, so the greatest whole mass is **${m} kg**.`,
+      explanation: steps(`Failure load = failure stress × area = ${su} × ${A} = ${su * A} N`, `Safe load = failure load ÷ FoS = ${su * A} / ${num(f)} = ${num((su * A) / f)} N`, `Mass = load ÷ g = \`_failure * _area / _fos / _g\` = ${num((su * A) / f)} / ${g} ≈ ${num((su * A) / (f * g))} kg`, `Round **down** so the load is not exceeded: **${m} kg**.`),
       hints: ["Failure load = failure stress × area (MPa × mm² = N).", "Divide by the factor of safety to get the safe load.", "Mass = load ÷ g. Round down: rounding up would break the rule."],
       params: { kind, su, A, f, g, m },
     };
@@ -904,7 +906,7 @@ function genFos(difficulty, rng) {
         { id: "size", label: "Bar", ask: "Smallest stocked diameter that is enough", answerType: "choice", answer: `${dSel} mm`, choices: rng.shuffle(labels), hint: "Find each bar's area (π × d² ÷ 4) and take the first one at least as big as the minimum area." },
         partNum("fos", "FoS", "Factor of safety that bar gives (2 decimal places)", fos, 0.005, "Working stress = force ÷ the chosen bar's area. Factor of safety = failure stress ÷ working stress."),
       ],
-      explanation: `Working stress allowed = ${su} / ${num(f)} = ${num(su / f)} MPa. Minimum area = \`_force_kn * 1000 * _fos / _failure\` = ${F * 1000} / ${num(su / f)} ≈ **${num(Areq)} mm²**.\n\nAreas: ${ds.map((d) => `${d} mm → ${num(rk(area(d), 1))} mm²`).join(", ")}. The smallest that is large enough is **${dSel} mm**.\n\nIts working stress is ${F * 1000} / ${num(area(dSel))} ≈ ${num(F * 1000 / area(dSel))} MPa, so FoS = ${su} / ${num(F * 1000 / area(dSel))} ≈ **${num(fos)}**, a little above ${num(f)}.`,
+      explanation: steps(`Allowed working stress = ${su} / ${num(f)} = ${num(su / f)} MPa`, `Minimum area = \`_force_kn * 1000 * _fos / _failure\` = ${F * 1000} / ${num(su / f)} ≈ **${num(Areq)} mm²**`, `Areas of the stock sizes: ${ds.map((d) => `${d} mm → ${num(rk(area(d), 1))} mm²`).join(", ")}`, `The smallest that is large enough is **${dSel} mm**`, `Its working stress is ${F * 1000} / ${num(area(dSel))} ≈ ${num(F * 1000 / area(dSel))} MPa`, `So FoS = ${su} / ${num(F * 1000 / area(dSel))} ≈ **${num(fos)}**, a little above ${num(f)}.`),
       params: { kind, su, f, F, ds, Areq, fos, dSel },
     };
   }
@@ -925,7 +927,7 @@ function genFos(difficulty, rng) {
       partNum("area", "Min area", "Minimum area of each rod, in mm² (1 decimal place)", A, 0.05, "Allowed stress = failure stress ÷ factor of safety; area = load per rod ÷ allowed stress."),
       partNum("dia", "Diameter", "Smallest whole-mm diameter that is enough, in mm", dMin, 0, "Solve π × d² ÷ 4 = the minimum area for d, then round up to the next whole millimetre.", EXACT),
     ],
-    explanation: `Load per rod = ${F} / ${n} = **${num(per)} kN**.\n\nAllowed stress = ${su} / ${num(f)} = ${num(su / f)} MPa. Minimum area = \`_force_kn * 1000 / _n * _fos / _failure\` = ${num(per * 1000)} / ${num(su / f)} = **${num(A)} mm²**.\n\nd = √(4 × ${num(A)} / π) ≈ ${num(Math.sqrt((4 * A) / Math.PI))} mm, and rounding **up** gives **${dMin} mm**.`,
+    explanation: steps(`Load per rod = ${F} / ${n} = **${num(per)} kN**`, `Allowed stress = failure stress ÷ FoS = ${su} / ${num(f)} = ${num(su / f)} MPa`, `Minimum area = \`_force_kn * 1000 / _n * _fos / _failure\` = ${num(per * 1000)} / ${num(su / f)} = **${num(A)} mm²**`, `Diameter from area = π d² ÷ 4: d = √(4 × ${num(A)} / π) ≈ ${num(Math.sqrt((4 * A) / Math.PI))} mm`, `Round **up** to a whole millimetre: **${dMin} mm**.`),
     params: { kind, n, F, su, f, per, A, dMin },
   };
 }

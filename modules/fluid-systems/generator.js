@@ -13,6 +13,8 @@ const num = (n) => fmtNum(n, 4);
 const rk = (x, k) => roundTo(x, k);
 const isTie = (x, k) => isHalfStep(x, k, 1e-4);
 const EXACT = { fuzzyNumber: 0 };
+// Numbered worked solution: one operation per step (markdown list).
+const steps = (...s) => s.map((t, i) => `${i + 1}. ${t}`).join("\n");
 const G_TEXT = "Take g = 9.81 N/kg and the density of water as 1000 kg/m³.";
 const money = (x) => `$${x.toFixed(2)}`;
 
@@ -62,7 +64,7 @@ function genFlow(difficulty, rng) {
           prompt: `Water fills ${ctx} with a cross-sectional area of **${num(A)} m²** and flows along it at an average speed of **${num(v)} m/s**. What is the flow rate, in m³/s?`,
           answerType: "number", answer: Q, tolerance: 0,
           given: [{ label: "_area", value: A }, { label: "_speed", value: v }],
-          explanation: `Flow rate = area × speed: \`_area * _speed\` = ${num(A)} × ${num(v)} = **${num(Q)} m³/s**.`,
+          explanation: steps(`Flow rate = area × speed`, `Substitute: \`_area * _speed\` = ${num(A)} × ${num(v)}`, `The flow rate is **${num(Q)} m³/s**.`),
           hints: ["Flow rate = cross-sectional area × average speed (Q = A × v).", "m² × m/s gives m³/s."],
           params: { kind, A, v, Q },
         };
@@ -71,7 +73,7 @@ function genFlow(difficulty, rng) {
         prompt: `Water fills ${ctx} with a cross-sectional area of **${num(A)} m²**. The flow rate is **${num(Q)} m³/s**. What is the average speed of the water, in m/s?`,
         answerType: "number", answer: v, tolerance: 0,
         given: [{ label: "_flow", value: Q }, { label: "_area", value: A }],
-        explanation: `Q = A × v, so v = Q ÷ A: \`_flow / _area\` = ${num(Q)} / ${num(A)} = **${num(v)} m/s**.`,
+        explanation: steps(`Rearrange Q = A × v for the speed: v = Q ÷ A`, `Substitute: \`_flow / _area\` = ${num(Q)} / ${num(A)}`, `The speed is **${num(v)} m/s**.`),
         hints: ["Flow rate = area × speed (Q = A × v).", "Rearrange for the speed: divide the flow rate by the area."],
         params: { kind, A, v, Q },
       };
@@ -83,7 +85,7 @@ function genFlow(difficulty, rng) {
         prompt: `A pump delivers **${QL} L/s** of water. Write this flow rate in m³/s. (1 m³ = 1000 L.)`,
         answerType: "number", answer: rk(QL / 1000, 3), tolerance: 0,
         given: [{ label: "_flow_ls", value: QL }],
-        explanation: `1 m³ = 1000 L, so divide by 1000: \`_flow_ls / 1000\` = **${num(QL / 1000)} m³/s**.`,
+        explanation: steps(`1 m³ = 1000 L, so divide litres by 1000`, `\`_flow_ls / 1000\` = ${num(QL)} / 1000`, `The flow is **${num(QL / 1000)} m³/s**.`),
         hints: ["A cubic metre holds 1000 litres.", "Going from litres to the bigger unit, m³, the number gets smaller: divide."],
         params: { kind, dir, QL },
       };
@@ -94,7 +96,7 @@ function genFlow(difficulty, rng) {
         prompt: `A river intake draws **${num(Qm)} m³/s** of water. Write this flow rate in L/s. (1 m³ = 1000 L.)`,
         answerType: "number", answer: rk(Qm * 1000, 0), tolerance: 0,
         given: [{ label: "_flow_m3s", value: Qm }],
-        explanation: `1 m³ = 1000 L, so multiply by 1000: \`_flow_m3s * 1000\` = **${num(Qm * 1000)} L/s**.`,
+        explanation: steps(`1 m³ = 1000 L, so multiply by 1000`, `\`_flow_m3s * 1000\` = ${num(Qm)} × 1000`, `The flow is **${num(Qm * 1000)} L/s**.`),
         hints: ["A cubic metre holds 1000 litres.", "Going from m³ to the smaller unit, litres, the number gets bigger: multiply."],
         params: { kind, dir, Qm },
       };
@@ -104,7 +106,7 @@ function genFlow(difficulty, rng) {
       prompt: `A garden hose delivers **${Lmin} L/min**. What is that in L/s?`,
       answerType: "number", answer: rk(Lmin / 60, 1), tolerance: 0,
       given: [{ label: "_flow_lmin", value: Lmin }],
-      explanation: `There are 60 seconds in a minute: \`_flow_lmin / 60\` = **${num(Lmin / 60)} L/s**.`,
+      explanation: steps(`There are 60 seconds in a minute, so divide by 60`, `\`_flow_lmin / 60\` = ${num(Lmin)} / 60`, `The flow is **${num(Lmin / 60)} L/s**.`),
       hints: ["One minute is 60 seconds.", "Less water flows in one second than in one minute: divide."],
       params: { kind, dir, Lmin },
     };
@@ -123,7 +125,7 @@ function genFlow(difficulty, rng) {
         prompt: `Water flows at an average speed of **${num(sp)} m/s** along a full round pipe with an internal diameter of **${d} mm**. What is the flow rate, in L/s? (1 m³ = 1000 L.) Round to 2 decimal places.`,
         answerType: "number", answer: Q, tolerance: 0.005,
         given: [{ label: "_d", value: d }, { label: "_speed", value: sp }],
-        explanation: `Diameter = ${d} mm = ${num(d / 1000)} m, so area = π × ${num(d / 1000)}² ÷ 4 = ${fmtNum(circ(d) / 1e6, 7)} m². Q = A × v = \`pi * (_d / 1000)^2 / 4 * _speed * 1000\` ≈ **${num(Q)} L/s**.`,
+        explanation: steps(`Convert the diameter to metres: ${d} mm ÷ 1000 = ${num(d / 1000)} m`, `Area = π × d² ÷ 4 = π × ${num(d / 1000)}² ÷ 4 = ${fmtNum(circ(d) / 1e6, 7)} m²`, `Q = A × v = \`pi * (_d / 1000)^2 / 4 * _speed * 1000\` (× 1000 for litres)`, `The flow is about **${num(Q)} L/s**.`),
         hints: ["Area of a round pipe = π × d² ÷ 4. Put the diameter in metres first (÷ 1000).", "Q = A × v gives m³/s; multiply by 1000 for L/s."],
         params: { kind, d, sp, Q },
       };
@@ -139,7 +141,7 @@ function genFlow(difficulty, rng) {
         prompt: `A full round pipe with an internal diameter of **${d} mm** carries **${num(QL)} L/s** of water. What is the average speed of the water, in m/s? (1 m³ = 1000 L.) Round to 2 decimal places.`,
         answerType: "number", answer: sp, tolerance: 0.005,
         given: [{ label: "_d", value: d }, { label: "_flow_ls", value: QL }],
-        explanation: `Q = ${num(QL)} L/s = ${num(QL / 1000)} m³/s. Area = π × ${num(d / 1000)}² ÷ 4 = ${fmtNum(circ(d) / 1e6, 7)} m². v = Q ÷ A = \`_flow_ls / 1000 / (pi * (_d / 1000)^2 / 4)\` ≈ **${num(sp)} m/s**.`,
+        explanation: steps(`Convert the flow: ${num(QL)} L/s ÷ 1000 = ${num(QL / 1000)} m³/s`, `Area = π × ${num(d / 1000)}² ÷ 4 = ${fmtNum(circ(d) / 1e6, 7)} m²`, `v = Q ÷ A = \`_flow_ls / 1000 / (pi * (_d / 1000)^2 / 4)\``, `The speed is about **${num(sp)} m/s**.`),
         hints: ["Put everything in metres and m³/s first: ÷ 1000 for both mm and L/s.", "Area = π × d² ÷ 4, then v = Q ÷ A."],
         params: { kind, d, QL, sp },
       };
@@ -157,7 +159,7 @@ function genFlow(difficulty, rng) {
       prompt: `Water flows steadily through a full pipe whose internal diameter changes from **${d1} mm** to **${d2} mm**. The flow rate is the same in both sections. How does the water's speed in the ${d2} mm section compare with its speed in the ${d1} mm section?`,
       answerType: "choice", answer, choices,
       given: [{ label: "_d1", value: d1 }, { label: "_d2", value: d2 }],
-      explanation: `Continuity: A1 × v1 = A2 × v2, so v2 ÷ v1 = A1 ÷ A2. Area goes with the diameter **squared**: (${d1} ÷ ${d2})² = ${num((d1 / d2) ** 2)}. So the speed becomes **${answer}**.`,
+      explanation: steps(`Continuity: A1 × v1 = A2 × v2, so v2 ÷ v1 = A1 ÷ A2`, `Area goes with the diameter **squared**, not the diameter itself: (${d1} ÷ ${d2})² = ${num((d1 / d2) ** 2)}`, `So the speed becomes **${answer}**.`),
       hints: ["The same flow passes both sections: A1 × v1 = A2 × v2.", "Area depends on the diameter squared, so scaling the diameter by a factor scales the area by that factor squared."],
       params: { kind, d1, d2 },
     };
@@ -185,7 +187,7 @@ function genFlow(difficulty, rng) {
           partNum("flow", "Flow rate", "Flow rate in the main, in L/s (2 decimal places)", Q, 0.005, "Q = A × v in the wide section. Area = π × d² ÷ 4 with d in metres; × 1000 for L/s."),
           partNum("speed", "Speed", `Speed in the ${d2} mm section, in m/s (2 decimal places)`, v2, 0.005, "Continuity: A1 × v1 = A2 × v2, so v2 = v1 × (d1 ÷ d2)²."),
         ],
-        explanation: `Flow rate: Q = π × ${num(d1 / 1000)}² ÷ 4 × ${num(v1)} = \`pi * (_d1 / 1000)^2 / 4 * _v1 * 1000\` ≈ **${num(Q)} L/s**.\n\nSpeed: the same flow passes the narrow section, so v2 = v1 × (d1 ÷ d2)² = \`_v1 * (_d1 / _d2)^2\` ≈ **${num(v2)} m/s**.`,
+        explanation: steps(`Flow rate: Q = A × v = π × ${num(d1 / 1000)}² ÷ 4 × ${num(v1)} = \`pi * (_d1 / 1000)^2 / 4 * _v1 * 1000\` ≈ **${num(Q)} L/s**`, `The same flow passes the narrow section, so A1 × v1 = A2 × v2`, `v2 = v1 × (d1 ÷ d2)² = \`_v1 * (_d1 / _d2)^2\``, `The speed there is about **${num(v2)} m/s**.`),
         params: { kind, d1, d2, v1, Q, v2 },
       };
     }
@@ -208,7 +210,7 @@ function genFlow(difficulty, rng) {
         partNum("flow", "Branch 2", "Flow rate in branch 2, in L/s (2 decimal places)", Qb, 0.005, "Find branch 1's flow (Q = A × v, × 1000 for L/s). What goes in must come out: the rest goes along branch 2."),
         partNum("speed", "Speed", "Speed of the water in branch 2, in m/s (2 decimal places)", vb, 0.005, "v = Q ÷ A for branch 2, with Q in m³/s and the area in m²."),
       ],
-      explanation: `Branch 1: Q1 = π × ${num(da / 1000)}² ÷ 4 × ${num(va)} × 1000 = \`pi * (_d1 / 1000)^2 / 4 * _v1 * 1000\` ≈ ${num(Qa)} L/s.\n\nBranch 2: Q2 = ${Qt} − ${num(Qa)} ≈ **${num(Qb)} L/s**.\n\nSpeed: v2 = Q2 ÷ A2 = ${fmtNum(Qb / 1000, 7)} / ${fmtNum(circ(db) / 1e6, 7)} ≈ **${num(vb)} m/s**.`,
+      explanation: steps(`Branch 1: Q1 = π × ${num(da / 1000)}² ÷ 4 × ${num(va)} × 1000 = \`pi * (_d1 / 1000)^2 / 4 * _v1 * 1000\` ≈ ${num(Qa)} L/s`, `Branch 2: Q2 = total − Q1 = ${Qt} − ${num(Qa)} ≈ **${num(Qb)} L/s**`, `Convert Q2 to m³/s: ${fmtNum(Qb / 1000, 7)} m³/s`, `v2 = Q2 ÷ A2 = ${fmtNum(Qb / 1000, 7)} / ${fmtNum(circ(db) / 1e6, 7)}`, `The speed in branch 2 is about **${num(vb)} m/s**.`),
       params: { kind, Qt, da, va, db, Qb, vb },
     };
   }
@@ -239,7 +241,7 @@ function genFlow(difficulty, rng) {
         { id: "size", label: "Pipe", ask: "Which stocked pipe should be used?", answerType: "choice", answer: `${s} mm`, choices: rng.shuffle(labels), hint: "Take the smallest stocked pipe that is at least as wide as your minimum diameter. A narrower pipe makes the water faster." },
         partNum("speed", "Speed", "Actual water speed in that pipe, in m/s (2 decimal places)", sp, 0.005, "v = Q ÷ A with the chosen pipe's area. It should come out a little under the limit."),
       ],
-      explanation: `Minimum area: A = Q ÷ v = ${num(QL / 1000)} / ${num(vmax)} = ${fmtNum(QL / 1000 / vmax, 7)} m². Diameter: d = √(4A ÷ π) = \`sqrt(4 * _flow_ls / 1000 / _vmax / pi) * 1000\` ≈ **${num(dmin)} mm**.\n\nThe smallest stocked pipe at least that wide is **${s} mm**.\n\nActual speed: v = ${num(QL / 1000)} / (π × ${num(s / 1000)}² ÷ 4) ≈ **${num(sp)} m/s**, within the ${num(vmax)} m/s limit.`,
+      explanation: steps(`Minimum area: A = Q ÷ v = ${num(QL / 1000)} / ${num(vmax)} = ${fmtNum(QL / 1000 / vmax, 7)} m²`, `Diameter: d = √(4A ÷ π) = \`sqrt(4 * _flow_ls / 1000 / _vmax / pi) * 1000\` ≈ **${num(dmin)} mm**`, `The smallest stocked pipe at least that wide is **${s} mm**`, `Actual speed: v = ${num(QL / 1000)} / (π × ${num(s / 1000)}² ÷ 4) ≈ **${num(sp)} m/s**, within the ${num(vmax)} m/s limit.`),
       params: { kind, QL, vmax, dmin, s, sp, sizes },
     };
   }
@@ -264,7 +266,7 @@ function genFlow(difficulty, rng) {
       partNum("nozzle", "Nozzle", "Internal diameter of the nozzle exit, in mm (1 decimal place)", dn, 0.05, "The same flow leaves the nozzle: A_nozzle = Q ÷ v_jet. Or use d_nozzle = d_hose × √(v_hose ÷ v_jet)."),
       partNum("time", "Time", "Time to fill the tank, in seconds (1 decimal place)", t, 0.05, "Time = volume ÷ flow rate, with the volume in litres and Q in L/s."),
     ],
-    explanation: `Flow: Q = π × ${num(D / 1000)}² ÷ 4 × ${num(vh)} × 1000 = \`pi * (_d_hose / 1000)^2 / 4 * _v_hose * 1000\` ≈ **${num(Q)} L/s**.\n\nNozzle: A × v is the same, so d_nozzle = d_hose × √(v_hose ÷ v_jet) = \`_d_hose * sqrt(_v_hose / _v_jet)\` ≈ **${num(dn)} mm**.\n\nTime: ${vol} / ${num(Q)} ≈ **${num(t)} s**.`,
+    explanation: steps(`Flow: Q = π × ${num(D / 1000)}² ÷ 4 × ${num(vh)} × 1000 = \`pi * (_d_hose / 1000)^2 / 4 * _v_hose * 1000\` ≈ **${num(Q)} L/s**`, `A × v is the same in the hose and the nozzle, so d_nozzle = d_hose × √(v_hose ÷ v_jet)`, `Substitute: \`_d_hose * sqrt(_v_hose / _v_jet)\` ≈ **${num(dn)} mm**`, `Time = volume ÷ flow = ${vol} / ${num(Q)} ≈ **${num(t)} s**.`),
     params: { kind, D, vh, vj, vol, Q, dn, t },
   };
 }
@@ -342,7 +344,7 @@ function genHydraulics(difficulty, rng) {
         prompt: `A ${dev} has a small (effort) piston of area **${a1} cm²** and a large (load) piston of area **${a2} cm²**. Ignoring friction, what is its mechanical advantage (load ÷ effort)?`,
         answerType: "number", answer: k, tolerance: 0,
         given: [{ label: "_a_small", value: a1 }, { label: "_a_large", value: a2 }],
-        explanation: `The pressure is the same on both pistons, so the force grows in the same ratio as the area. MA = \`_a_large / _a_small\` = ${a2} / ${a1} = **${k}**.`,
+        explanation: steps(`The pressure is the same on both pistons, so the force grows in the same ratio as the area`, `MA = large area ÷ small area = \`_a_large / _a_small\` = ${a2} / ${a1}`, `The mechanical advantage is **${k}**.`),
         hints: ["Pascal's principle: the same pressure acts on both pistons, so F1 ÷ A1 = F2 ÷ A2.", "So load ÷ effort = large area ÷ small area."],
         params: { kind, a1, a2, k },
       };
@@ -360,7 +362,7 @@ function genHydraulics(difficulty, rng) {
         prompt: `In a ${dev}, the small piston (area **${a1} cm²**) is pushed down **${s} cm**. The large piston has an area of **${a2} cm²**. The oil cannot be squashed. How far does the large piston rise, in mm?`,
         answerType: "number", answer: rise, tolerance: 0,
         given: [{ label: "_a_small", value: a1 }, { label: "_stroke_cm", value: s }, { label: "_a_large", value: a2 }],
-        explanation: `The volume of oil pushed out of the small cylinder goes into the large one: ${a1} × ${s} = ${a1 * s} cm³. Rise = ${a1 * s} / ${a2} = ${num(rise / 10)} cm = \`_a_small * _stroke_cm / _a_large * 10\` = **${num(rise)} mm**.`,
+        explanation: steps(`The oil pushed out of the small cylinder goes into the large one: volume = ${a1} × ${s} = ${a1 * s} cm³`, `Rise = volume ÷ large area = ${a1 * s} / ${a2} = ${num(rise / 10)} cm`, `Convert to mm (× 10): \`_a_small * _stroke_cm / _a_large * 10\` = **${num(rise)} mm**.`),
         hints: ["The oil's volume does not change: area × distance is the same for both pistons.", "Find the volume moved in cm³, divide by the large area, then convert cm to mm (× 10)."],
         params: { kind, a1, a2, s, rise },
       };
@@ -371,7 +373,7 @@ function genHydraulics(difficulty, rng) {
       prompt: `A hydraulic cylinder has a piston area of **${num(A)} cm²**. The oil pressure is **${pb} bar**. What force does the piston push with, in kN? (1 bar = 100 000 Pa and 1 cm² = 0.0001 m².)`,
       answerType: "number", answer: F, tolerance: 0,
       given: [{ label: "_area_cm2", value: A }, { label: "_bar", value: pb }],
-      explanation: `p = ${pb} × 100 000 = ${pb * 1e5} Pa and A = ${num(A)} / 10 000 = ${num(A / 1e4)} m². F = p × A = \`_bar * 100000 * _area_cm2 / 10000\` = ${num(F * 1000)} N = **${num(F)} kN**.`,
+      explanation: steps(`Pressure in Pa: p = ${pb} bar × 100 000 = ${pb * 1e5} Pa`, `Area in m²: A = ${num(A)} cm² ÷ 10 000 = ${num(A / 1e4)} m²`, `F = p × A = \`_bar * 100000 * _area_cm2 / 10000\` = ${num(F * 1000)} N`, `Convert to kN (÷ 1000): **${num(F)} kN**.`),
       hints: ["Force = pressure × area, with the pressure in Pa and the area in m².", "Convert bar to Pa (× 100 000) and cm² to m² (÷ 10 000); N ÷ 1000 gives kN."],
       params: { kind, A, pb, F },
     };
@@ -390,7 +392,7 @@ function genHydraulics(difficulty, rng) {
         prompt: `A hydraulic cylinder has a bore (piston diameter) of **${D} mm** and works at **${pb} bar**. What force does it push out with, in kN? (${BAR}.) Round to 1 decimal place.`,
         answerType: "number", answer: F, tolerance: 0.05,
         given: [{ label: "_bore", value: D }, { label: "_bar", value: pb }],
-        explanation: `p = ${pb} × 0.1 = ${num(pb * 0.1)} N/mm². Piston area = π × ${D}² ÷ 4 = ${num(circ(D))} mm². F = p × A = \`_bar * 0.1 * pi * _bore^2 / 4 / 1000\` ≈ **${num(F)} kN**.`,
+        explanation: steps(`Pressure: p = ${pb} bar × 0.1 = ${num(pb * 0.1)} N/mm²`, `Piston area = π × ${D}² ÷ 4 = ${num(circ(D))} mm²`, `F = p × A = \`_bar * 0.1 * pi * _bore^2 / 4 / 1000\` (÷ 1000 for kN)`, `The force is about **${num(F)} kN**.`),
         hints: ["Convert the pressure to N/mm² (× 0.1) so it matches an area in mm².", "Piston area = π × d² ÷ 4. Force = pressure × area, then N ÷ 1000 for kN."],
         params: { kind, D, pb, F },
       };
@@ -406,7 +408,7 @@ function genHydraulics(difficulty, rng) {
         prompt: `A press cylinder with a bore of **${D} mm** must push with a force of **${W} kN**. What oil pressure does it need, in bar? (${BAR}.) Round to 1 decimal place.`,
         answerType: "number", answer: pb, tolerance: 0.05,
         given: [{ label: "_bore", value: D }, { label: "_force_kn", value: W }],
-        explanation: `Area = π × ${D}² ÷ 4 = ${num(circ(D))} mm². p = F ÷ A = ${W * 1000} / ${num(circ(D))} = ${num(pb * 0.1)} N/mm². In bar: \`_force_kn * 1000 / (pi * _bore^2 / 4) / 0.1\` ≈ **${num(pb)} bar**.`,
+        explanation: steps(`Piston area = π × ${D}² ÷ 4 = ${num(circ(D))} mm²`, `Force in N: ${W} kN × 1000 = ${W * 1000} N`, `p = F ÷ A = ${W * 1000} / ${num(circ(D))} = ${num(pb * 0.1)} N/mm²`, `Convert to bar (÷ 0.1): \`_force_kn * 1000 / (pi * _bore^2 / 4) / 0.1\` ≈ **${num(pb)} bar**.`),
         hints: ["Pressure = force ÷ area. Use N and mm² to get N/mm².", "Each 0.1 N/mm² is 1 bar, so divide N/mm² by 0.1."],
         params: { kind, D, W, pb },
       };
@@ -423,7 +425,7 @@ function genHydraulics(difficulty, rng) {
       prompt: `A ${dev} has a pump piston of area **${a1} cm²** and a load piston of area **${a2} cm²**. Each pump stroke pushes the pump piston **${s} cm**. How many full strokes are needed to raise the load by at least **${h} cm**?`,
       answerType: "number", answer: n, tolerance: 0, ...EXACT,
       given: [{ label: "_a_pump", value: a1 }, { label: "_a_load", value: a2 }, { label: "_stroke_cm", value: s }, { label: "_rise_cm", value: h }],
-      explanation: `Oil needed: ${a2} × ${h} = ${a2 * h} cm³. Each stroke moves ${a1} × ${s} = ${a1 * s} cm³. Strokes = \`_a_load * _rise_cm / (_a_pump * _stroke_cm)\` = ${num((a2 * h) / (a1 * s))}, so round **up** to **${n}**.`,
+      explanation: steps(`Oil needed to lift the load = ${a2} × ${h} = ${a2 * h} cm³`, `Each stroke moves ${a1} × ${s} = ${a1 * s} cm³`, `Strokes = \`_a_load * _rise_cm / (_a_pump * _stroke_cm)\` = ${num((a2 * h) / (a1 * s))}`, `A part-stroke doesn't finish the lift, so round **up** to **${n}** strokes.`),
       hints: ["Find the volume of oil the load piston needs: its area × the rise.", "Each stroke delivers the pump piston's area × its stroke. Divide, then round up: a part stroke does not finish the lift."],
       params: { kind, a1, a2, s, h, n },
     };
@@ -448,7 +450,7 @@ function genHydraulics(difficulty, rng) {
           partNum("extend", "Extend", "Force when extending (oil on the full piston face), in kN (1 decimal place)", Fe, 0.05, "Extending, the oil pushes on the whole piston: area = π × bore² ÷ 4. Force = pressure (N/mm²) × area."),
           partNum("retract", "Retract", "Force when retracting (oil on the rod side), in kN (1 decimal place)", Fr, 0.05, "Retracting, the rod takes up part of the piston face: the oil acts on the ring (annulus) = π × (bore² − rod²) ÷ 4."),
         ],
-        explanation: `p = ${pb} × 0.1 = ${num(pb * 0.1)} N/mm².\n\nExtend: A = π × ${D}² ÷ 4 = ${num(circ(D))} mm², so F = \`_bar * 0.1 * pi * _bore^2 / 4 / 1000\` ≈ **${num(Fe)} kN**.\n\nRetract: annulus = π × (${D}² − ${d}²) ÷ 4 = ${num(circ(D) - circ(d))} mm², so F = \`_bar * 0.1 * pi * (_bore^2 - _rod^2) / 4 / 1000\` ≈ **${num(Fr)} kN**. The cylinder pulls back with less force than it pushes.`,
+        explanation: steps(`Pressure: p = ${pb} bar × 0.1 = ${num(pb * 0.1)} N/mm²`, `Extend: area = π × ${D}² ÷ 4 = ${num(circ(D))} mm²`, `F = \`_bar * 0.1 * pi * _bore^2 / 4 / 1000\` ≈ **${num(Fe)} kN**`, `Retract: the rod takes up area, so annulus = π × (${D}² − ${d}²) ÷ 4 = ${num(circ(D) - circ(d))} mm²`, `F = \`_bar * 0.1 * pi * (_bore^2 - _rod^2) / 4 / 1000\` ≈ **${num(Fr)} kN**, less than it pushes with.`),
         params: { kind, D, d, pb, Fe, Fr },
       };
     }
@@ -475,7 +477,7 @@ function genHydraulics(difficulty, rng) {
         partNum("load", "Load", "Load the ram can lift, in kN (1 decimal place)", W, 0.05, "Same pressure in both cylinders, so the force scales with the area: × (ram diameter ÷ plunger diameter)²."),
         partNum("strokes", "Strokes", `Full strokes needed to lift the load at least ${h} mm`, n, 0, "Oil needed = ram area × lift; oil per stroke = plunger area × stroke. Divide and round up.", EXACT),
       ],
-      explanation: `Handle: F = \`_effort * _l_handle / _l_plunger\` = ${E} × ${L1} / ${L2} = **${Fp} N**.\n\nRam: the force scales with the area, so W = ${Fp} × (${d2} / ${d1})² = \`_effort * _l_handle / _l_plunger * (_d_ram / _d_plunger)^2 / 1000\` ≈ **${num(W)} kN**.\n\nStrokes: ${h} × ${d2}² / (${s} × ${d1}²) = ${num((h * d2 * d2) / (s * d1 * d1))}, so round **up** to **${n}** (π ÷ 4 cancels).`,
+      explanation: steps(`Handle: F = \`_effort * _l_handle / _l_plunger\` = ${E} × ${L1} / ${L2} = **${Fp} N** on the plunger`, `Ram: force scales with area, so W = ${Fp} × (${d2} / ${d1})²`, `W = \`_effort * _l_handle / _l_plunger * (_d_ram / _d_plunger)^2 / 1000\` ≈ **${num(W)} kN**`, `Strokes = ${h} × ${d2}² / (${s} × ${d1}²) = ${num((h * d2 * d2) / (s * d1 * d1))} (π ÷ 4 cancels)`, `Round **up** to **${n}** strokes.`),
       params: { kind, L1, L2, E, d1, d2, s, h, Fp, W, n },
     };
   }
@@ -505,7 +507,7 @@ function genHydraulics(difficulty, rng) {
         { id: "bore", label: "Bore", ask: "Which standard bore should be chosen?", answerType: "choice", answer: `${B} mm`, choices: rng.shuffle(sizes.map((x) => `${x} mm`)), hint: "Take the smallest catalogue bore at least as big as your minimum: a smaller one cannot reach the force." },
         partNum("pressure", "Pressure", "Pressure actually needed with that bore, in bar (1 decimal place)", pn, 0.05, "Work backwards with the chosen bore: pressure = (load ÷ efficiency) ÷ area, then N/mm² ÷ 0.1 for bar."),
       ],
-      explanation: `Force needed before friction: ${W} / ${eff / 100} = ${num(W / (eff / 100))} kN. At ${pb} bar = ${num(pb * 0.1)} N/mm², the area is ${num((W * 1000) / (eff / 100))} / ${num(pb * 0.1)} = ${num((W * 1000) / ((eff / 100) * 0.1 * pb))} mm², so d = \`sqrt(4 * _force_kn * 1000 / (_eff / 100) / (_bar * 0.1) / pi)\` ≈ **${num(Dmin)} mm**.\n\nThe smallest catalogue bore at least that size is **${B} mm**.\n\nWith ${B} mm: area = ${num(circ(B))} mm², so p = ${num((W * 1000) / (eff / 100))} / ${num(circ(B))} = ${num(pn * 0.1)} N/mm² ≈ **${num(pn)} bar**, under the ${pb} bar available.`,
+      explanation: steps(`Force needed before friction: ${W} / ${eff / 100} = ${num(W / (eff / 100))} kN`, `At ${pb} bar = ${num(pb * 0.1)} N/mm², area = ${num((W * 1000) / (eff / 100))} / ${num(pb * 0.1)} = ${num((W * 1000) / ((eff / 100) * 0.1 * pb))} mm²`, `d = \`sqrt(4 * _force_kn * 1000 / (_eff / 100) / (_bar * 0.1) / pi)\` ≈ **${num(Dmin)} mm**`, `The smallest catalogue bore at least that size is **${B} mm**`, `With ${B} mm: area = ${num(circ(B))} mm², so p = ${num((W * 1000) / (eff / 100))} / ${num(circ(B))} = ${num(pn * 0.1)} N/mm² ≈ **${num(pn)} bar**, under the ${pb} bar available.`),
       params: { kind, W, pb, eff, Dmin, B, pn, sizes },
     };
   }
@@ -530,7 +532,7 @@ function genHydraulics(difficulty, rng) {
       partNum("retract", "Retract", "Retracting speed, in mm/s (1 decimal place)", vr, 0.05, "Retracting, the oil fills only the ring around the rod: π × (bore² − rod²) ÷ 4. A smaller area means a faster piston."),
       partNum("cycle", "Cycle", "Time for one full out-and-back cycle, in s (1 decimal place)", T, 0.05, "Time = stroke ÷ speed for each direction; add them."),
     ],
-    explanation: `Flow = ${Q} × 1 000 000 / 60 = ${num((Q * 1e6) / 60)} mm³/s.\n\nExtend: area ${num(circ(D))} mm², so v = \`_flow_lmin * 1000000 / 60 / (pi * _bore^2 / 4)\` ≈ **${num(ve)} mm/s**.\n\nRetract: annulus ${num(circ(D) - circ(d))} mm², so v = \`_flow_lmin * 1000000 / 60 / (pi * (_bore^2 - _rod^2) / 4)\` ≈ **${num(vr)} mm/s**.\n\nCycle: ${S} / ${num(ve)} + ${S} / ${num(vr)} ≈ **${num(T)} s**.`,
+    explanation: steps(`Flow = ${Q} L/min × 1 000 000 ÷ 60 = ${num((Q * 1e6) / 60)} mm³/s`, `Extend: area ${num(circ(D))} mm², so v = \`_flow_lmin * 1000000 / 60 / (pi * _bore^2 / 4)\` ≈ **${num(ve)} mm/s**`, `Retract: annulus ${num(circ(D) - circ(d))} mm², so v = \`_flow_lmin * 1000000 / 60 / (pi * (_bore^2 - _rod^2) / 4)\` ≈ **${num(vr)} mm/s**`, `Cycle time = out + back = ${S} / ${num(ve)} + ${S} / ${num(vr)}`, `The cycle takes about **${num(T)} s**.`),
     params: { kind, D, d, Q, S, ve, vr, T },
   };
 }
@@ -609,7 +611,7 @@ function genPump(difficulty, rng) {
         prompt: `${use[0].toUpperCase() + use.slice(1)} lifts **${num(Q)} m³/s** of water through a height (head) of **${H} m**. What is the hydraulic power given to the water, in W? ${G_TEXT} Round to the nearest watt.`,
         answerType: "number", answer: P, tolerance: 0.5,
         given: [{ label: "_flow_m3s", value: Q }, { label: "_head", value: H }],
-        explanation: `Hydraulic power = ρ × g × Q × H = \`1000 * 9.81 * _flow_m3s * _head\` = 1000 × 9.81 × ${num(Q)} × ${H} ≈ **${P} W**.`,
+        explanation: steps(`Hydraulic power = ρ × g × Q × H`, `Substitute: \`1000 * 9.81 * _flow_m3s * _head\` = 1000 × 9.81 × ${num(Q)} × ${H}`, `The power is about **${P} W**.`),
         hints: ["Hydraulic power = density × g × flow rate × head (P = ρgQH).", "With ρ in kg/m³, Q in m³/s and H in m, the answer is in watts."],
         params: { kind, Q, H, P },
       };
@@ -620,7 +622,7 @@ function genPump(difficulty, rng) {
         prompt: `A pump raises the pressure of water by **${pk} kPa** while delivering **${QL} L/s**. What hydraulic power does it give the water, in W? (Power = pressure rise × flow rate; kPa × L/s gives W.)`,
         answerType: "number", answer: pk * QL, tolerance: 0,
         given: [{ label: "_kpa", value: pk }, { label: "_flow_ls", value: QL }],
-        explanation: `P = p × Q = \`_kpa * _flow_ls\` = ${pk} × ${QL} = **${pk * QL} W**. (1000 Pa × 0.001 m³/s = 1 W.)`,
+        explanation: steps(`P = p × Q, with 1000 Pa × 0.001 m³/s = 1 W, so kPa × L/s gives W`, `\`_kpa * _flow_ls\` = ${pk} × ${QL}`, `The power is **${pk * QL} W**.`),
         hints: ["Hydraulic power = pressure rise × flow rate.", "kPa × L/s is already in watts: the 1000s cancel."],
         params: { kind, pk, QL },
       };
@@ -631,7 +633,7 @@ function genPump(difficulty, rng) {
       prompt: `A pump's electric motor takes in **${Pin} W**, and the pump gives **${Pout} W** of hydraulic power to the water. What is the efficiency of the pump set, in %?`,
       answerType: "number", answer: eff, tolerance: 0,
       given: [{ label: "_p_out", value: Pout }, { label: "_p_in", value: Pin }],
-      explanation: `Efficiency = useful power out ÷ power in × 100 = \`_p_out / _p_in * 100\` = **${eff}%**.`,
+      explanation: steps(`Efficiency = useful power out ÷ power in × 100`, `\`_p_out / _p_in * 100\``, `The efficiency is **${eff}%**.`),
       hints: ["Efficiency = useful output power ÷ input power.", "Multiply by 100 for a percentage."],
       params: { kind, Pin, Pout, eff },
     };
@@ -651,7 +653,7 @@ function genPump(difficulty, rng) {
         prompt: `${use[0].toUpperCase() + use.slice(1)} gives **${num(P)} kW** of hydraulic power to the water while lifting it through a head of **${H} m**. What flow rate is it delivering, in L/s? ${G_TEXT} (1 m³ = 1000 L.) Round to 1 decimal place.`,
         answerType: "number", answer: QL, tolerance: 0.05,
         given: [{ label: "_p_kw", value: P }, { label: "_head", value: H }],
-        explanation: `P = ρgQH, so Q = P ÷ (ρgH) = ${num(P * 1000)} W ÷ (1000 × 9.81 × ${H}) = ${fmtNum(P * 1000 / (9810 * H), 6)} m³/s. In litres: \`_p_kw * 1000 / (9.81 * _head)\` ≈ **${num(QL)} L/s**.`,
+        explanation: steps(`Rearrange P = ρgQH for the flow: Q = P ÷ (ρgH)`, `Power in W: ${num(P)} kW × 1000 = ${num(P * 1000)} W`, `Q = ${num(P * 1000)} / (1000 × 9.81 × ${H}) = ${fmtNum(P * 1000 / (9810 * H), 6)} m³/s`, `Convert to litres (× 1000): \`_p_kw * 1000 / (9.81 * _head)\` ≈ **${num(QL)} L/s**.`),
         hints: ["Rearrange P = ρ × g × Q × H for the flow rate Q. Put the power in watts first.", "That Q is in m³/s: × 1000 for litres per second."],
         params: { kind, P, H, QL },
       };
@@ -667,7 +669,7 @@ function genPump(difficulty, rng) {
         prompt: `A pump must give **${num(Ph)} kW** of hydraulic power to the water. The pump is **${eff}%** efficient. What shaft power must its motor supply, in kW? Round to 2 decimal places.`,
         answerType: "number", answer: Pin, tolerance: 0.005,
         given: [{ label: "_p_hyd", value: Ph }, { label: "_eff", value: eff }],
-        explanation: `Efficiency = output ÷ input, so input = output ÷ efficiency = \`_p_hyd / (_eff / 100)\` = ${num(Ph)} / ${num(eff / 100)} ≈ **${num(Pin)} kW**.`,
+        explanation: steps(`Efficiency = output ÷ input, so input = output ÷ efficiency`, `Substitute: \`_p_hyd / (_eff / 100)\` = ${num(Ph)} / ${num(eff / 100)}`, `The input power is about **${num(Pin)} kW**.`),
         hints: ["Efficiency = output ÷ input, so input = output ÷ efficiency.", "Write the efficiency as a decimal first. The input must come out bigger than the output."],
         params: { kind, Ph, eff, Pin },
       };
@@ -682,7 +684,7 @@ function genPump(difficulty, rng) {
       prompt: `A hydraulic power pack's pump delivers **${Qm} L/min** of oil at **${pb} bar**. What hydraulic power is that, in kW? (Power = pressure × flow rate; 1 bar = 100 000 Pa, 1 L = 0.001 m³.) Round to 2 decimal places.`,
       answerType: "number", answer: P, tolerance: 0.005,
       given: [{ label: "_bar", value: pb }, { label: "_flow_lmin", value: Qm }],
-      explanation: `p = ${pb} × 100 000 = ${pb * 1e5} Pa. Q = ${Qm} / 60 / 1000 = ${fmtNum(Qm / 60000, 7)} m³/s. P = p × Q = \`_bar * 100000 * _flow_lmin / 60000 / 1000\` ≈ **${num(P)} kW**.`,
+      explanation: steps(`Pressure in Pa: ${pb} bar × 100 000 = ${pb * 1e5} Pa`, `Flow in m³/s: ${Qm} L/min ÷ 60 ÷ 1000 = ${fmtNum(Qm / 60000, 7)} m³/s`, `P = p × Q = \`_bar * 100000 * _flow_lmin / 60000 / 1000\` (÷ 1000 for kW)`, `The power is about **${num(P)} kW**.`),
       hints: ["Put the pressure in Pa and the flow in m³/s: L/min ÷ 60 ÷ 1000.", "P = p × Q gives watts; ÷ 1000 for kW."],
       params: { kind, pb, Qm, P },
     };
@@ -711,7 +713,7 @@ function genPump(difficulty, rng) {
           partNum("input", "Input", "Power the pump takes in, in kW (2 decimal places)", Pin, 0.005, "Input = hydraulic power ÷ efficiency (as a decimal)."),
           partNum("cost", "Daily cost", "Electricity cost per day, in $ (2 decimal places)", cost, 0.005, "Energy in kWh = input power in kW × hours. Then × the price per kWh."),
         ],
-        explanation: `Hydraulic power: \`9.81 * _flow_ls * _head / 1000\` = 9.81 × ${QL} × ${H} / 1000 ≈ **${num(Ph)} kW**.\n\nInput: ${num(Ph)} / ${num(eff / 100)} ≈ **${num(Pin)} kW**.\n\nCost: ${num(Pin)} kW × ${hrs} h = ${num(Pin * hrs)} kWh, × ${money(price)} ≈ **${money(cost)}** per day.`,
+        explanation: steps(`Hydraulic power = \`9.81 * _flow_ls * _head / 1000\` = 9.81 × ${QL} × ${H} / 1000 ≈ **${num(Ph)} kW**`, `Input power = hydraulic ÷ efficiency = ${num(Ph)} / ${num(eff / 100)} ≈ **${num(Pin)} kW**`, `Energy per day = ${num(Pin)} kW × ${hrs} h = ${num(Pin * hrs)} kWh`, `Cost = ${num(Pin * hrs)} × ${money(price)} ≈ **${money(cost)}** per day.`),
         params: { kind, QL, H, eff, hrs, price, Ph, Pin, cost },
       };
     }
@@ -731,7 +733,7 @@ function genPump(difficulty, rng) {
         partNum("overall", "Overall", "Overall efficiency of the pump set, in % (1 decimal place)", ov, 0.05, "The pump only gets what the motor passes on: multiply the two efficiencies as decimals."),
         partNum("hyd", "Hydraulic", "Hydraulic power delivered to the water, in kW (2 decimal places)", Ph, 0.005, "Output = electrical input × overall efficiency (as a decimal)."),
       ],
-      explanation: `Overall efficiency = \`_eff_motor / 100 * _eff_pump / 100 * 100\` = ${num(em / 100)} × ${num(ep / 100)} × 100 ≈ **${num(ov)}%**.\n\nHydraulic power = ${num(Pe)} × ${num((em * ep) / 10000)} ≈ **${num(Ph)} kW**. (Motor shaft: ${num((Pe * em) / 100)} kW, then the pump keeps ${ep}% of that.)`,
+      explanation: steps(`Overall efficiency = the product of the two: \`_eff_motor / 100 * _eff_pump / 100 * 100\` = ${num(em / 100)} × ${num(ep / 100)} × 100 ≈ **${num(ov)}%**`, `Hydraulic power = electrical input × overall efficiency = ${num(Pe)} × ${num((em * ep) / 10000)} ≈ **${num(Ph)} kW**`, `Check: motor shaft ${num((Pe * em) / 100)} kW, then the pump keeps ${ep}% of that.`),
       params: { kind, Pe, em, ep, ov, Ph },
     };
   }
@@ -757,7 +759,7 @@ function genPump(difficulty, rng) {
         partNum("flow", "Flow rate", "Largest flow rate the pump can give, in L/s (1 decimal place)", Q, 0.05, "Rearrange P = ρgQH for Q, with P in W. Q comes out in m³/s; × 1000 for L/s."),
         partNum("time", "Time", "Time to fill the tank at that flow, in minutes (1 decimal place)", t, 0.05, "Volume in litres ÷ flow in L/s gives seconds; ÷ 60 for minutes."),
       ],
-      explanation: `Hydraulic power: ${num(Pm)} × ${num(eff / 100)} ≈ **${num(Ph)} kW**.\n\nFlow: Q = P ÷ (ρgH) = \`_p_motor * _eff / 100 * 1000 / (1000 * 9.81 * _head) * 1000\` ≈ **${num(Q)} L/s**.\n\nTime: ${V} m³ = ${V * 1000} L, and ${V * 1000} / ${num(Q)} / 60 ≈ **${num(t)} min**.`,
+      explanation: steps(`Hydraulic power = motor power × efficiency = ${num(Pm)} × ${num(eff / 100)} ≈ **${num(Ph)} kW**`, `Rearrange P = ρgQH: Q = P ÷ (ρgH) = \`_p_motor * _eff / 100 * 1000 / (1000 * 9.81 * _head) * 1000\` ≈ **${num(Q)} L/s**`, `Volume in litres: ${V} m³ × 1000 = ${V * 1000} L`, `Time = ${V * 1000} / ${num(Q)} / 60 (÷ 60 for minutes)`, `The time is about **${num(t)} min**.`),
       params: { kind, Pm, eff, H, V, Ph, Q, t },
     };
   }
@@ -782,7 +784,7 @@ function genPump(difficulty, rng) {
       partNum("saving", "Saving", "Yearly electricity saving with pump B, in $ (to the nearest dollar)", save, 0.5, "Find pump B's input power the same way. Saving = (A's input − B's input) × hours × price."),
       partNum("payback", "Payback", "Payback time for pump B's extra price, in years (1 decimal place)", pay, 0.05, "Payback = extra purchase cost ÷ yearly saving."),
     ],
-    explanation: `Hydraulic power: \`9.81 * _flow_ls * _head / 1000\` = ${num(hydKW(QL, H))} kW for both pumps.\n\nPump A: ${num(hydKW(QL, H))} / ${num(eA / 100)} ≈ **${num(PA)} kW**. Pump B: ${num(hydKW(QL, H))} / ${num(eB / 100)} ≈ ${num(hydKW(QL, H) / (eB / 100))} kW.\n\nSaving: (${num(hydKW(QL, H) / (eA / 100))} − ${num(hydKW(QL, H) / (eB / 100))}) × ${hours} × ${money(price)} ≈ **$${save}** a year.\n\nPayback: ${extra} / ${save} ≈ **${num(pay)} years**.`,
+    explanation: steps(`Hydraulic power = \`9.81 * _flow_ls * _head / 1000\` = ${num(hydKW(QL, H))} kW, the same for both pumps`, `Pump A input = ${num(hydKW(QL, H))} / ${num(eA / 100)} ≈ **${num(PA)} kW**; pump B = ${num(hydKW(QL, H))} / ${num(eB / 100)} ≈ ${num(hydKW(QL, H) / (eB / 100))} kW`, `Saving a year = (${num(hydKW(QL, H) / (eA / 100))} − ${num(hydKW(QL, H) / (eB / 100))}) × ${hours} × ${money(price)} ≈ **$${save}**`, `Payback = extra cost ÷ saving = ${extra} / ${save}`, `Payback is about **${num(pay)} years**.`),
     params: { kind, QL, H, eA, eB, hours, price, extra, PA, save, pay },
   };
 }
@@ -853,7 +855,7 @@ function genTanks(difficulty, rng) {
         prompt: `A box-shaped ${use} is **${num(L)} m** long, **${num(W)} m** wide and **${num(H)} m** deep inside. How many litres does it hold when full? (1 m³ = 1000 L.)`,
         answerType: "number", answer: V, tolerance: 0,
         given: [{ label: "_length", value: L }, { label: "_width", value: W }, { label: "_depth", value: H }],
-        explanation: `Volume = length × width × depth = ${num(L * W * H)} m³, and \`_length * _width * _depth * 1000\` = **${V} L**.`,
+        explanation: steps(`Volume = length × width × depth = ${num(L * W * H)} m³`, `Convert to litres (× 1000): \`_length * _width * _depth * 1000\``, `The volume is **${V} L**.`),
         hints: ["Volume of a box = length × width × depth.", "That gives m³; each m³ holds 1000 litres."],
         params: { kind, L, W, H, V },
       };
@@ -865,7 +867,7 @@ function genTanks(difficulty, rng) {
         prompt: `A **${V} L** ${use} is filled from empty by a hose delivering **${Q} L/min**. How many minutes does it take to fill?`,
         answerType: "number", answer: t, tolerance: 0,
         given: [{ label: "_volume", value: V }, { label: "_flow_lmin", value: Q }],
-        explanation: `Time = volume ÷ flow rate = \`_volume / _flow_lmin\` = ${V} / ${Q} = **${t} min**.`,
+        explanation: steps(`Time = volume ÷ flow rate`, `\`_volume / _flow_lmin\` = ${V} / ${Q}`, `The time is **${t} min**.`),
         hints: ["Time = volume ÷ flow rate.", "Litres ÷ litres per minute gives minutes."],
         params: { kind, Q, t, V },
       };
@@ -876,7 +878,7 @@ function genTanks(difficulty, rng) {
       prompt: `A box-shaped tank has a base **${num(L)} m** by **${num(W)} m**. It holds **${num(V)} L** of water. How deep is the water, in cm? (1 m³ = 1000 L.)`,
       answerType: "number", answer: h, tolerance: 0,
       given: [{ label: "_length", value: L }, { label: "_width", value: W }, { label: "_volume", value: V }],
-      explanation: `Volume = ${num(V)} / 1000 = ${num(V / 1000)} m³. Depth = volume ÷ base area = \`_volume / 1000 / (_length * _width) * 100\` = ${num(h / 100)} m = **${h} cm**.`,
+      explanation: steps(`Volume in m³: ${num(V)} L ÷ 1000 = ${num(V / 1000)} m³`, `Depth = volume ÷ base area = \`_volume / 1000 / (_length * _width) * 100\` = ${num(h / 100)} m`, `Convert to cm (× 100): **${h} cm**.`),
       hints: ["Convert litres to m³ (÷ 1000).", "Depth = volume ÷ base area gives metres; × 100 for cm."],
       params: { kind, L, W, V, h },
     };
@@ -896,7 +898,7 @@ function genTanks(difficulty, rng) {
         prompt: `A round ${use} has an internal diameter of **${num(D)} m** and holds water to a depth of **${num(H)} m**. How many litres of water does it hold? (1 m³ = 1000 L.) Round to the nearest litre.`,
         answerType: "number", answer: V, tolerance: 0.5,
         given: [{ label: "_d", value: D }, { label: "_depth", value: H }],
-        explanation: `Base area = π × ${num(D)}² ÷ 4 = ${num(circ(D))} m². Volume = area × depth = \`pi * _d^2 / 4 * _depth * 1000\` ≈ **${V} L**.`,
+        explanation: steps(`Base area = π × ${num(D)}² ÷ 4 = ${num(circ(D))} m²`, `Volume = area × depth = \`pi * _d^2 / 4 * _depth * 1000\` (× 1000 for litres)`, `The volume is about **${V} L**.`),
         hints: ["Volume of a cylinder = base area × height, with base area = π × d² ÷ 4 (or π × r²).", "m³ × 1000 gives litres."],
         params: { kind, D, H, V },
       };
@@ -913,7 +915,7 @@ function genTanks(difficulty, rng) {
       prompt: `A **${V} L** ${use} starts empty. It is filled at **${Qin} L/min**, but a leaking valve lets **${Qout} L/min** out at the same time. How long does it take to fill, in minutes? Round to 1 decimal place.`,
       answerType: "number", answer: t, tolerance: 0.05,
       given: [{ label: "_volume", value: V }, { label: "_q_in", value: Qin }, { label: "_q_out", value: Qout }],
-      explanation: `Net filling rate = ${Qin} − ${Qout} = ${Qin - Qout} L/min. Time = \`_volume / (_q_in - _q_out)\` = ${V} / ${Qin - Qout} ≈ **${num(t)} min**.`,
+      explanation: steps(`Net filling rate = inflow − outflow = ${Qin} − ${Qout} = ${Qin - Qout} L/min`, `Time = volume ÷ net rate = \`_volume / (_q_in - _q_out)\` = ${V} / ${Qin - Qout}`, `The time is about **${num(t)} min**.`),
       hints: ["Find the net rate: what comes in minus what leaks out.", "Time = volume ÷ net rate."],
       params: { kind, V, Qin, Qout, t },
     };
@@ -941,7 +943,7 @@ function genTanks(difficulty, rng) {
           partNum("rate", "Rise rate", "Rate at which the level rises, in cm/min (2 decimal places)", rate, 0.005, "Net flow in m³/s ÷ base area gives the rise in m/s. Then × 100 for cm and × 60 for per minute."),
           partNum("time", "Time", `Time for the level to reach ${h2} cm, in minutes (1 decimal place)`, t, 0.05, "Time = the rise still needed ÷ the rate of rise."),
         ],
-        explanation: `Net flow = ${num(Qin)} − ${num(Qout)} = ${num(Qin - Qout)} L/s = ${num((Qin - Qout) / 1000)} m³/s. Base area = ${num(L * W)} m². Rise rate = \`(_q_in - _q_out) / 1000 / (_length * _width) * 100 * 60\` ≈ **${num(rate)} cm/min**.\n\nTime: (${h2} − ${h1}) / ${num(rate)} ≈ **${num(t)} min**.`,
+        explanation: steps(`Net flow = ${num(Qin)} − ${num(Qout)} = ${num(Qin - Qout)} L/s = ${num((Qin - Qout) / 1000)} m³/s`, `Base area = length × width = ${num(L * W)} m²`, `Rise rate = \`(_q_in - _q_out) / 1000 / (_length * _width) * 100 * 60\` ≈ **${num(rate)} cm/min** (× 100 for cm, × 60 for minutes)`, `Time = (${h2} − ${h1}) / ${num(rate)}`, `The time is about **${num(t)} min**.`),
         params: { kind, L, W, Qin, Qout, h1, h2, rate, t },
       };
     }
@@ -961,7 +963,7 @@ function genTanks(difficulty, rng) {
         { id: "dir", label: "Level", ask: "What happens to the water level?", answerType: "choice", answer: dir, choices: rng.shuffle(["Rises", "Falls", "Stays the same"]), hint: "Compare the flow in with the flow out." },
         partNum("change", "Change", "By how much does the level change, in cm (1 decimal place)?", dh, 0.05, "Volume gained or lost = the difference in flows × time. Divide by the base area (π × d² ÷ 4) for the change in depth."),
       ],
-      explanation: `Net flow = ${Qin} − ${Qout} = ${Qin - Qout} L/min, so the level **${dir.toLowerCase()}**. Volume change = ${Math.abs(Qin - Qout)} × ${tm} = ${Math.abs(Qin - Qout) * tm} L = ${num((Math.abs(Qin - Qout) * tm) / 1000)} m³. Base area = π × ${num(D)}² ÷ 4 = ${num(circ(D))} m². Change = \`abs(_q_in - _q_out) * _minutes / 1000 / (pi * _d^2 / 4) * 100\` ≈ **${num(dh)} cm**.`,
+      explanation: steps(`Net flow = ${Qin} − ${Qout} = ${Qin - Qout} L/min, so the level **${dir.toLowerCase()}**`, `Volume change = ${Math.abs(Qin - Qout)} × ${tm} = ${Math.abs(Qin - Qout) * tm} L = ${num((Math.abs(Qin - Qout) * tm) / 1000)} m³`, `Base area = π × ${num(D)}² ÷ 4 = ${num(circ(D))} m²`, `Change = volume ÷ area = \`abs(_q_in - _q_out) * _minutes / 1000 / (pi * _d^2 / 4) * 100\` (× 100 for cm)`, `The level changes by about **${num(dh)} cm**.`),
       params: { kind, D, Qin, Qout, tm, dh },
     };
   }
@@ -990,7 +992,7 @@ function genTanks(difficulty, rng) {
         partNum("flow", "Pump flow", "Pump flow rate needed, in L/s (2 decimal places)", Q, 0.005, "Litres to add ÷ seconds available, plus whatever is drawn off at the same time."),
         partNum("power", "Power", "Hydraulic power of the pump, in kW (2 decimal places)", P, 0.005, "P = ρ × g × Q × H with Q in m³/s; ÷ 1000 for kW."),
       ],
-      explanation: `Volume: π × ${num(D)}² ÷ 4 × (${num(h2)} − ${num(h1)}) = \`pi * _d^2 / 4 * (_h2 - _h1)\` ≈ **${num(V)} m³**.\n\nFlow: ${num(V * 1000)} L in ${T * 60} s is ${num((V * 1000) / (T * 60))} L/s, plus ${num(Qout)} L/s drawn off ≈ **${num(Q)} L/s**.\n\nPower: 9.81 × ${num(Q)} × ${H} / 1000 ≈ **${num(P)} kW**.`,
+      explanation: steps(`Volume = π × ${num(D)}² ÷ 4 × (${num(h2)} − ${num(h1)}) = \`pi * _d^2 / 4 * (_h2 - _h1)\` ≈ **${num(V)} m³**`, `In litres: ${num(V * 1000)} L over ${T * 60} s is ${num((V * 1000) / (T * 60))} L/s`, `Add the ${num(Qout)} L/s drawn off: Q ≈ **${num(Q)} L/s**`, `Power = 9.81 × Q × H ÷ 1000 = 9.81 × ${num(Q)} × ${H} / 1000`, `The pump power is about **${num(P)} kW**.`),
       params: { kind, D, h1, h2, T, Qout, H, V, Q, P },
     };
   }
@@ -1017,7 +1019,7 @@ function genTanks(difficulty, rng) {
       partNum("time", "Alarm", "Time until the alarm sounds, in minutes (1 decimal place)", t, 0.05, "The level has to fall from the start depth to the alarm depth: drop ÷ rate of fall."),
       partNum("inflow", "Inflow", `Supply flow needed so the alarm sounds no sooner than ${T2} minutes, in L/s (2 decimal places)`, need, 0.005, `Work backwards: the volume between the two levels may drain over ${T2} minutes, so the net outflow is at most that volume ÷ the time. The supply must make up the rest of the demand.`),
     ],
-    explanation: `Net outflow = ${num(Qout)} − ${num(Qin)} = ${num(Qout - Qin)} L/s. Base area = ${L * W} m². Fall rate = \`(_q_out - _q_in) / 1000 / (_length * _width) * 100 * 60\` ≈ **${num(rate)} cm/min**.\n\nAlarm: the level falls ${num((h0 - hmin) * 100)} cm, so t = ${num((h0 - hmin) * 100)} / ${num(rate)} ≈ **${num(t)} min**.\n\nBackwards: the ${num((h0 - hmin) * L * W)} m³ between the levels may drain over ${T2} × 60 = ${T2 * 60} s, a net outflow of ${num(((h0 - hmin) * L * W * 1000) / (T2 * 60))} L/s. Supply = ${num(Qout)} − that = \`_q_out - (_h0 - _h_alarm) * _length * _width * 1000 / (_t_target * 60)\` ≈ **${num(need)} L/s**.`,
+    explanation: steps(`Net outflow = ${num(Qout)} − ${num(Qin)} = ${num(Qout - Qin)} L/s; base area = ${L * W} m²`, `Fall rate = \`(_q_out - _q_in) / 1000 / (_length * _width) * 100 * 60\` ≈ **${num(rate)} cm/min**`, `The level falls ${num((h0 - hmin) * 100)} cm to the alarm, so t = ${num((h0 - hmin) * 100)} / ${num(rate)} ≈ **${num(t)} min**`, `Backwards: the ${num((h0 - hmin) * L * W)} m³ between the levels may drain over ${T2} × 60 = ${T2 * 60} s, a net outflow of ${num(((h0 - hmin) * L * W * 1000) / (T2 * 60))} L/s`, `Supply = ${num(Qout)} − that = \`_q_out - (_h0 - _h_alarm) * _length * _width * 1000 / (_t_target * 60)\` ≈ **${num(need)} L/s**.`),
     params: { kind, L, W, h0, hmin, Qout, Qin, rate, t, T2, need },
   };
 }
