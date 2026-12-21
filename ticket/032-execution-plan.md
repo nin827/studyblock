@@ -1,6 +1,6 @@
 # 032 — Execution plan: difficulty pass + feature completion
 
-**Status:** open (ready to execute)
+**Status:** resolved
 **Raised:** 2026-12-21
 **Inputs:** ticket 031 and the survey in `ticket/031-survey/` (one file per batch, every subtopic judged against the rubric, with evidence from the code, a proposed fix, its size and the files it touches).
 
@@ -215,3 +215,11 @@ Phase 0 (main) ─► Phase 1: WP-A ─┬─► Wave 2a ─► Wave 2b ─► W
                                                                   ─► Phase 5 ship
 ```
 Rough size: about 30 agent runs in total. At most 8 run at once, so it takes about 5 rounds of agents.
+
+## Resolution
+Executed 2026-12-21 on branch `claude/gifted-ritchie-71z21h` (commits 53d84a7 … b7ff40a).
+- **Features:** harness and self-test (WP-A), safe storage and backups (B), quiz end screen, keyboard dialog and leave guard (C), question count and Practise mistakes (D), Weak spots, Ready markers and stats (E), History paging, filters and delete (F), Domains search (G), Describe chart values and storage line (H), Lua (I), role notes (J), cleanup (K).
+- **Worked solutions (3b):** "How to solve" numbered steps and "What to improve" (`js/lib/diagnose.js`, `choiceWhy`); numbered explanations in arithmetic, fractions, everyday maths, engineering, business theory, logic and Code Writing.
+- **Difficulty:** every math, science, computing, business, engineering, medical, biology, humanities, logic and music package; CSV fact lists refiled (F1–F3); all role tiers per `031-survey/roles-tier-spec.md` (R1–R5).
+- **Final check:** roles 668 runs with 0 problems (parts medium 2, hard 3, expert 3–4); CSV clean; sweep of 2,355 cells × 200 seeds with 0 verify or shape failures (shape failures were 926); audit flags 91 → 72; bundle rebuilt and checked on `file://`; `sw.js` v46.
+- Leftovers are in ticket 033.

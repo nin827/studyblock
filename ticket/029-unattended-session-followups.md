@@ -1,6 +1,6 @@
 # 029 — Follow-ups from the unattended session (2026-11-27)
 
-**Status:** open
+**Status:** resolved
 **Raised:** 2026-11-27
 
 While you were away, the following was built, tested in the 8100 preview and pushed to `origin main`:
@@ -35,3 +35,10 @@ Every planned role is now built (51 roles: batches 4 and 5 were added after this
 Some JS/TS/Java/Go lines have no Blocks alternative in Code Writing. The extended lexer that fixes this is used only in Code Reviewing, because turning it on in Code Writing changes those questions per seed.
 *Options:* turn it on, which changes only the new languages' questions (recommended), or keep as is.
 *Checked:* every new-language Write the line question already had a Blocks alternative. Code Writing now uses the extended lexer for the new languages too, for consistency, and no question changed.
+
+## Resolution
+Resolved 2026-12-21 under ticket 032 (user decisions D2–D4):
+1. Bundle: rebuilt with `python3 tools/bundle.py` and checked headless on `file://` (home, quizzes, code, role pages and runs, Practise mistakes, worked solutions; no errors).
+2. Sight-only Expert questions: Settings → Accessibility → **Describe chart values** (`sb_chartValues`) puts the hidden values in the alt text (WP-H).
+3. Role warning: softened to a Note on 13 roles; kept as a Warning on safety roles (start notice or `safety_critical`) and on Mechanical Engineer, whose box is a real caution (WP-J).
+5. Next roles: default kept (stop at 51).

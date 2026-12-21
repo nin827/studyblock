@@ -1,6 +1,6 @@
 # 031 — Difficulty boundaries and roadmap
 
-**Status:** open — surveyed; full results in `ticket/031-survey/`, execution plan in ticket 032
+**Status:** resolved
 **Raised:** 2026-12-21
 
 ## Problem
@@ -45,3 +45,6 @@ Default while waiting: option 1, one subject at a time, with before/after sample
    - **Level suggestion:** after 2 runs at 80%+ on a level, suggest the next one on the results screen and module grid.
    - **Weak spots on Home:** the 3 lowest-scoring cells with a Practise link.
 5. **Automated checks:** a browser test page that sweeps every cell (verify passes, no warnings, no duplicate choices), to catch regressions before each commit.
+
+## Resolution
+Resolved 2026-12-21 by ticket 032: the level rubric and scenario-tier rule are in CLAUDE.md, every flagged subject and role cell was reworked or judged OK, and the audit's flagged pairs fell from 91 to 72. The remaining flags were reviewed: number size is the skill (arithmetic, number bases), or a prompt is shorter while the task is harder (heuristic false positives), or Expert vs Expert+ where Expert+ asks different, longer chains.
