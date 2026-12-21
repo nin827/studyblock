@@ -22,6 +22,8 @@ Example: D major needs a major 3rd above D. D to F is only 3 semitones, so raise
 
 **Expert: working backwards and altering.** If a note is the 3rd of a triad, the root is 3 letters below it; if it is the 5th, 5 letters below. Then choose the accidental that gives the right size (G♯ as the 3rd of a major triad: E). When one note moves a semitone with the same letter, the letters still stack in thirds, so remeasure from the bottom letter: raising the root of C major gives C♯, E, G, which is C♯ diminished.
 
+**Medium:** changing one note turns a triad into another quality on the same root. Only the 3rd or the 5th moves, and it keeps its letter name: only the sharp, flat or natural changes.
+
 ## Identify
 
 1. Rearrange the notes so they stack in thirds (every other letter).
@@ -34,6 +36,8 @@ Example: E, G, C restacks as C, E, G. The root is C, it is major, and E (the 3rd
 **Watch out:** the lowest note is not always the root. Only in root position is the bass the root.
 
 **Expert: sevenths and working backwards.** Seventh chords have a 3rd inversion too: the 7th in the bass. B, D, F, G restacks as G, B, D, F, so it is G7, 1st inversion. Given only the bass of an inversion, go down from it: in 1st inversion the bass is the 3rd, in 2nd the 5th, in 3rd the 7th. Augmented triads sound the same in every inversion, so only the spelling shows the root: E, G♯, C is C augmented, 1st inversion.
+
+**Hard, working back from the bass:** given the quality, the position and the bass note, the bass is the 3rd (1st inversion) or the 5th (2nd inversion), so count down 3 or 5 letter names to find the root, then pick the accidental that makes the right interval size.
 
 ## Chords in a key
 
@@ -48,6 +52,8 @@ Example: in G major (G A B C D E F♯), vi is E, G, B: **E minor**.
 
 **Expert: keys and minor keys.** To find the key of a chord with a given numeral, the chord's root is that degree of the scale: go down the letters to the tonic and check the interval (ii is a major 2nd above the tonic, vi a major 6th). An inverted chord's numeral comes from its root, not its bass. In a minor key, use the harmonic minor: i, ii°, III+, iv, V, VI, vii°. If the 7th is already sharp in the key signature, raising it makes a double sharp: G♯ minor's leading note is F𝄪, so its V chord is D♯, F𝄪, A♯.
 
+**Medium:** only one diminished triad can be built from a major scale's own notes: stack every other scale note on each degree and look for two minor 3rds. **Hard:** build a whole chord progression from Roman numerals, one scale degree at a time. The case of each numeral gives the quality.
+
 ## Seventh chords
 
 1. Stack four letters in thirds from the root: G, B, D, F.
@@ -60,3 +66,5 @@ Example: G7 is G, B, D plus a minor 7th, F: **G, B, D, F**. It is V7 in C major.
 **Watch out:** the 7th of a dominant 7th is a whole tone below the root (G7 has F, not F♯); maj7 is only a semitone below.
 
 **Expert: diatonic sevenths and V7 backwards.** Stacking four scale notes on each degree of a major key gives Imaj7, ii7, iii7, IVmaj7, V7, vi7, viiø7 (m7 on ii, iii and vi; on vii a diminished triad plus a minor 7th, the half-diminished m7♭5: in C major, B, D, F, A is Bm7♭5). If a chord is V7, its key's tonic is a perfect 5th below the root (D7 is V7 in G major and in G minor); the chord's 3rd is the leading note.
+
+**Hard:** the notes of a seventh chord may be listed in any order. Restack them in thirds (every other letter) to find the root before measuring.

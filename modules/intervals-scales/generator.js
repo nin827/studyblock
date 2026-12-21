@@ -115,7 +115,8 @@ function genNotes(difficulty, rng) {
 
   if (kind === 'enh') {
     // Enharmonic equivalent: same key, different letter name.
-    const pool = difficulty === 'medium' ? BLACK : [note(2, 1), note(3, -1), note(6, 1), note(0, -1), note(3, 0), note(2, 0), note(0, 0), note(6, 0), ...BLACK];
+    // Hard: only the white-key respellings (E♯, F♭, B♯, C♭ and the naturals they name), never the everyday black keys of Medium.
+    const pool = difficulty === 'medium' ? BLACK : [note(2, 1), note(3, -1), note(6, 1), note(0, -1), note(3, 0), note(2, 0), note(0, 0), note(6, 0)];
     const x = rng.pick(pool);
     const eq = enharmonics(x);
     if (eq.length !== 1) return genNotes(difficulty, rng);
@@ -229,7 +230,7 @@ const howBuilt = (num, quality) => {
 };
 
 function genIntervals(difficulty, rng) {
-  const kind = rng.pick(difficulty === 'hard' ? ['name', 'above', 'multi'] : ['name', 'above', 'size']);
+  const kind = rng.pick(difficulty === 'hard' ? ['name', 'above', 'multi'] : difficulty === 'medium' ? ['name', 'above', 'which-size'] : ['name', 'above', 'size']);
   const roots = difficulty === 'easy' ? NATURALS : ROOTS_MED;
   const [num, quality] = pickInterval(rng, difficulty);
   const root = rng.pick(roots);
@@ -250,6 +251,22 @@ function genIntervals(difficulty, rng) {
         quality === 'minor' ? 'A minor interval is one semitone smaller than the major one.' : quality === 'major' || quality === 'perfect' ? 'Count the keys from C up to that note, black and white.' : `An augmented interval is one semitone larger than the major or perfect one; a diminished one is one smaller than minor or perfect.`,
       ],
       params: { check: { kind: 'interval-size', num, quality } },
+    };
+  }
+
+  if (kind === 'which-size') {
+    // Working back from the size: which major, minor or perfect interval has this many semitones?
+    const choices = fourChoices(rng, name, intervalDistractors(num, quality, false));
+    if (!choices) return genIntervals(difficulty, rng);
+    return {
+      prompt: `Which interval spans ${semis(size)}? Choose from the major, minor and perfect intervals.`,
+      answer: name, answerType: 'choice', choices,
+      explanation: `Build each option on C and count keys: ${art(name)} above C is ${fmt(noteAbove(note(0), num, quality))}, which is **${semis(size)}** up.\n\nSo the interval is **${name}**.`,
+      hints: [
+        'Build each option on C, where most notes are white keys, and count the keys up to the top note (black and white).',
+        'Remember the neighbours: a minor interval is one semitone smaller than the major interval of the same number.',
+      ],
+      params: { check: { kind: 'size-name', size } },
     };
   }
 
@@ -325,12 +342,16 @@ const raisedNote = (scale, mode) => (mode === 'harmonic' && scale[6].a === 2
   ? ` Its 7th note is already sharp in the key signature, so raising it gives a double sharp: ${fmt(note(scale[6].l, 1))} becomes ${fmt(scale[6])}.`
   : '');
 
+const majorScaleNote = (k, deg) => scaleFromSignature(k, 'major')[deg - 1];
+
 function genScales(difficulty, rng) {
-  const kind = rng.pick(difficulty === 'hard' ? ['degree', 'list', 'multi', 'degree'] : ['degree', 'notin', 'list']);
+  const kind = rng.pick(difficulty === 'hard' ? ['degree', 'list', 'multi', 'degree'] : difficulty === 'medium' ? ['rel-degree', 'notin', 'list'] : ['degree', 'notin', 'list']);
   const pool = keyPool(difficulty);
   let key = rng.pick(pool);
   if (kind === 'multi') key = rng.pick(pool.filter((x) => x.mode !== 'harmonic'));
   if (difficulty === 'hard' && kind === 'degree' && rng.next() < 0.6) key = rng.pick(pool.filter((x) => x.mode === 'harmonic'));
+  // Hard degrees are minor-mode questions only (a plain major degree is Easy work).
+  if (difficulty === 'hard' && kind === 'degree' && key.mode === 'major') key = rng.pick(pool.filter((x) => x.mode !== 'major'));
   const { tonic, mode, scale, k } = key;
   const kname = keyName(tonic, mode);
   const sigLine = mode === 'major'
@@ -341,6 +362,29 @@ function genScales(difficulty, rng) {
     ? `${fmt(tonic)} major has ${accWord(k)} in its key signature. ${orderWords}`
     : `${fmt(tonic)} minor uses the key signature of its relative major (a minor 3rd higher), which has ${accWord(k)}. ${orderWords}${mode === 'harmonic' ? ' The harmonic minor also raises the 7th note by a semitone.' : ''}`).trim();
   const patternWords = { major: 'tone, tone, semitone, tone, tone, tone, semitone', natural: 'tone, semitone, tone, tone, semitone, tone, tone', harmonic: 'tone, semitone, tone, tone, semitone, tone-and-a-half, semitone' }[mode];
+
+  if (kind === 'rel-degree') {
+    // The key's signature is shared with its relative minor: name a note of that natural minor scale.
+    const minScale = scaleFromSignature(k, 'natural');
+    const majT = majorTonic(k);
+    const minT = minScale[0];
+    const deg = rng.int(2, 7);
+    const ans = minScale[deg - 1];
+    const cands = [note(ans.l, ans.a + 1), note(ans.l, ans.a - 1), ...enharmonics(ans), majorScaleNote(k, deg), note(ans.l, 0)]
+      .filter((m) => plain(m) && !sameNote(m, ans)).map(fmt);
+    const choices = fourChoices(rng, fmt(ans), cands);
+    if (!choices) return genScales(difficulty, rng);
+    return {
+      prompt: `What is the ${ordinal(deg)} note of the relative minor of ${fmt(majT)} major?`,
+      answer: fmt(ans), answerType: 'choice', choices,
+      explanation: `The relative minor of ${fmt(majT)} major is ${fmt(minT)} minor, a minor 3rd below, and it shares the key signature (${k === 0 ? 'no sharps or flats' : signatureNotes(k).map(fmt).join(', ')}).\n\nThe ${fmt(minT)} natural minor scale is ${fmtList(minScale)}.\n\nIts ${ordinal(deg)} note is **${fmt(ans)}**.`,
+      hints: [
+        `Find the relative minor first: it is a minor 3rd (3 letter names, 3 semitones) below ${fmt(majT)}.`,
+        `The relative minor uses the same key signature as ${fmt(majT)} major (${accWord(k)}). Write its scale out from its own tonic and count up to note ${deg}.`,
+      ],
+      params: { check: { kind: 'rel-degree', major: fmt(majT), deg } },
+    };
+  }
 
   if (kind === 'degree' || kind === 'multi') {
     const deg = mode === 'harmonic' ? rng.pick([7, 7, 3, 6]) : rng.int(2, 7);
@@ -467,14 +511,57 @@ function circleHint(k, counts = false) {
 
 function genKeys(difficulty, rng) {
   const max = { easy: 3, medium: 5, hard: 7 }[difficulty];
-  const kinds = { easy: ['count', 'which', 'relmin', 'relmaj'], medium: ['count', 'count-minor', 'which', 'relmaj', 'relmin'], hard: ['count-minor', 'order', 'multi', 'which-minor'] }[difficulty];
+  const kinds = { easy: ['count', 'which', 'relmin', 'relmaj'], medium: ['sig-list', 'count-minor', 'which', 'relmaj', 'relmin'], hard: ['sig-note', 'order', 'multi', 'which-minor'] }[difficulty];
   const kind = rng.pick(kinds);
   let k = rng.int(-max, max);
-  if (['which', 'which-minor', 'order', 'multi'].includes(kind) && k === 0) k = rng.pick([1, -1]) * rng.int(1, max);
+  if (['which', 'which-minor', 'order', 'multi', 'sig-list', 'sig-note'].includes(kind) && k === 0) k = rng.pick([1, -1]) * rng.int(1, max);
   if (kind === 'order' && Math.abs(k) < 3) k = Math.sign(k) * rng.int(3, max);
   const maj = majorTonic(k);
   const min = minorTonic(k);
   if (!plain(maj) || !plain(min)) return genKeys(difficulty, rng);
+
+  if (kind === 'sig-list') {
+    const sharp = k > 0;
+    const alpha = (a) => a.slice().sort((x, y) => (LETTERS[x.l] < LETTERS[y.l] ? -1 : 1));
+    const listOf = (kk) => fmtList(alpha(signatureNotes(kk)));
+    const ans = listOf(k);
+    const sg = Math.sign(k);
+    const cands = [k + sg, k - sg, k + 2 * sg, -k, k - 2 * sg].filter((x) => x !== 0 && x !== k && Math.abs(x) <= 7).map(listOf);
+    const choices = fourChoices(rng, ans, cands.filter((c) => c !== ans));
+    if (!choices) return genKeys(difficulty, rng);
+    return {
+      prompt: `Which notes are ${sharp ? 'sharp' : 'flat'} in the key signature of ${majName(k)}? (Notes are listed alphabetically.)`,
+      answer: ans, answerType: 'choice', choices,
+      explanation: `${circleHint(k, true)}\n\n${majName(k)} has ${accWord(k)}: ${signatureNotes(k).map(fmt).join(', ')} (written in signature order). Alphabetically that is **${ans}**.`,
+      hints: [
+        `Use the circle of fifths from C (no sharps or flats): each ${sharp ? 'step up a perfect 5th' : 'step up a perfect 4th'} adds one ${sharp ? 'sharp' : 'flat'}. Count the steps to ${fmt(maj)}.`,
+        `Count how many ${sharp ? 'sharps' : 'flats'} that key has, then take that many from the fixed order (${sharp ? 'F C G D A E B' : 'B E A D G C F'}).`,
+      ],
+      params: { check: { kind: 'sig-set', tonic: fmt(maj) } },
+    };
+  }
+
+  if (kind === 'sig-note') {
+    // A minor key borrows its relative major's signature: which note carries an accidental?
+    const sharp = k > 0;
+    const sig = signatureNotes(k);
+    const ans = sig[rng.int(0, sig.length - 1)];
+    const inSig = new Set(sig.map((m) => m.l));
+    const cands = [note(ans.l, -ans.a), ...[0, 1, 2, 3, 4, 5, 6].filter((l) => !inSig.has(l)).map((l) => note(l, sharp ? 1 : -1)), ...sig.map((m) => note(m.l, -m.a))]
+      .filter((m) => plain(m) && !sameNote(m, ans)).map(fmt);
+    const choices = fourChoices(rng, fmt(ans), cands);
+    if (!choices) return genKeys(difficulty, rng);
+    return {
+      prompt: `Which of these notes is ${sharp ? 'sharp' : 'flat'} in the key signature of ${minName(k)}?`,
+      answer: fmt(ans), answerType: 'choice', choices,
+      explanation: `${minName(k)} shares its key signature with its relative major, ${majName(k)}, which has ${accWord(k)}: ${sig.map(fmt).join(', ')}.\n\nOf the options, only **${fmt(ans)}** is in that list.`,
+      hints: [
+        `A minor key has the key signature of its relative major, a minor 3rd (3 semitones) above ${fmt(minorTonic(k))}.`,
+        `Find that major key's ${sharp ? 'sharps' : 'flats'} with the circle of fifths, then see which option is one of them.`,
+      ],
+      params: { check: { kind: 'sig-has', tonic: fmt(minorTonic(k)) } },
+    };
+  }
 
   if (kind === 'count' || kind === 'count-minor') {
     const minor = kind === 'count-minor';
@@ -1112,6 +1199,25 @@ function isRight(c, v) {
         if (isInterval(C, y, c.num, c.quality)) return s !== '' && Number(s) === walkSemis(C, c.num - 1, y);
       }
       return false;
+    }
+    case 'size-name': {
+      const want = parseInterval(s);
+      if (!want || want.quality === 'augmented' || want.quality === 'diminished') return false;
+      return isRight({ kind: 'interval-size', num: want.num, quality: want.quality }, String(c.size));
+    }
+    case 'rel-degree': {
+      const maj = patScale(c.major, 'major');
+      const tonics = ALL_PLAIN.filter((t) => sameSet(patScale(fmt(t), 'natural'), maj));
+      return tonics.length === 1 && sameNote(parseNote(s), patScale(fmt(tonics[0]), 'natural')[c.deg - 1]);
+    }
+    case 'sig-has': {
+      const m = parseNote(s);
+      return !!m && m.a !== 0 && patScale(c.tonic, 'natural').some((x) => sameNote(x, m));
+    }
+    case 'sig-set': {
+      const list = parseList(s);
+      const accs = patScale(c.tonic, 'major').filter((m) => m.a !== 0);
+      return !!list && list.length === accs.length && sameSet(list, accs);
     }
     case 'interval-name': {
       const want = parseInterval(s);

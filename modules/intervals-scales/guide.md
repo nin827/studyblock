@@ -20,6 +20,8 @@ Example: from D up to F is D–E (2) plus E–F (1), so **3** semitones.
 
 **Expert: backwards and fixed letters.** "Y is n semitones above which note?" means count n keys *down* from Y (or 12 − n up). To spell a key with a given letter, find the key first, then decide whether it is that letter, its sharp or its flat: one semitone above E is F, but written with E it is E♯.
 
+**Hard:** respelling the white keys (E♯ for F, C♭ for B) is the skill: the letter name changes but the key does not.
+
 ## Intervals
 
 1. Count the letter names from the lower note to the upper one, counting both. That gives the number (3rd, 5th…).
@@ -32,6 +34,8 @@ Example: D up to F♯ spans D, E, F (a 3rd) and 4 semitones, so it is a **major 
 **Watch out:** F♯ and G♭ sound the same, but D to G♭ spans four letters, so it is a diminished 4th, not a major 3rd.
 
 **Expert: below, inversions and compounds.** For a note *below*, count the letters down first, then fix the accidental by the size. Inverting an interval: the numbers add to 9, major ↔ minor, augmented ↔ diminished, perfect stays perfect, and the semitones add to 12. A compound interval (9th to 13th) is the simple one plus an octave: subtract 7 from the number, add 12 to the semitones. A major 10th above C is E, 16 semitones.
+
+**Medium:** working back from a size: build each option on C and count the keys. Major and minor intervals of the same number differ by one semitone.
 
 ## Major & minor scales
 
@@ -54,6 +58,8 @@ Example: G major is G, A, B, C, D, E, F♯. Its 7th note is **F♯**.
 | Natural minor | T S T T S T T |
 | Harmonic minor | T S T T S T+S S |
 
+**Medium:** the relative minor shares the key signature of its major (a minor 3rd below), so write the minor scale from its own tonic. **Hard:** the 7th note of a harmonic minor scale is raised a semitone above its key-signature note.
+
 ## Key signatures
 
 1. Sharp keys go up the circle of fifths from C: G (1 sharp), D (2), A (3), E (4), B (5), F♯ (6), C♯ (7).
@@ -66,3 +72,5 @@ Example: three flats are B♭, E♭, A♭, which is **E♭ major** or its relati
 **Watch out:** the parallel minor (same letter) is not the relative minor: C major and C minor have different key signatures.
 
 **Expert: enharmonic keys and accidentals.** At the bottom of the circle, keys overlap: B = C♭, F♯ = G♭, C♯ = D♭ (and their relative minors). Their sharps and flats add up to 12. The parallel minor is 3 steps flatwards from its major. A signature fits a major key and its relative minor; a recurring accidental a semitone below the minor tonic (its raised 7th) points to the minor key.
+
+**Medium:** the sharps or flats of a major key, listed alphabetically. **Hard:** a minor key borrows its relative major's signature, so find the major key first, then ask which notes carry accidentals.

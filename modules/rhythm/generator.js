@@ -166,7 +166,7 @@ function genMeters(difficulty, rng) {
   const SIMPLE = [[2, 4], [3, 4], [4, 4]];
   const MORE = [[2, 4], [3, 4], [4, 4], [2, 2], [3, 8], [3, 2], [6, 8], [9, 8], [12, 8]];
   const COMP = [[6, 8], [9, 8], [12, 8], [6, 4]];
-  const kind = rng.pick({ easy: ['beats', 'fill', 'which'], medium: ['classify', 'fill', 'main-beats', 'beats'], hard: ['classify', 'complete', 'multi', 'fill'] }[difficulty]);
+  const kind = rng.pick({ easy: ['beats', 'fill', 'which'], medium: ['classify', 'fill', 'main-beats', 'which-compound'], hard: ['classify', 'complete', 'multi', 'fill'] }[difficulty]);
 
   if (kind === 'beats') {
     const m = rng.pick(difficulty === 'easy' ? SIMPLE.concat([[5, 4]]) : [[2, 2], [3, 2], [3, 8], [4, 8], [4, 2], [2, 8]]);
@@ -200,6 +200,8 @@ function genMeters(difficulty, rng) {
     let unit, ans;
     for (let t = 0; t < 20; t++) {
       unit = rng.pick(units);
+      // In an eighth-note meter the eighth count is just the top number: not a step.
+      if (difficulty === 'medium' && m[1] === 8 && unit === 'eighth') continue;
       ans = BAR_BEATS(m) / VALUES[unit];
       if (Number.isInteger(ans) && ans >= 2 && ans <= 48) break;
       ans = null;
@@ -214,6 +216,21 @@ function genMeters(difficulty, rng) {
         `Then divide by the length of ${aNote(unit)} in quarter-note beats.${unit.startsWith('dotted') ? ` ${dotRule}` : ''}`,
       ],
       params: { check: { kind: 'fill', sig: sig(m), unit } },
+    };
+  }
+
+  if (kind === 'which-compound') {
+    const m = rng.pick([[6, 8], [9, 8], [12, 8]]);
+    const n = meterInfo(m).beats;
+    const ans = sig(m);
+    const choices = fourChoices(rng, ans, ['6/8', '9/8', '12/8', '3/4', '6/4', '4/4', '2/4'].filter((x) => x !== ans));
+    if (!choices) return genMeters(difficulty, rng);
+    return {
+      prompt: `Which time signature has ${n} main beats in every bar, each main beat a dotted quarter note?`,
+      answer: ans, answerType: 'choice', choices,
+      explanation: `Each main beat is a dotted quarter note, which splits into three eighth notes. ${n} main beats × 3 eighth notes = ${m[0]} eighth notes per bar, so the signature is **${ans}**.`,
+      hints: ['A dotted quarter note beat splits into three eighth notes, so the bottom number is 8.', 'Multiply the number of main beats by 3 to get the top number.'],
+      params: { check: { kind: 'which-compound', beats: n, bottom: 8 } },
     };
   }
 
@@ -303,7 +320,7 @@ function genMeters(difficulty, rng) {
 // ---------------------------------------------------------------- Counting bars
 
 function genBars(difficulty, rng) {
-  const kind = rng.pick({ easy: ['bars', 'left'], medium: ['bars', 'left', 'left'], hard: ['left', 'multi', 'bars'] }[difficulty]);
+  const kind = rng.pick({ easy: ['left', 'left'], medium: ['bars', 'left-conv', 'left-conv'], hard: ['left', 'multi', 'bars'] }[difficulty]);
   const meters = { easy: [[4, 4], [3, 4], [2, 4]], medium: [[3, 4], [4, 4], [2, 4], [6, 8]], hard: [[6, 8], [9, 8], [3, 4], [5, 4], [12, 8]] }[difficulty];
   const m = rng.pick(meters);
   const bar = BAR_BEATS(m);
@@ -367,7 +384,7 @@ function genBars(difficulty, rng) {
     const used = names.reduce((s, x) => s + VALUES[x], 0);
     const left = bar - used;
     if (left <= 0 || (difficulty === 'easy' && !Number.isInteger(left))) continue;
-    const inEighths = m[1] === 8;
+    const inEighths = m[1] === 8 || kind === 'left-conv';
     const ans = inEighths ? left * 2 : left;
     if (!Number.isInteger(ans * 4)) continue;
     if (inEighths && !Number.isInteger(ans)) continue;
@@ -375,7 +392,7 @@ function genBars(difficulty, rng) {
     return {
       prompt: `A bar of ${sig(m)} already has ${listNotes(names)}. How many ${unitWord} are still needed to complete the bar?${inEighths ? '' : DEC}`,
       answer: ans, answerType: 'number', tolerance: 0,
-      explanation: `${barHint}\n\nUsed so far: ${names.map((x) => num(VALUES[x])).join(' + ')} = ${num(used)} ${used === 1 ? 'beat' : 'beats'}.\n\nLeft: ${num(bar)} − ${num(used)} = ${num(left)} ${left === 1 ? 'beat' : 'beats'}${inEighths ? `, which is ${num(left)} × 2 = **${num(ans)}** ${ans === 1 ? 'eighth note' : 'eighth notes'}` : `, so **${num(ans)}**`}.`,
+      explanation: `${barHint}\n\nUsed so far: ${names.length > 1 ? `${names.map((x) => num(VALUES[x])).join(' + ')} = ` : ''}${num(used)} ${used === 1 ? 'beat' : 'beats'}.\n\nLeft: ${num(bar)} − ${num(used)} = ${num(left)} ${left === 1 ? 'beat' : 'beats'}${inEighths ? `, which is ${num(left)} × 2 = **${num(ans)}** ${ans === 1 ? 'eighth note' : 'eighth notes'}` : `, so **${num(ans)}**`}.`,
       hints: [
         barHint,
         `Add up the notes already in the bar, in quarter-note beats.${names.some((x) => x.startsWith('dotted')) ? ` ${dotRule}` : ''}`,
@@ -392,7 +409,7 @@ function genBars(difficulty, rng) {
 const PIECES = ['A march', 'A waltz', 'A pop song', 'A ballad', 'A drum groove', 'A piano study', 'A folk dance', 'A film cue', 'A hymn', 'A jazz tune'];
 
 function genTempo(difficulty, rng) {
-  const kind = rng.pick({ easy: ['spb', 'dur-beats', 'beats-in'], medium: ['spb', 'dur-bars', 'beats-in'], hard: ['bpm', 'dur-bars', 'multi'] }[difficulty]);
+  const kind = rng.pick({ easy: ['spb', 'dur-beats', 'beats-in'], medium: ['spb-ms', 'dur-bars', 'beats-in'], hard: ['bpm', 'dur-bars', 'multi'] }[difficulty]);
   const piece = rng.pick(PIECES);
 
   if (kind === 'spb') {
@@ -409,6 +426,19 @@ function genTempo(difficulty, rng) {
       given: [{ label: '_bpm', value: bpm }],
       hints: [`BPM means beats per minute: ${bpm} beats every 60 seconds.`, 'Divide the 60 seconds by the number of beats.'],
       params: { check: { kind: 'spb', bpm, tol: rounded ? 0.005 : 0 } },
+    };
+  }
+
+  if (kind === 'spb-ms') {
+    const ms = rng.pick([250, 300, 375, 400, 480, 500, 600, 750, 800, 1000, 1200, 1250, 1500, 2000]);
+    const bpm = 60000 / ms;
+    return {
+      prompt: `Each beat of ${piece.toLowerCase()} lasts ${ms} milliseconds. What is its tempo in BPM?`,
+      answer: bpm, answerType: 'number', tolerance: 0,
+      explanation: `A minute is 60 000 milliseconds.\n\n- \`_bpm = 60000 / _ms\` → **${bpm}** BPM`,
+      given: [{ label: '_ms', value: ms }],
+      hints: ['A second is 1000 milliseconds. How many milliseconds are there in a whole minute?', 'Beats per minute = milliseconds in a minute ÷ milliseconds per beat.'],
+      params: { check: { kind: 'bpm-of-ms', ms } },
     };
   }
 
@@ -575,6 +605,10 @@ function isRight(c, v) {
       const m = /^(\d+)\/(\d+)$/.exec(s);
       return !!m && Number(m[2]) === c.unit && Number(m[1]) === c.beats;
     }
+    case 'which-compound': {
+      const m = /^(\d+)\/(\d+)$/.exec(s);
+      return !!m && Number(m[2]) === c.bottom && Number(m[1]) === c.beats * 3;
+    }
     case 'fill': return near(v, barTicks(c.sig) / ticksOf(c.unit), 0);
     case 'main-beats': return near(v, MAIN_BEATS[METER_TABLE[c.sig]], 0);
     case 'classify': return METER_TABLE[c.sig] !== undefined && s === METER_TABLE[c.sig];
@@ -610,6 +644,7 @@ function isRight(c, v) {
     case 'duration': return c.tol
       ? near(v, rounded2((R) => Math.abs((R * c.bpm) / 60 - c.beats) * 60 / c.bpm, (c.beats * 60) / c.bpm), c.tol)
       : isNum(v) && Math.abs((Number(v) * c.bpm) / 60 - c.beats) <= 1e-9;
+    case 'bpm-of-ms': return isNum(v) && Number(v) > 0 && Math.abs(Number(v) * c.ms - 60000) <= 1e-6;
     case 'beats-in': return isNum(v) && Math.abs((Number(v) / c.bpm) * 60 - c.secs) <= 1e-9;
     case 'bpm': return isNum(v) && Number(v) > 0 && Math.abs((c.beats / Number(v)) * 60 - c.secs) <= 1e-9;
     default: return false;

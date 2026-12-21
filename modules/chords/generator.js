@@ -199,7 +199,7 @@ function genTriads(difficulty, rng) {
   const root = rng.pick(roots);
   const chord = buildChord(root, TRIAD[q]);
   const name = triadName(root, q);
-  const kind = rng.pick(difficulty === 'hard' ? ['build', 'member', 'multi'] : ['build', 'build', 'member']);
+  const kind = rng.pick(difficulty === 'hard' ? ['build', 'member', 'multi'] : difficulty === 'medium' ? ['build', 'convert', 'member'] : ['build', 'build', 'member']);
   const explain = `${cap(art(q))} triad is the root plus ${RECIPE_WORDS[q]}. Stack two thirds on ${fmt(root)}, using every other letter name: ${LETTERS[root.l]}, ${LETTERS[chord[1].l]}, ${LETTERS[chord[2].l]}.\n\n- 3rd: ${fmt(chord[1])}\n- 5th: ${fmt(chord[2])}\n\n${doubleNote(chord).trim()}${doubleNote(chord) ? '\n\n' : ''}So the ${name} triad is **${fmtList(chord)}**.`;
   const letterHint = `Triads stack two thirds: use every other letter name starting from ${LETTERS[root.l]}, and ignore sharps and flats for now.`;
   const sizeHint = `${cap(art(q))} triad has ${RECIPE_WORDS[q]}. Choose the sharp, flat or natural on each letter that gives those sizes.`;
@@ -215,6 +215,31 @@ function genTriads(difficulty, rng) {
       explanation: explain,
       hints: [letterHint, sizeHint],
       params: { check: { kind: 'triad-notes', root: fmt(root), quality: q } },
+    };
+  }
+
+  if (kind === 'convert') {
+    // Same root, new quality: which note moves, and what is it now?
+    const to = { major: 'minor', minor: 'diminished', diminished: 'minor' }[q];
+    const which = q === 'major' ? 1 : 2;
+    const target = buildChord(root, TRIAD[to]);
+    if (!target.every(plain)) return genTriads(difficulty, rng);
+    const ans = target[which];
+    const old = chord[which];
+    const cands = [old, note(ans.l, ans.a + 1), note(ans.l, ans.a - 1), ...enharmonics(ans), note(ans.l + 1, 0), note(ans.l - 1, 0)]
+      .filter((m) => plain(m) && !sameNote(m, ans) && !sameNote(m, root)).map(fmt);
+    const choices = fourChoices(rng, fmt(ans), cands);
+    if (!choices) return genTriads(difficulty, rng);
+    const part = which === 1 ? '3rd' : '5th';
+    return {
+      prompt: `The ${name} triad is ${fmtList(chord)}. Changing only its ${part} turns it into the ${triadName(root, to)} triad. What is the new ${part}?`,
+      answer: fmt(ans), answerType: 'choice', choices,
+      explanation: `${cap(art(to))} triad has ${RECIPE_WORDS[to]}, so it is ${fmtList(target)}.\n\nOnly the ${part} differs from ${fmtList(chord)}: ${fmt(old)} becomes **${fmt(ans)}**.`,
+      hints: [
+        `Keep the root and the other note. The ${part} stays on the letter ${LETTERS[ans.l]}, so only its sharp or flat changes.`,
+        `In ${art(to)} triad the ${part} is ${which === 1 ? RECIPE_WORDS[to].split(' and ')[0] : RECIPE_WORDS[to].split(' and ')[1].replace(' above the root', '')} above the root. Choose the accidental that gives that size.`,
+      ],
+      params: { check: { kind: 'triad-convert', root: fmt(root), from: q, to, which } },
     };
   }
 
@@ -271,7 +296,7 @@ function genIdentify(difficulty, rng) {
   const q = rng.pick(quals);
   const root = rng.pick(okRoots(difficulty === 'easy' ? EASY_ROOTS : COMMON, TRIAD[q]));
   const chord = buildChord(root, TRIAD[q]);
-  const inv = difficulty === 'easy' ? 0 : rng.int(difficulty === 'hard' ? 0 : 0, 2);
+  const inv = difficulty === 'easy' ? 0 : rng.int(0, 2);
   const voiced = [...chord.slice(inv), ...chord.slice(0, inv)];
   const shown = fmtList(voiced);
   const stackLine = `Rearrange the notes into stacked thirds (every other letter): ${fmtList(chord)}. The bottom note of that stack, ${fmt(root)}, is the root.`;
@@ -295,7 +320,26 @@ function genIdentify(difficulty, rng) {
     };
   }
 
-  const kind = difficulty === 'hard' ? rng.pick(['full', 'multi', 'bass']) : rng.pick(['full', 'full', 'bass']);
+  const kind = difficulty === 'hard' ? rng.pick(['full', 'multi', 'from-bass']) : rng.pick(['full', 'full', 'bass']);
+  if (kind === 'from-bass') {
+    // Working backwards: the quality, the position and the bass note are given; find the root.
+    const bi = inv || 1;
+    const bass = chord[bi];
+    const cands = [bass, ...chord.filter((m) => !sameNote(m, root) && !sameNote(m, bass)), ...enharmonics(root), note(root.l, root.a + (root.a > 0 ? -1 : 1))].filter(plain).map(fmt);
+    const choices = fourChoices(rng, fmt(root), cands);
+    if (!choices) return genIdentify(difficulty, rng);
+    return {
+      prompt: `${cap(art(q))} triad is played in ${INV[bi]}, with ${fmt(bass)} in the bass. What is its root?`,
+      answer: fmt(root), answerType: 'choice', choices,
+      explanation: `In ${INV[bi]} the ${['root', '3rd', '5th'][bi]} is in the bass, so ${fmt(bass)} is the ${['root', '3rd', '5th'][bi]} of the chord.\n\nIn ${art(q)} triad the ${['root', '3rd', '5th'][bi]} is ${bi === 1 ? RECIPE_WORDS[q].split(' and ')[0] : RECIPE_WORDS[q].split(' and ')[1].replace(' above the root', '')} above the root, so go down that far from ${fmt(bass)}: the root is **${fmt(root)}**.\n\nCheck: ${fmtList(chord)} is the ${triadName(root, q)} triad.`,
+      hints: [
+        `The note in the bass tells you which member of the triad it is: 1st inversion has the 3rd in the bass, 2nd inversion the 5th.`,
+        `Count down ${bi === 1 ? 3 : 5} letter names from ${LETTERS[bass.l]} (counting it as ${bi === 1 ? 3 : 5}) to find the root's letter, then pick the accidental that makes the interval the right size for ${art(q)} triad.`,
+      ],
+      params: { check: { kind: 'root-from-bass', quality: q, bi, bass: fmt(bass) } },
+    };
+  }
+
   if (kind === 'bass') {
     const want = rng.int(0, 2);
     const ans = chord[want];
@@ -375,7 +419,7 @@ function keyFor(difficulty, rng) {
 function genInKey(difficulty, rng) {
   const { k, tonic, scale } = keyFor(difficulty, rng);
   const kname = `${fmt(tonic)} major`;
-  const kind = { easy: ['chord', 'chord', 'quality'], medium: ['chord', 'numeral', 'quality'], hard: ['notes', 'numeral', 'multi'] }[difficulty];
+  const kind = { easy: ['chord', 'chord', 'quality'], medium: ['chord', 'numeral', 'which-dim'], hard: ['notes', 'progression', 'multi'] }[difficulty];
   const what = rng.pick(kind);
   const degPool = difficulty === 'easy' ? [1, 4, 5, 2, 6] : [1, 2, 3, 4, 5, 6, 7];
   const deg = rng.pick(degPool);
@@ -387,6 +431,50 @@ function genInKey(difficulty, rng) {
   const scaleLine = `The ${kname} scale is ${fmtList(scale)}.`;
   const chordLine = `The chord on degree ${numeral} stacks the scale's notes ${deg}, ${((deg + 1) % 7) + 1} and ${((deg + 3) % 7) + 1}: ${fmtList(chord)}, which is ${name}.`;
   const caseHint = 'Roman numerals show the quality: capitals (I, IV, V) are major, lower case (ii, iii, vi) are minor, and vii° is diminished.';
+
+  if (what === 'which-dim') {
+    // Which diminished triad can be built from the scale's own notes? Every option is a diminished triad on a scale note.
+    const dimOf = (i) => triadName(scale[i], 'diminished');
+    const choices = fourChoices(rng, dimOf(6), [0, 1, 2, 3, 4, 5].map(dimOf).filter((x) => plain(parseNote(x.split(' ')[0]))));
+    if (!choices) return genInKey(difficulty, rng);
+    return {
+      prompt: `Exactly one of these diminished triads uses only notes from the ${kname} scale. Which one?`,
+      answer: dimOf(6), answerType: 'choice', choices,
+      explanation: `The ${kname} scale is ${fmtList(scale)}.\n\nA diminished triad is two minor thirds stacked. Stacking every other scale note on each degree, only degree 7 gives that: ${fmtList(buildChord(scale[6], TRIAD.diminished))}.\n\nSo the answer is **${dimOf(6)}**.`,
+      hints: [
+        `Write out the ${kname} scale, then stack every other scale note on each note of it.`,
+        'A diminished triad has a minor 3rd and a diminished 5th (6 semitones). Test each option: are all three of its notes in the scale?',
+      ],
+      params: { check: { kind: 'dim-in-key', tonic: fmt(tonic) } },
+    };
+  }
+
+  if (what === 'progression') {
+    const pat = rng.pick([[1, 6, 4, 5], [1, 4, 5, 1], [2, 5, 1], [1, 5, 6, 4], [6, 4, 1, 5], [1, 6, 2, 5]]);
+    const nm = (d) => triadName(scale[d - 1], DEGREE_QUALITY[d - 1]);
+    const flipQ = (d) => triadName(scale[d - 1], DEGREE_QUALITY[d - 1] === 'major' ? 'minor' : 'major');
+    const join = (a) => a.join(' – ');
+    const right = pat.map(nm);
+    const cands = [];
+    pat.forEach((d, i) => {
+      const swap = (x) => { const c = right.slice(); c[i] = x; cands.push(join(c)); };
+      swap(flipQ(d));
+      for (const e of [1, 2, 3, 4, 5, 6]) if (e !== d) swap(nm(e));
+    });
+    const ansS = join(right);
+    const choices = fourChoices(rng, ansS, cands.filter((x) => x !== ansS && x.split(' – ').every((y) => plain(parseNote(y.split(' ')[0])))));
+    if (!choices) return genInKey(difficulty, rng);
+    return {
+      prompt: `In ${kname}, which chord sequence is ${pat.map((d) => NUMERALS[d - 1]).join(' – ')}?`,
+      answer: ansS, answerType: 'choice', choices,
+      explanation: `${scaleLine}\n\nBuild each chord on its scale degree, taking the quality from the numeral's case: ${pat.map((d) => `${NUMERALS[d - 1]} = ${nm(d)}`).join(', ')}.\n\nSo the sequence is **${ansS}**.`,
+      hints: [
+        `Write out the ${kname} scale first, and number its notes.`,
+        caseHint,
+      ],
+      params: { check: { kind: 'progression', tonic: fmt(tonic), degs: pat } },
+    };
+  }
 
   if (what === 'quality') {
     const ans = q;
@@ -568,19 +656,21 @@ function genSevenths(difficulty, rng) {
     };
   }
 
-  // type: name the seventh chord from its notes.
+  // type: name the seventh chord from its notes (hard: the notes are shuffled, so the root has to be found).
   const ans = sym;
+  const shownNotes = difficulty === 'hard' ? rng.shuffle(chord) : chord;
+  const anyOrder = difficulty === 'hard';
   const choices = fourChoices(rng, ans, [...Object.keys(SEVENTH).filter((x) => x !== t).map((x) => sevName(root, x)), `${fmt(root)}dim7`, `${fmt(chord[1])}m7`, `${fmt(chord[2])}7`].filter((s) => /^[A-G][♯♭]?[^♯♭]/.test(s)));
   if (!choices) return genSevenths(difficulty, rng);
   return {
-    prompt: `Name the seventh chord made of ${fmtList(chord)} (root position). Symbols: 7 = dominant 7th, maj7 = major 7th, m7 = minor 7th, dim7 = diminished 7th.`,
+    prompt: `Name the seventh chord made of ${fmtList(shownNotes)}${anyOrder ? ' (listed in no particular order)' : ' (root position)'}. Symbols: 7 = dominant 7th, maj7 = major 7th, m7 = minor 7th, dim7 = diminished 7th.`,
     answer: ans, answerType: 'choice', choices,
-    explanation: `The lowest note, ${fmt(root)}, is the root.\n\n- ${fmt(root)} to ${fmt(chord[1])}: ${t === 'min7' ? 'minor' : 'major'} 3rd\n- ${fmt(root)} to ${fmt(chord[2])}: perfect 5th\n- ${fmt(root)} to ${fmt(chord[3])}: ${t === 'maj7' ? 'major' : 'minor'} 7th\n\nThat is ${SEV_RECIPE[t]}, so the chord is **${ans}**.`,
+    explanation: `${anyOrder ? `Stack the notes in thirds (every other letter): ${fmtList(chord)}. The bottom note, ${fmt(root)}, is the root.` : `The lowest note, ${fmt(root)}, is the root.`}\n\n- ${fmt(root)} to ${fmt(chord[1])}: ${t === 'min7' ? 'minor' : 'major'} 3rd\n- ${fmt(root)} to ${fmt(chord[2])}: perfect 5th\n- ${fmt(root)} to ${fmt(chord[3])}: ${t === 'maj7' ? 'major' : 'minor'} 7th\n\nThat is ${SEV_RECIPE[t]}, so the chord is **${ans}**.`,
     hints: [
-      `In root position the lowest note is the root. Measure the triad on it first: is the 3rd major (4 semitones) or minor (3)?`,
+      anyOrder ? 'Rearrange the notes into a stack of thirds (every other letter). The bottom note of the stack is the root; then measure the triad on it: is the 3rd major (4 semitones) or minor (3)?' : `In root position the lowest note is the root. Measure the triad on it first: is the 3rd major (4 semitones) or minor (3)?`,
       'Then measure the 7th: 11 semitones is a major 7th, 10 is a minor 7th. Major triad + minor 7th is a dominant 7th.',
     ],
-    params: { check: { kind: 'sev-name', notes: fmtList(chord) } },
+    params: { check: { kind: anyOrder ? 'sev-name-any' : 'sev-name', notes: fmtList(shownNotes) } },
   };
 }
 
@@ -1170,6 +1260,39 @@ function isRight(c, v) {
       if (rest.length !== 2) return false;
       const id = identifyChord([m, ...rest]);
       return !!id && id.inversion === c.inv && sameNote(id.root, parseNote(c.root)) && id.quality === c.quality;
+    }
+    case 'root-from-bass': {
+      const tones = chordTones(parseNote(s) || note(0, 9), c.quality);
+      return !!parseNote(s) && tones.every(Boolean) && sameNote(tones[c.bi], parseNote(c.bass));
+    }
+    case 'dim-in-key': {
+      const want = parseTriadName(s);
+      if (!want || want.quality !== 'diminished' || want.inv !== null) return false;
+      const sc = keyScale(c.tonic);
+      const tones = chordTones(want.root, 'diminished');
+      return tones.every(Boolean) && tones.every((t) => sc.some((x) => sameNote(x, t)));
+    }
+    case 'progression': {
+      const names = s.split(' – ');
+      if (names.length !== c.degs.length) return false;
+      const sc = keyScale(c.tonic);
+      return names.every((nm, i) => {
+        const id = identifyChord(stackOn(sc, c.degs[i]));
+        const want = parseTriadName(nm);
+        return !!id && !!want && want.inv === null && sameNote(want.root, id.root) && want.quality === id.quality;
+      });
+    }
+    case 'triad-convert': {
+      const tones = chordTones(parseNote(c.root), c.to);
+      const old = chordTones(parseNote(c.root), c.from);
+      const m = parseNote(s);
+      return !!m && tones.every(Boolean) && old.every(Boolean) && sameNote(tones[c.which], m)
+        && tones.every((t, i) => (i === c.which) === !sameNote(t, old[i]));
+    }
+    case 'sev-name-any': {
+      const id = identifyChord(parseList(c.notes));
+      const want = parseSevName(s);
+      return !!id && !!want && sameNote(want.root, id.root) && want.type === id.quality;
     }
     case 'degree-quality': {
       const id = identifyChord(stackOn(keyScale('C'), c.deg));
