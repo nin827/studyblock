@@ -45,7 +45,8 @@ Watch out: the past participle (*swum*) needs a helper (*have swum*); the simple
 3. **Semicolon** joins two closely linked full sentences without a joining word.
 4. **Colon** introduces a list or explanation after a complete sentence.
 5. Commas around a *who/which* clause mean it is extra information; leave them out if it identifies which one.
-6. Hyphenate two words acting as one adjective *before* a noun (*a well-known author*).
+6. When the items in a list already contain commas, separate the items with semicolons. In speech, commas mark where *she said* interrupts, and the full stop goes inside the closing quotation mark (US English).
+7. Hyphenate two words acting as one adjective *before* a noun (*a well-known author*).
 
 Watch out: *its* (belonging to it) has no apostrophe.
 

@@ -34,6 +34,8 @@ Watch out: an antonym question will often include a synonym as a trap.
 - Princip**al** is a person, your "pal"; princip**le** is a rule
 - Station**a**ry stays still (a for "at rest"); station**e**ry is paper (e for "envelope")
 - Discr**ee**t keeps secrets; discr**e**te means separate
+- **Ensure** makes certain; **insure** is about insurance; **assure** promises a person
+- Ingen**i**ous means clever; ingen**u**ous means innocent and trusting
 
 Watch out: *its* (belonging to it) never has an apostrophe.
 

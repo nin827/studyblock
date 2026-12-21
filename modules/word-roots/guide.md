@@ -21,6 +21,7 @@
 | duc / duct | lead | conduct, educate |
 | cred | believe | credit, creed |
 | bene / mal | good / bad | benefit, malfunction |
+| mit / miss | send | submit, dismiss |
 
 Watch out: a matching spelling is not always the root: *port* in "portrait" has nothing to do with carrying, so check the meaning fits the whole word.
 
@@ -40,6 +41,8 @@ Watch out: a matching spelling is not always the root: *port* in "portrait" has 
 | phil | love | philosophy |
 | anthrop | human | anthropology |
 | path | feeling, suffering | sympathy |
+| cycl | circle, wheel | bicycle |
+| log | word, study | dialogue, biology |
 
 Watch out: *path* also gives "disease" words (pathology), but the root sense is feeling or suffering.
 
@@ -55,6 +58,7 @@ Watch out: *path* also gives "disease" words (pathology), but the root sense is 
 | pre- / post- | before / after |
 | anti- | against |
 | sub- | under |
+| syn- | together, with | synonym |
 | inter- | between |
 | trans- | across |
 | circum- | around |

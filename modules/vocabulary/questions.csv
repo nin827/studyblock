@@ -1,7 +1,7 @@
 subtopic,difficulty,prompt,answer,choices,explanation
 meanings,easy,What does *generous* mean?,Willing to give freely,Willing to give freely|Easily angered|Very old|Hard to see,Example: She was generous with her time and helped everyone who asked.
 meanings,easy,What does *fragile* mean?,Easily broken,Easily broken|Very heavy|Brightly colored|Moving quickly,Example: Pack the glasses carefully because they are fragile.
-meanings,easy,What does *ancient* mean?,Very old,Very old|Very small|Very loud|Very fast,"Example: The museum displays ancient coins from Rome."
+meanings,easy,What does *ancient* mean?,Very old,Very old|Very small|Very loud|Very fast,Example: The museum displays ancient coins from Rome.
 meanings,easy,What does *reluctant* mean?,Unwilling or hesitant,Unwilling or hesitant|Very excited|Extremely tired|Well known,Example: He was reluctant to jump into the cold water.
 meanings,medium,What does *benevolent* mean?,Kind and well-meaning,Kind and well-meaning|Cruel and harsh|Lazy and slow|Loud and boastful,"Benevolent comes from Latin bene (well) and volens (wishing), so it means wishing others well."
 meanings,medium,What does *meticulous* mean?,Showing great attention to detail,Showing great attention to detail|Careless and hasty|Quick to lose your temper|Generous with money,Example: The meticulous editor checked every comma in the book.
@@ -24,17 +24,17 @@ synonyms-antonyms,hard,Which word is an antonym of *verbose*?,Concise,Concise|Wo
 synonyms-antonyms,hard,Which word is a synonym of *gregarious*?,Sociable,Sociable|Shy|Greedy|Gloomy,A gregarious person enjoys the company of others.
 synonyms-antonyms,hard,Which word is an antonym of *frugal*?,Extravagant,Extravagant|Thrifty|Economical|Sparing,"Frugal means careful with money, while extravagant means spending far too much."
 commonly-confused,easy,Choose the correct word: ____ going to the park after lunch.,They're,They're|Their|There,"They're is short for they are; their shows possession, and there refers to a place."
-commonly-confused,easy,Choose the correct word: The dog wagged ____ tail.,its,its|it's,"Its is possessive; it's always means it is or it has."
+commonly-confused,easy,Choose the correct word: The dog wagged ____ tail.,its,its|it's,Its is possessive; it's always means it is or it has.
 commonly-confused,easy,Choose the correct word: I would rather walk ____ take the bus.,than,than|then,"Than is used in comparisons, while then refers to time or what comes next."
 commonly-confused,easy,Choose the correct word: I ate ____ much cake and felt sick.,too,too|to|two,"Too means excessively or also; to is a preposition, and two is the number 2."
-commonly-confused,medium,Choose the correct word: The new rules will ____ everyone in the office.,affect,affect|effect,"Affect is usually a verb meaning to influence, while effect is usually a noun meaning a result."
-commonly-confused,medium,Choose the correct word: The medicine had a strong ____ on her headache.,effect,effect|affect,"Effect is the noun meaning a result, as in: The new law had a big effect."
-commonly-confused,medium,Choose the correct word: That red scarf is a perfect ____ to your gray coat.,complement,complement|compliment,"A complement completes or goes well with something, while a compliment is praise."
-commonly-confused,medium,Choose the correct word: He paid her a ____ on her excellent presentation.,compliment,compliment|complement,A compliment is a polite expression of praise or admiration.
-commonly-confused,medium,Choose the correct word: The school ____ welcomed the new students.,principal,principal|principle,"Principal can mean the head of a school or the most important; a principle is a rule or belief."
-commonly-confused,medium,Choose the correct word: She stood by her ____ and refused to cheat.,principles,principles|principals,Principles are the rules or beliefs that guide someone's behavior.
-commonly-confused,hard,Choose the correct word: The car remained ____ at the red light.,stationary,stationary|stationery,"Stationary means not moving, while stationery means writing materials such as paper and envelopes."
-commonly-confused,hard,Choose the correct word: Please be ____ and don't tell anyone about the surprise party.,discreet,discreet|discrete,"Discreet means careful not to reveal things, while discrete means separate and distinct."
+commonly-confused,medium,Choose the correct word: The new rules will ____ everyone in the office.,affect,affect|effect|infect,"Affect is usually a verb meaning to influence, while effect is usually a noun meaning a result."
+commonly-confused,medium,Choose the correct word: The medicine had a strong ____ on her headache.,effect,effect|affect|defect,"Effect is the noun meaning a result, as in: The new law had a big effect."
+commonly-confused,medium,Choose the correct word: That red scarf is a perfect ____ to your gray coat.,complement,complement|compliment|supplement,"A complement completes or goes well with something, while a compliment is praise."
+commonly-confused,medium,Choose the correct word: He paid her a ____ on her excellent presentation.,compliment,compliment|complement|comment,A compliment is a polite expression of praise or admiration.
+commonly-confused,medium,Choose the correct word: The school ____ welcomed the new students.,principal,principal|principle|principled,Principal can mean the head of a school or the most important; a principle is a rule or belief.
+commonly-confused,medium,Choose the correct word: She stood by her ____ and refused to cheat.,principles,principles|principals|principally,Principles are the rules or beliefs that guide someone's behavior.
+commonly-confused,hard,Choose the correct word: The car remained ____ at the red light.,stationary,stationary|stationery|stationed,"Stationary means not moving, while stationery means writing materials such as paper and envelopes."
+commonly-confused,hard,Choose the correct word: Please be ____ and don't tell anyone about the surprise party.,discreet,discreet|discrete|discretion,"Discreet means careful not to reveal things, while discrete means separate and distinct."
 context,easy,Choose the word that fits: I was so ____ after the long run that I drank three glasses of water.,thirsty,thirsty|sleepy|cold|quiet,Thirsty means needing or wanting to drink.
 context,easy,Choose the word that fits: Please ____ the door when you leave so the cat doesn't get out.,close,close|open|paint|knock,"Close means to shut, which keeps the cat inside."
 context,easy,"Choose the word that fits: The library is a ____ place, so please don't talk loudly.",quiet,quiet|noisy|crowded|messy,Quiet means making little or no noise.
@@ -75,7 +75,7 @@ synonyms-antonyms,medium,Which word is a synonym of *courageous*?,Valiant,Valian
 synonyms-antonyms,medium,Which word is an antonym of *expand*?,Contract,Contract|Enlarge|Widen|Stretch,To expand is to grow larger; to contract is to become smaller.
 synonyms-antonyms,medium,Which word is a synonym of *fatigued*?,Exhausted,Exhausted|Energetic|Alert|Lively,Fatigued and exhausted both mean extremely tired.
 synonyms-antonyms,medium,Which word is an antonym of *optimistic*?,Pessimistic,Pessimistic|Hopeful|Cheerful|Positive,An optimistic person expects things to go well; a pessimistic person expects the worst.
-synonyms-antonyms,medium,Which word is a synonym of *conceal*?,Hide,Hide|Reveal|Show|Display,"To conceal something is to hide it; reveal, show and display are opposites."
+synonyms-antonyms,easy,Which word is a synonym of *conceal*?,Hide,Hide|Reveal|Show|Display,"To conceal something is to hide it; reveal, show and display are opposites."
 synonyms-antonyms,medium,Which word is an antonym of *humble*?,Arrogant,Arrogant|Modest|Meek|Unassuming,A humble person does not boast; an arrogant person thinks they are better than others.
 synonyms-antonyms,hard,Which word is a synonym of *obstinate*?,Intransigent,Intransigent|Compliant|Flexible|Docile,Obstinate and intransigent both mean stubbornly refusing to change your mind.
 synonyms-antonyms,hard,Which word is an antonym of *lucid*?,Obscure,Obscure|Clear|Coherent|Intelligible,Lucid means clear and easy to understand; obscure means hard to understand.
@@ -89,29 +89,29 @@ commonly-confused,easy,Choose the correct word: Turn left at the corner and the 
 commonly-confused,easy,Choose the correct word: ____ backpack is this?,Whose,Whose|Who's,Whose asks who something belongs to; who's is short for who is or who has.
 commonly-confused,easy,Choose the correct word: Hold on tight so you don't ____ your balloon.,lose,lose|loose,Lose means to stop having something; loose means not tight.
 commonly-confused,easy,Choose the correct word: Our team ____ the game by two points.,won,won|one,Won is the past tense of win; one is the number 1.
-commonly-confused,medium,"Choose the correct word: Everyone came to the party ____ Tom, who was ill.",except,except|accept,Except means not including; accept means to receive or agree to.
-commonly-confused,medium,Choose the correct word: I am happy to ____ your invitation.,accept,accept|except,Accept means to receive or agree to something offered.
-commonly-confused,medium,Choose the correct word: The ____ of the story is that honesty pays.,moral,moral|morale,A moral is the lesson of a story; morale is the confidence and spirit of a group.
-commonly-confused,medium,Choose the correct word: My teacher gave me some good ____ about the test.,advice,advice|advise,Advice is the noun (a suggestion); advise is the verb (to give a suggestion).
-commonly-confused,hard,Choose the correct word: The speech ____ tears from the audience.,elicited,elicited|illicit,To elicit is to draw out a response; illicit means illegal or forbidden.
-commonly-confused,hard,Choose the correct word: The poem makes an ____ to a famous Greek myth.,allusion,allusion|illusion,An allusion is an indirect reference; an illusion is something that deceives the eye or mind.
-commonly-confused,hard,Choose the correct word: A short speech will ____ the award ceremony.,precede,precede|proceed,Precede means to come before; proceed means to go on or continue.
-commonly-confused,hard,Choose the correct word: Dark clouds warned that a storm was ____.,imminent,imminent|eminent,Imminent means about to happen; eminent means famous and respected.
-commonly-confused,hard,Choose the correct word: Remember to ____ your sources at the end of the essay.,cite,cite|site|sight,"To cite is to quote or name a source; a site is a place, and sight is the ability to see."
-commonly-confused,hard,Choose the correct word: The city ____ voted to build a new library.,council,council|counsel,"A council is a group that makes decisions; counsel is advice, or a lawyer."
-commonly-confused,hard,Choose the correct word: All ____ must wear a badge inside the lab.,personnel,personnel|personal,Personnel are the people employed by an organization; personal means belonging to one person.
-commonly-confused,hard,Choose the correct word: Her grandparents decided to ____ from Italy in 1950.,emigrate,emigrate|immigrate,You emigrate from a country you leave and immigrate to a country you move into.
+commonly-confused,medium,"Choose the correct word: Everyone came to the party ____ Tom, who was ill.",except,except|accept|expect,Except means not including; accept means to receive or agree to.
+commonly-confused,medium,Choose the correct word: I am happy to ____ your invitation.,accept,accept|except|expect,Accept means to receive or agree to something offered.
+commonly-confused,medium,Choose the correct word: The ____ of the story is that honesty pays.,moral,moral|morale|mural,A moral is the lesson of a story; morale is the confidence and spirit of a group.
+commonly-confused,medium,Choose the correct word: My teacher gave me some good ____ about the test.,advice,advice|advise|device,Advice is the noun (a suggestion); advise is the verb (to give a suggestion).
+commonly-confused,hard,Choose the correct word: The speech ____ tears from the audience.,elicited,elicited|illicit|implicit,To elicit is to draw out a response; illicit means illegal or forbidden.
+commonly-confused,hard,Choose the correct word: The poem makes an ____ to a famous Greek myth.,allusion,allusion|illusion|delusion,An allusion is an indirect reference; an illusion is something that deceives the eye or mind.
+commonly-confused,hard,Choose the correct word: A short speech will ____ the award ceremony.,precede,precede|proceed|recede,Precede means to come before; proceed means to go on or continue.
+commonly-confused,hard,Choose the correct word: Dark clouds warned that a storm was ____.,imminent,imminent|eminent|immanent,Imminent means about to happen; eminent means famous and respected.
+commonly-confused,medium,Choose the correct word: Remember to ____ your sources at the end of the essay.,cite,cite|site|sight,"To cite is to quote or name a source; a site is a place, and sight is the ability to see."
+commonly-confused,medium,Choose the correct word: The city ____ voted to build a new library.,council,council|counsel|consul,"A council is a group that makes decisions; counsel is advice, or a lawyer."
+commonly-confused,hard,Choose the correct word: All ____ must wear a badge inside the lab.,personnel,personnel|personal|personable,Personnel are the people employed by an organization; personal means belonging to one person.
+commonly-confused,hard,Choose the correct word: Her grandparents decided to ____ from Italy in 1950.,emigrate,emigrate|immigrate|emigrant,You emigrate from a country you leave and immigrate to a country you move into.
 context,easy,"Choose the word that fits: The baby is ____, so please whisper.",asleep,asleep|awake|hungry|loud,"Asleep means sleeping, which is why everyone should whisper."
 context,easy,Choose the word that fits: I need ____ to cut this paper.,scissors,scissors|glue|tape|paint,Scissors are a tool for cutting.
 context,easy,Choose the word that fits: The ice cream ____ quickly in the hot sun.,melted,melted|froze|grew|shouted,Melted means turned from solid to liquid because of heat.
 context,easy,Choose the word that fits: He was so ____ that he ate two sandwiches.,hungry,hungry|tired|cold|sleepy,Hungry means needing or wanting food.
 context,easy,Choose the word that fits: We carry an umbrella to stay ____ in the rain.,dry,dry|wet|loud|late,"Dry means not wet, which is what an umbrella is for."
 context,easy,"Choose the word that fits: The music was too ____, so I turned it down.",loud,loud|soft|slow|quiet,"Loud means making a lot of noise, which is why it was turned down."
-context,medium,Choose the word that fits: The two stories were so ____ that it was hard to tell them apart.,similar,similar|different|brief|ancient,"Similar means alike, which makes things hard to tell apart."
+context,easy,Choose the word that fits: The two stories were so ____ that it was hard to tell them apart.,similar,similar|different|brief|ancient,"Similar means alike, which makes things hard to tell apart."
 context,medium,Choose the word that fits: The teacher ____ the rules so that everyone understood them.,clarified,clarified|confused|hid|forgot,Clarified means made clear and easier to understand.
-context,medium,Choose the word that fits: He was always ____ and thanked everyone who helped him.,grateful,grateful|rude|selfish|lazy,Grateful means feeling or showing thanks.
+context,easy,Choose the word that fits: He was always ____ and thanked everyone who helped him.,grateful,grateful|rude|selfish|lazy,Grateful means feeling or showing thanks.
 context,medium,"Choose the word that fits: Flash photography can damage old paintings, so the museum ____ it.",prohibits,prohibits|encourages|requires|celebrates,"Prohibits means forbids, which protects the paintings."
-context,medium,Choose the word that fits: The bakery was so ____ that we waited an hour for a table.,popular,popular|empty|quiet|closed,"Popular means liked by many people, which explains the long wait."
+context,easy,Choose the word that fits: The bakery was so ____ that we waited an hour for a table.,popular,popular|empty|quiet|closed,"Popular means liked by many people, which explains the long wait."
 context,medium,"Choose the word that fits: After the storm, the town worked together to ____ the damaged houses.",repair,repair|destroy|abandon|ignore,Repair means to fix something that is broken or damaged.
 context,hard,Choose the word that fits: The new evidence was so ____ that the jury quickly reached a verdict.,compelling,compelling|dubious|irrelevant|flimsy,"Compelling means convincing, so the jury could decide quickly."
 context,hard,Choose the word that fits: His ____ remarks offended many of the guests at dinner.,tactless,tactless|diplomatic|courteous|considerate,"Tactless means not sensitive to other people's feelings, which is why the guests were offended."
@@ -119,3 +119,9 @@ context,hard,Choose the word that fits: The lecture was so ____ that even expert
 context,hard,"Choose the word that fits: The two sides reached a ____ agreement, but either side could still back out.",tentative,tentative|binding|permanent|final,"Tentative means not yet certain or fixed, so either side could still back out."
 context,hard,"Choose the word that fits: Despite many setbacks, she remained ____ and kept working toward her goal.",tenacious,tenacious|apathetic|indolent|fickle,Tenacious means holding firmly to a goal and not giving up.
 context,hard,"Choose the word that fits: The witness's account was ____ with the security footage, so the police believed her.",consistent,consistent|incompatible|contradictory|irreconcilable,"Consistent means in agreement, which is why her account was believed."
+commonly-confused,hard,Choose the correct word: Please ____ that the door is locked before you leave.,ensure,ensure|insure|assure,"Ensure means to make certain. Insure is about insurance, and assure means to promise or reassure a person."
+commonly-confused,hard,Choose the correct word: The inventor's ____ design saved a great deal of space.,ingenious,ingenious|ingenuous|ingenuity,"Ingenious means clever and inventive. Ingenuous means innocent and trusting, and ingenuity is a noun."
+context,medium,Choose the word that fits: The manager was ____ to every suggestion and listened to each idea.,receptive,receptive|hostile|dismissive|bored,Listening to each idea shows she was open to them: receptive.
+context,medium,"Choose the word that fits: Heavy rain left the road ____, so drivers slowed down.",hazardous,hazardous|harmless|ordinary|spotless,Drivers slow down because the wet road is dangerous: hazardous.
+context,medium,Choose the word that fits: She was ____ about the trip and packed a week early.,enthusiastic,enthusiastic|reluctant|indifferent|bored,Packing early shows eagerness: enthusiastic.
+synonyms-antonyms,medium,Which word is a synonym of *tranquil*?,Peaceful,Peaceful|Stormy|Hasty|Crowded,"Tranquil means calm and quiet, so peaceful is closest."
