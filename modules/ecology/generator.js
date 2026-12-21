@@ -142,35 +142,41 @@ function genEnergy(difficulty, rng) {
     const Ein = rng.int(50, 900) * 10;
     const Eout = rng.int(Math.ceil(Ein * 0.03), Math.floor(Ein * 0.22));
     if (kind === "lost") {
-      const exact = Ein - Eout;
+      // Two transfers: the energy lost at each one, added up (two subtractions).
+      const j = Math.min(i, 1);
+      const Eout2 = rng.int(Math.ceil(Eout * 0.05), Math.floor(Eout * 0.22));
+      const exact = Ein - Eout2;
       return finish(
         {
-          prompt: `In the food chain ${chain}, the ${ch[i]} take in ${Ein}${UNIT}, and ${Eout}${UNIT} becomes part of the ${ch[i + 1]}. How much energy is not passed on (lost as heat, in waste and in parts not eaten), in kJ/m²/year?`,
-          explanation: `Energy not passed on = energy in − energy passed on: \`${Ein} - ${Eout}\` = **${exact}${UNIT}**.`,
-          hints: ["Everything that isn't passed on to the next level is lost.", `Subtract (in the calculator: \`_in - _out\`).`],
-          given: [{ label: "_in", value: Ein }, { label: "_out", value: Eout }],
-          params: { sub: "energy", kind: "lost", Ein, Eout },
+          prompt: `In the food chain ${chain}, the ${ch[j]} take in ${Ein}${UNIT}. ${Eout}${UNIT} becomes part of the ${ch[j + 1]}, and ${Eout2}${UNIT} of that becomes part of the ${ch[j + 2]}. How much energy is lost (as heat, in waste and in parts not eaten) over these two transfers together, in kJ/m²/year?`,
+          explanation: `Lost in the first transfer: \`${Ein} - ${Eout}\` = ${Ein - Eout}${UNIT}.\n\nLost in the second transfer: \`${Eout} - ${Eout2}\` = ${Eout - Eout2}${UNIT}.\n\nTotal lost: \`${Ein - Eout} + ${Eout - Eout2}\` = **${exact}${UNIT}**.`,
+          hints: ["Energy lost at a transfer = energy available − energy passed on. There are two transfers.", "Work out the loss at each transfer, then add the two losses (in the calculator: `(_in - _out) + (_out - _out2)`)."],
+          given: [{ label: "_in", value: Ein }, { label: "_out", value: Eout }, { label: "_out2", value: Eout2 }],
+          params: { sub: "energy", kind: "lost", Ein, Eout, Eout2 },
         },
         exact,
         0,
-        [Ein + Eout, Eout, Ein * 0.9],
+        [Ein - Eout, Eout - Eout2, Ein + Eout2, Eout2],
         rng,
       );
     }
-    const exact = (Eout / Ein) * 100;
+    // Efficiency stated as a percentage; the learner finds what is NOT passed on (two steps).
+    const Ein2 = rng.int(5, 90) * 100;
+    const eff = rng.int(4, 24);
+    const passed = (Ein2 * eff) / 100;
+    const exact = Ein2 - passed;
     return finish(
       {
-        prompt: `In the food chain ${chain}, the ${ch[i]} contain ${Ein}${UNIT} and pass ${Eout}${UNIT} on to the ${ch[i + 1]}. What is the efficiency of this transfer, as a percentage?${R2}`,
-        explanation: `Use ${EFF_EQ}.\n\n\`${Eout} ÷ ${Ein} × 100\` ${resultTxt(exact, 2, "%")}.`,
-        hints: [`Use ${EFF_EQ}.`, `Divide \`_out\` by \`_in\` and multiply by 100, then round to 2 decimal places.`],
-        given: [{ label: "_in", value: Ein }, { label: "_out", value: Eout }],
-        params: { sub: "energy", kind: "eff", Ein, Eout },
+        prompt: `In the food chain ${chain}, the ${ch[i]} contain ${Ein2}${UNIT} and the efficiency of the transfer to the ${ch[i + 1]} is ${eff}%. How much energy is not passed on to the ${ch[i + 1]} (lost as heat, in waste and in parts not eaten), in kJ/m²/year?`,
+        explanation: `Energy passed on: \`${Ein2} × ${eff} ÷ 100\` = ${num(passed)}${UNIT}.\n\nEnergy not passed on: \`${Ein2} - ${num(passed)}\` = **${num(exact)}${UNIT}**.`,
+        hints: [`First find the energy that is passed on: ${eff}% of ${Ein2}.`, "The rest is lost, so subtract what is passed on from what the level contains (in the calculator: `_in - _in * _eff / 100`)."],
+        given: [{ label: "_in", value: Ein2 }, { label: "_eff", value: eff }],
+        params: { sub: "energy", kind: "effLost", Ein: Ein2, eff },
       },
       exact,
-      2,
-      [100 - exact, Ein / Eout, exact * 10, exact / 10],
+      0,
+      [passed, Ein2 + passed, Ein2 - eff, Ein2 * (eff / 10)],
       rng,
-      { note: PCT, max: 100 },
     );
   }
   // hard
@@ -213,9 +219,13 @@ function genEnergy(difficulty, rng) {
       { note: PCT, step: 0.001 },
     );
   }
-  const E2 = rng.int(Math.ceil(E1 * 0.05), Math.floor(E1 * 0.2));
-  const E3 = rng.int(Math.ceil(E2 * 0.05), Math.floor(E2 * 0.2));
-  const pctA = (E2 / E1) * 100, pctB = (E3 / E2) * 100;
+  let E2, E3, pctA, pctB;
+  do {
+    E2 = rng.int(Math.ceil(E1 * 0.05), Math.floor(E1 * 0.2));
+    E3 = rng.int(Math.ceil(E2 * 0.05), Math.floor(E2 * 0.2));
+    pctA = (E2 / E1) * 100;
+    pctB = (E3 / E2) * 100;
+  } while (xTieAt(pctA, 2) || xTieAt(pctB, 2));
   const E4 = (E3 * e3) / 100;
   return {
     prompt: `In the food chain ${chain}, the ${ch[0]} contain ${E1}${UNIT}, the ${ch[1]} ${E2}${UNIT} and the ${ch[2]} ${E3}${UNIT}.`,
@@ -261,8 +271,39 @@ const PLANTS = ["daisies", "dandelions", "buttercups", "plantains", "clover plan
 const LP_ASSUME = "Assume the population is closed (no births, deaths or migration between samples) and marked animals mix back in at random and are just as likely to be caught.";
 const LP_EQ = "`N = (M × C) ÷ R`, where M = number marked first, C = number caught second, R = number of marked animals recaught";
 
+// True when x sits exactly on a rounding half-step at dp decimal places.
+function xTieAt(x, dp) {
+  const f = Math.abs(x) * 10 ** dp;
+  return Math.abs(f - Math.floor(f) - 0.5) < 1e-6;
+}
+
 function genEstimates(difficulty, rng) {
   const kind = difficulty === "easy" ? "lp" : difficulty === "medium" ? rng.pick(["lp", "quad"]) : rng.pick(["quad", "lpMulti", "quad"]);
+  if (kind === "lp" && difficulty === "medium") {
+    // Working backwards: the population estimate is given; how many marked animals were recaught?
+    const [who, mark] = rng.pick(ANIMALS);
+    let M, C, R;
+    do {
+      M = rng.int(20, 150);
+      C = rng.int(20, 150);
+      R = rng.int(3, Math.min(M, C, 40));
+    } while ((M * C) % R !== 0);
+    const N = (M * C) / R;
+    return finish(
+      {
+        prompt: `To estimate a population of ${who}, ecologists catch ${M}, mark them with ${mark} and release them. A week later they catch ${C}, some of which are marked. ${LP_ASSUME} Using the Lincoln–Petersen index, the estimate of the population is ${N}. How many marked animals were in the second catch?`,
+        explanation: `Use ${LP_EQ}, rearranged for R: \`R = (M × C) ÷ N\`.\n\n\`${M} × ${C} ÷ ${N}\` = **${R}**.`,
+        hints: [`Use the Lincoln–Petersen index: ${LP_EQ}.`, "Put the numbers you know into the formula and rearrange to find R (in the calculator: `_M * _C / _N`)."],
+        given: [{ label: "_M", value: M }, { label: "_C", value: C }, { label: "_N", value: N }],
+        params: { sub: "est", kind: "lpBack", M, C, R, N },
+      },
+      R,
+      0,
+      [M * C * N, (M * N) / C, (C * N) / M, N - M],
+      rng,
+      { min: 1 },
+    );
+  }
   if (kind === "lp" || kind === "lpMulti") {
     const [who, mark] = rng.pick(ANIMALS);
     let M, C, R;
@@ -276,7 +317,7 @@ function genEstimates(difficulty, rng) {
         M = rng.int(20, 150);
         C = rng.int(20, 150);
         R = rng.int(3, Math.min(M, C, 40));
-      } while ((M * C) % R === 0 || (2 * M * C) % R === 0);
+      } while ((M * C) % R === 0 || (2 * M * C) % R === 0 || xTieAt((R / C) * 100, 2));
     }
     const exact = (M * C) / R;
     const d = 0;
@@ -321,25 +362,28 @@ function genEstimates(difficulty, rng) {
   }
   // Quadrats
   const plant = rng.pick(PLANTS);
-  const k = rng.int(5, 8);
-  const counts = Array.from({ length: k }, () => rng.int(0, difficulty === "hard" ? 15 : 9));
-  if (counts.every((c) => c === 0)) counts[0] = 3;
-  const sum = counts.reduce((a, b) => a + b, 0);
-  const mean = sum / k;
-  let qa, qTxt, L, W, area;
-  if (difficulty === "medium") {
-    qa = 1;
-    qTxt = "quadrats (each 1 m × 1 m)";
-    L = rng.int(2, 10) * 5;
-    W = rng.int(2, 10) * 5;
-  } else {
-    qa = 0.25;
-    qTxt = "quadrats (each 50 cm × 50 cm)";
-    L = rng.int(5, 40) * 2;
-    W = rng.int(5, 40) * 2;
-  }
-  area = L * W;
-  const exact = (mean / qa) * area;
+  let k, counts, sum, mean, qa, qTxt, L, W, area, exact;
+  // Redraw (same rng) when the estimate or the 2 dp mean sits exactly on a rounding half-step.
+  do {
+    k = rng.int(5, 8);
+    counts = Array.from({ length: k }, () => rng.int(0, difficulty === "hard" ? 15 : 9));
+    if (counts.every((c) => c === 0)) counts[0] = 3;
+    sum = counts.reduce((a, b) => a + b, 0);
+    mean = sum / k;
+    if (difficulty === "medium") {
+      qa = 1;
+      qTxt = "quadrats (each 1 m × 1 m)";
+      L = rng.int(2, 10) * 5;
+      W = rng.int(2, 10) * 5;
+    } else {
+      qa = 0.25;
+      qTxt = "quadrats (each 50 cm × 50 cm)";
+      L = rng.int(5, 40) * 2;
+      W = rng.int(5, 40) * 2;
+    }
+    area = L * W;
+    exact = (mean / qa) * area;
+  } while (xTieAt(exact, 0) || (difficulty === "hard" && xTieAt(mean, 2)));
   const story = `A student places ${k} ${qTxt} at random in a field ${L} m × ${W} m and counts the ${plant} in each: ${counts.join(", ")}.`;
   const giv = [{ label: "_k", value: k }, { label: "_L", value: L }, { label: "_W", value: W }];
   const areaLine = qa === 1 ? "" : `Each quadrat is 0.5 m × 0.5 m = 0.25 m² (not 2500: that is in cm²).\n\n`;
@@ -446,7 +490,7 @@ function genGrowth(difficulty, rng) {
       do {
         B = rng.int(5, Math.round(P0 * 0.3));
         D = rng.int(5, Math.round(P0 * 0.3));
-      } while (B === D);
+      } while (B === D || xTieAt(((B - D) / P0) * 100, 2));
       const exact = ((B - D) / P0) * 100;
       return finish(
         {
@@ -623,7 +667,7 @@ function genBiodiversity(difficulty, rng) {
   if (difficulty === "medium") {
     let list;
     do list = sample(rng, habitat, rng.int(3, 4), 1, 12);
-    while (simpsonFormula(list).N < 6);
+    while (simpsonFormula(list).N < 6 || xTieAt(simpsonFormula(list).D, 2));
     const { N, top, D } = simpsonFormula(list);
     return finish(
       {
@@ -647,7 +691,52 @@ function genBiodiversity(difficulty, rng) {
     );
   }
   // hard
-  const kind = rng.pick(["simpson5", "compare", "compare"]);
+  const kind = rng.pick(["adjust", "compare", "adjust"]);
+  if (kind === "adjust") {
+    // Reuse the formula after the sample changes: more individuals of the rarest or commonest species turn up.
+    let list, list2, rb, ra, idx, add, rare;
+    for (let t = 0; t < 100; t++) {
+      list = sample(rng, habitat, 4, 1, 12);
+      rare = rng.pick([true, false]);
+      add = rng.int(3, 8);
+      idx = 0;
+      list.forEach((s, i) => { if (rare ? s.n < list[idx].n : s.n > list[idx].n) idx = i; });
+      list2 = list.map((s, i) => (i === idx ? { ...s, n: s.n + add } : s));
+      rb = simpsonFormula(list);
+      ra = simpsonFormula(list2);
+      const ties = [rb.D, ra.D].some((v) => xTieAt(v, 2));
+      if (rb.N >= 8 && Math.abs(ra.D - rb.D) >= 0.03 && !ties) break;
+    }
+    const target = list[idx].name;
+    const dir = ra.D > rb.D ? "Higher" : "Lower";
+    return {
+      prompt: `A sample from ${HABITAT_NAME[habitat]} contains: ${listTxt(list)}. ${SIMPSON}. The students then find ${add} more ${target}, and no other new individuals.`,
+      answerType: "multi",
+      parts: [
+        {
+          id: "before", label: "Before", ask: "Calculate D for the original sample. Round to 2 decimal places.",
+          answerType: "number", answer: roundTo(rb.D, 2), tolerance: 0.005,
+          hint: "Find N, add up n × (n − 1) for each species, then D = 1 − sum ÷ (N × (N − 1)).",
+        },
+        {
+          id: "after", label: "After", ask: `Calculate D once the ${add} extra ${target} are included. Round to 2 decimal places.`,
+          answerType: "number", answer: roundTo(ra.D, 2), tolerance: 0.005,
+          hint: `Change that one species' count (and N), then use the same formula again.`,
+        },
+        {
+          id: "effect", label: "Effect", ask: "Compared with the original sample, is the new D higher or lower?",
+          answerType: "choice", answer: dir, choices: ["Higher", "Lower"],
+          hint: "Compare your two values of D.",
+        },
+      ],
+      explanation:
+        `**Before:** N = ${rb.N}, Σ n(n − 1) = ${rb.top}, \`D = 1 - ${rb.top} ÷ ${rb.N * (rb.N - 1)}\` ${resultTxt(rb.D, 2)}.\n\n` +
+        `**After:** ${target} goes from ${list[idx].n} to ${list2[idx].n}, so N = ${ra.N} and Σ n(n − 1) = ${ra.top}. \`D = 1 - ${ra.top} ÷ ${ra.N * (ra.N - 1)}\` ${resultTxt(ra.D, 2)}.\n\n` +
+        `**Effect:** D is **${dir.toLowerCase()}** than before.`,
+      given: list.map((s, i) => ({ label: `_n${i + 1}`, value: s.n })),
+      params: { sub: "bio", kind: "adjust", A: list, B: list2 },
+    };
+  }
   if (kind === "simpson5") {
     let list;
     do list = sample(rng, habitat, 5, 1, 20);
@@ -674,7 +763,7 @@ function genBiodiversity(difficulty, rng) {
     B = sample(rng, habitat, rng.int(3, 4), 1, 15);
     rA = simpsonFormula(A);
     rB = simpsonFormula(B);
-    if (rA.N >= 6 && rB.N >= 6 && Math.abs(rA.D - rB.D) >= 0.02) break;
+    if (rA.N >= 6 && rB.N >= 6 && Math.abs(rA.D - rB.D) >= 0.02 && !xTieAt(rA.D, 2) && !xTieAt(rB.D, 2)) break;
   }
   const more = rA.D > rB.D ? "Site 1" : "Site 2";
   return {
@@ -749,7 +838,8 @@ function expected(p, partId) {
         // Work back up: x × 10^steps should give E.
         return { rev: (x) => Math.abs(x * (100 / p.pct) ** p.steps - p.E) <= tolFor(p.d) * (100 / p.pct) ** p.steps + 1e-6 };
       }
-      if (p.kind === "lost") return { rev: (x) => x + p.Eout === p.Ein };
+      if (p.kind === "lost") return { rev: (x) => x + p.Eout2 === p.Ein };
+      if (p.kind === "effLost") return { rev: (x) => Math.abs((p.Ein - x) * 100 - p.Ein * p.eff) < 1e-6 };
       if (p.kind === "chain") {
         const f = p.effs.reduce((a, e) => a * (e / 100), 1);
         return { rev: (x) => Math.abs(x / f - p.E1) <= tolFor(p.d) / f + 1e-6 };
@@ -761,6 +851,7 @@ function expected(p, partId) {
       return { rev: (x) => Math.abs((x * 100) / p.e3 - p.E3) <= (0.005 * 100) / p.e3 + 1e-9 };
     }
     case "est": {
+      if (p.kind === "lpBack") return { rev: (x) => Number.isInteger(x) && x * p.N === p.M * p.C };
       if (p.kind === "lp" || (p.kind === "lpMulti" && partId === "pop")) {
         // Cross-multiplied: x × R ≈ M × C, within half a unit of x.
         return { rev: (x) => Number.isInteger(x) && Math.abs(x * p.R - p.M * p.C) <= p.R / 2 + 1e-9 };
@@ -800,6 +891,12 @@ function expected(p, partId) {
       }
       if (p.kind === "cover") return { rev: (x) => Math.abs((x * p.grid) / 100 - p.covered) < 1e-9 };
       if (p.kind === "simpson") return { num: simpsonPairs(p.list), d: 2 };
+      if (p.kind === "adjust") {
+        const a = simpsonPairs(p.A), b = simpsonPairs(p.B);
+        if (partId === "before") return { num: a, d: 2 };
+        if (partId === "after") return { num: b, d: 2 };
+        return { str: b > a ? "Higher" : "Lower" };
+      }
       const a = simpsonPairs(p.A), b = simpsonPairs(p.B);
       if (partId === "s1") return { num: a, d: 2 };
       if (partId === "s2") return { num: b, d: 2 };
@@ -1276,11 +1373,11 @@ function xBioEvenness(rng) {
   return xMulti(
     `A sample from ${HABITAT_NAME[habitat]} contains: ${listTxt(list)}. ${SIMPSON}.`,
     [
-      xNum("D", "D", "Calculate D for this sample.", D, 3,
+      xNum("d", "D", "Calculate D for this sample.", D, 3,
         "Work out n(n - 1) for each species, add them, divide by N(N - 1), and subtract from 1.", "sd-D"),
-      xNum("Dmax", "Most even", `Keep the same ${N} individuals and ${k} species, but share them out as evenly as possible. What would D be then?`, Dmax, 3,
+      xNum("dmax", "Most even", `Keep the same ${N} individuals and ${k} species, but share them out as evenly as possible. What would D be then?`, Dmax, 3,
         `${N} ÷ ${k} ${N % k === 0 ? "divides exactly" : "doesn't divide exactly, so some species get one more than others"}.`, "sd-max"),
-      xNum("E", "Evenness", "Evenness = D ÷ (the most even D). What is the evenness of the real sample?", E, 2,
+      xNum("e", "Evenness", "Evenness = D ÷ (the most even D). What is the evenness of the real sample?", E, 2,
         "Divide the first answer by the second, using unrounded values. 1 means perfectly even.", "sd-E"),
     ],
     [

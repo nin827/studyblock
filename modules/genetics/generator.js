@@ -967,10 +967,40 @@ function genSexLinked(difficulty, rng) {
   } else {
     return xlHard(d, intro, rng);
   }
-  const fr = xlProbs(m, f)[target];
-  const exact = 100 * fr;
+  let fr = xlProbs(m, f)[target];
   const momTxt = `${motherDesc(d, m)} (${code(motherG(L, m))})`;
   const dadTxt = `a man who ${f ? d.unaff : d.aff} (${code(fatherG(L, f))})`;
+  if (difficulty === "medium" && rng.next() < 0.5) {
+    // Expected numbers: the probability from the cross, then scaled up to a family of n (two steps).
+    let t = target;
+    for (let tries = 0; xlProbs(m, f)[t] === 0 && tries < 20; tries++) t = rng.pick(["sonAff", "dauAff", "dauCarrier", "childAffSon", "childAff"]);
+    if (xlProbs(m, f)[t] === 0) t = "sonAff";
+    const frac = xlProbs(m, f)[t];
+    const n = rng.pick([8, 12, 16, 20, 24, 40]);
+    const exactN = n * frac;
+    const group = { sonAff: `${n} sons`, dauAff: `${n} daughters`, dauCarrier: `${n} daughters`, childAffSon: `${n} children (sons and daughters equally likely)`, childAff: `${n} children (sons and daughters equally likely)` }[t];
+    const what = { sonAff: "are expected to be affected (to show the condition)", dauAff: "are expected to be affected (to show the condition)", dauCarrier: "are expected to be carriers (heterozygous)", childAffSon: "are expected to be affected sons", childAff: "are expected to be affected (to show the condition)" }[t];
+    return finish(
+      {
+        prompt: `${intro} ${momTxt[0].toUpperCase() + momTxt.slice(1)} has children with ${dadTxt}. Out of ${group}, how many ${what}? Give a whole number.`,
+        explanation:
+          `Mother's gametes: ${code(xa(L, m >= 1))} and ${code(xa(L, m === 2))}. Father's gametes: ${code(xa(L, f))} (to daughters) and \`Y\` (to sons).\n\n${xlSquare(L, m, f)}\n\n` +
+          `${XL_DENOM[t]} The probability is ${num(frac * 100)}%, so out of ${n}: \`${n} × ${num(frac)}\` = **${num(exactN)}**.`,
+        hints: [
+          `Write the gametes and draw the Punnett square for this cross. ${XL_DENOM[t]}`,
+          `Turn the boxes into a probability for one child, then multiply by the ${n} in the family (in the calculator: \`_n * _prob\`).`,
+        ],
+        given: [{ label: "_n", value: n }],
+        params: { sub: "sexlinked", kind: "xl", m, f, target: t, n },
+      },
+      exactN,
+      0,
+      [n - exactN, exactN * 2, n / 2, n * (1 - frac) * 0.5, n],
+      rng,
+      { min: 0, max: n },
+    );
+  }
+  const exact = 100 * fr;
   const prompt = `${intro} ${momTxt[0].toUpperCase() + momTxt.slice(1)} has children with ${dadTxt}. ${XL_ASK[target](d)}`;
   return finish(
     {
@@ -1340,7 +1370,11 @@ function genPopulation(difficulty, rng) {
   }
 
   // hard: "1 in N" phenotype frequency, carriers.
-  const k = rng.int(10, 100);
+  // Redraw (same rng) when q, the carrier percentage or 1-in-X sits exactly on a rounding half-step.
+  const tieAt = (x, dp) => { const f = Math.abs(x) * 10 ** dp; return Math.abs(f - Math.floor(f) - 0.5) < 1e-6; };
+  let k;
+  do k = rng.int(10, 100);
+  while (tieAt(1 / k, 4) || tieAt(200 * (1 - 1 / k) / k, 2) || tieAt(1 / (2 * (1 - 1 / k) / k), 0));
   const N = k * k;
   const q = 1 / k;
   const p = 1 - q;
@@ -1389,8 +1423,11 @@ function genPopulation(difficulty, rng) {
       opt,
     );
   }
-  const pop = rng.int(2, 60) * 1000;
-  const carriers = 2 * p * q * pop;
+  let pop, carriers;
+  do {
+    pop = rng.int(2, 60) * 1000;
+    carriers = 2 * p * q * pop;
+  } while (tieAt(carriers, 0));
   return {
     prompt: `${head} A town in this population has ${pop} people.`,
     answerType: "multi",
@@ -1564,6 +1601,11 @@ function expected(p, partId) {
         const sons = kids.filter((k) => k.son), daus = kids.filter((k) => !k.son);
         const pct = (part, whole) => (100 * part.length) / whole.length;
         const target = p.kind === "xl" ? p.target : partId === "sons" ? "sonAff" : partId === "daus" ? "dauCarrier" : null;
+        if (p.n) {
+          // A family of n: the percentage for this target, scaled to n children.
+          const r = expected({ ...p, n: undefined }, partId);
+          return r && { num: (r.num * p.n) / 100, d: 0 };
+        }
         switch (target) {
           case "sonAff": return { num: pct(sons.filter((k) => k.n === 0), sons), d: 0 };
           case "dauAff": return { num: pct(daus.filter((k) => k.n === 0), daus), d: 0 };
@@ -2218,7 +2260,7 @@ function xBloodFamily(rng) {
   const gtx = (g) => xqStr(g).replace(/^0\/1$/, "0").replace(/^1\/1$/, "1");
   return xMulti(
     `${BG_INTRO} A woman is ${mo.txt("her")}. Her partner is ${fa.txt("his")}.`,
-    asks.map((g) => xFrac(`g${g}`, `Group ${g}`, `What is the probability that their child is group ${g}?`, P[g],
+    asks.map((g) => xFrac(`g${g.toLowerCase()}`, `Group ${g}`, `What is the probability that their child is group ${g}?`, P[g],
       "List the alleles each parent could pass on, with their chances, then combine them in a 3 × 3 grid.", `bg-${g}`)),
     [
       BG_KEY,
@@ -2259,7 +2301,7 @@ function xHWRisk(rng) {
         "The recessive phenotype frequency is q².", "hw-q"),
       xNum("carriers", "Carriers", `What percentage of the population are carriers (heterozygous)? (Type the number without the % sign.)`, H * 100, 2,
         "Carriers are 2pq of the population, with p = 1 - q.", "hw-H"),
-      xNum("oneIn", "Risk", `Two ${t.many} without ${t.rec} are picked at random and mated. Their offspring has a 1 in X chance of ${t.rec}. What is X?`, oneIn, 0,
+      xNum("onein", "Risk", `Two ${t.many} without ${t.rec} are picked at random and mated. Their offspring has a 1 in X chance of ${t.rec}. What is X?`, oneIn, 0,
         `Each parent must be a carrier. But they don't have ${t.rec}, so the chance is 2pq ÷ (1 - q²), not 2pq. Then both pass on the recessive allele (1/4).`, "hw-risk"),
     ],
     [
@@ -2654,7 +2696,8 @@ function genWriteGenetics(difficulty, rng) {
       n = wgOffspring(genes, k1, k2).length;
       if (n >= lo && n <= hi && !(difficulty === "medium" && k1.every((k) => k === 1) && k2.every((k) => k === 1))) break;
     }
-    q = { kind: "geno", genes, k1, k2, many: t.many, one: t.one };
+    // Hard: parent 1 is only described (phenotype + mother / true-breeding), so its genotype must be worked out first.
+    q = { kind: "geno", genes, k1, k2, many: t.many, one: t.one, ...(difficulty === "hard" ? { s1: k1.map((k) => ["rec", "het", "hom"][k]) } : {}) };
   } else if (roll < 0.5) {
     // Expert: work out a described parent's genotype (three genes), then its gametes.
     const t = rng.pick(X_TRI);
@@ -2702,7 +2745,9 @@ function genWriteGenetics(difficulty, rng) {
     answer = wgOffspring(genes, q.k1, q.k2);
     const p1 = wgText(genes, q.k1), p2 = wgText(genes, q.k2);
     decoyPool = [...wgAllGenos(genes), ...(genes.length > 1 ? wgGametes(genes, q.k1) : [])];
-    const cross = q.s1
+    const cross = q.s1 && !q.s2
+      ? `A ${q.one} is crossed with a ${code(p2)} ${q.one}.\n\n${wgDescribe(genes, q.s1, "The first parent")}\n\n`
+      : q.s1
       ? `Two ${q.many} are crossed:\n\n- ${wgDescribe(genes, q.s1, "Parent 1")}\n- ${wgDescribe(genes, q.s2, "Parent 2")}\n\n`
       : `A ${code(p1)} ${q.one} is crossed with a ${code(p2)} ${q.one}. `;
     prompt = `${intro}\n\n${cross}Which different genotypes can the offspring have?\n\n${genes.length === 1 ? WG_ORDER_GENO.replace("`DDEe, DdEe, ddEe`", "`DD, Dd, dd`") : WG_ORDER_GENO}`;
@@ -2710,7 +2755,7 @@ function genWriteGenetics(difficulty, rng) {
       const ks = [...new Set(wgOffspring([g], [q.k1[i]], [q.k2[i]]))];
       return `${code(g1(g.L, q.k1[i]))} × ${code(g1(g.L, q.k2[i]))} gives ${ks.map(code).join(", ")}`;
     });
-    explanation = `${q.s1 ? `First the parents. Parent 1: ${wgWhy(genes, q.s1)}; so ${code(p1)}. Parent 2: ${wgWhy(genes, q.s2)}; so ${code(p2)}.\n\n` : ""}${genes.length > 1 ? "Take one gene at a time: " : ""}${perGene.join("; ")}.${genes.length > 1 ? " Combine every option of the first gene with every option of the second." : ""}\n\nThe ${answer.length} genotypes: **${answer.join(", ")}**.`;
+    explanation = `${q.s1 && !q.s2 ? `First the described parent: ${wgWhy(genes, q.s1)}; so ${code(p1)}.\n\n` : q.s1 ? `First the parents. Parent 1: ${wgWhy(genes, q.s1)}; so ${code(p1)}. Parent 2: ${wgWhy(genes, q.s2)}; so ${code(p2)}.\n\n` : ""}${genes.length > 1 ? "Take one gene at a time: " : ""}${perGene.join("; ")}.${genes.length > 1 ? " Combine every option of the first gene with every option of the second." : ""}\n\nThe ${answer.length} genotypes: **${answer.join(", ")}**.`;
     hints = [
       ...(q.s1 ? ["Work out each parent's genotype first: a dominant-looking parent whose mother showed the recessive trait is heterozygous; one that shows the recessive trait is homozygous recessive."] : []),
       genes.length > 1 ? "Split the cross into one-gene crosses and list the genotypes each can give." : "Write each parent's gametes, then fill in a Punnett square.",
