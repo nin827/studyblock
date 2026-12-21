@@ -11,10 +11,11 @@ const fix = (n) => Math.round(n * 1e6) / 1e6;
 const clean = (n) => (Math.abs(n - Math.round(n)) < 1e-7 ? Math.round(n) : n);
 const isInt = (n) => Math.abs(n - Math.round(n)) < 1e-7;
 
-function fmtAns(n, rounded) {
-  const r = round2(n);
+function fmtAns(n, rounded, dp = 2) {
+  const f = 10 ** dp;
+  const r = (Math.sign(n) * Math.round(Math.abs(n) * f + 1e-9)) / f;
   const v = Object.is(r, -0) ? 0 : r;
-  return rounded ? v.toFixed(2) : String(v);
+  return rounded ? v.toFixed(dp) : String(v);
 }
 function num(n) {
   const r = Math.round(n * 1e6) / 1e6;
@@ -27,8 +28,8 @@ const DP = " Round to 2 decimal places.";
 const THEN = " Then round to 2 decimal places.";
 
 class Retry extends Error {}
-const isTie = (x) => {
-  const f = Math.abs(x) * 100;
+const isTie = (x, dp = 2) => {
+  const f = Math.abs(x) * 10 ** dp;
   return Math.abs(f - Math.floor(f) - 0.5) < 1e-6;
 };
 
@@ -61,22 +62,22 @@ function givenFrom(values, units, unknown, skip = []) {
     .filter(([k, v]) => k !== unknown && !skip.includes(k) && typeof v === "number")
     .map(([k, value]) => ({ label: L(k), value }));
 }
-function result(exact, rounded, unit) {
-  const shown = fmtAns(exact, rounded);
+function result(exact, rounded, unit, dp = 2) {
+  const shown = fmtAns(exact, rounded, dp);
   const u = unit.startsWith("°") ? unit : ` ${unit}`;
   if (!rounded || Math.abs(exact - Number(shown)) < 1e-9) return `= **${shown}${u}**`;
   return `≈ ${exact.toFixed(4)}${u}, which rounds to **${shown}${u}**`;
 }
 
-function buildChoices(correct, candidates, rounded, rng) {
-  const correctStr = fmtAns(correct, rounded);
+function buildChoices(correct, candidates, rounded, rng, dp = 2) {
+  const correctStr = fmtAns(correct, rounded, dp);
   const seen = new Set([correctStr]);
   const out = [];
   const tryAdd = (v, strict) => {
     if (out.length >= 3 || !Number.isFinite(v)) return;
     if (v < 0 && correct >= 0) return;
     if (!rounded && !Number.isInteger(round2(v))) return;
-    const s = fmtAns(v, rounded);
+    const s = fmtAns(v, rounded, dp);
     if (Number(s) === 0 && correct !== 0) return;
     if (strict && correct !== 0) {
       const ratio = Math.abs(v / correct);
@@ -87,7 +88,7 @@ function buildChoices(correct, candidates, rounded, rng) {
     out.push(s);
   };
   candidates.forEach((v) => tryAdd(v, true));
-  const step = rounded ? Math.max(0.01, round2(Math.abs(correct) * 0.07)) : Math.max(1, Math.round(Math.abs(correct) * 0.07));
+  const step = rounded ? Math.max(10 ** -dp, Math.round(Math.abs(correct) * 0.07 * 10 ** dp) / 10 ** dp) : Math.max(1, Math.round(Math.abs(correct) * 0.07));
   for (let k = 1; out.length < 3; k++) {
     tryAdd(correct + k * step, false);
     tryAdd(correct - k * step, false);
@@ -98,23 +99,24 @@ function buildChoices(correct, candidates, rounded, rng) {
 function single(q, rng) {
   const { exact, rounded } = q;
   if (!Number.isFinite(exact)) throw new Error("non-finite answer");
-  if (rounded && isTie(exact)) throw new Retry();
+  const dp = q.dp ?? 2;
+  if (rounded && isTie(exact, dp)) throw new Retry();
   if (!rounded && !isInt(exact)) throw new Retry();
   const units = q.units || {};
   const base = {
     prompt: q.prompt,
-    tolerance: rounded ? 0.005 : 0,
-    explanation: [...q.steps.slice(0, -1), `${q.steps[q.steps.length - 1]} ${result(exact, rounded, q.unit)}`].join("\n\n"),
-    params: { formula: q.formula, unknown: q.unknown, values: q.values, units, rounded },
+    tolerance: rounded ? 0.5 * 10 ** -dp : 0,
+    explanation: [...q.steps.slice(0, -1), `${q.steps[q.steps.length - 1]} ${result(exact, rounded, q.unit, dp)}`].join("\n\n"),
+    params: { formula: q.formula, unknown: q.unknown, values: q.values, units, rounded, dp },
     hints: q.hints,
   };
   const given = givenFrom(q.values, units, q.unknown, q.skip);
   if (given.length) base.given = given;
   if (rng.next() < 0.35) {
-    const { answer, choices } = buildChoices(exact, q.candidates, rounded, rng);
+    const { answer, choices } = buildChoices(exact, q.candidates, rounded, rng, dp);
     return { ...base, answer, answerType: "choice", choices };
   }
-  return { ...base, answer: rounded ? round2(exact) : clean(exact), answerType: "number", choices: undefined };
+  return { ...base, answer: rounded ? Number(fmtAns(exact, true, dp)) : clean(exact), answerType: "number", choices: undefined };
 }
 function numPart(id, label, ask, exact, hint, spec) {
   if (isTie(exact)) throw new Retry();
@@ -520,13 +522,43 @@ function genGas(d, rng) {
   if (rounded && rng.next() < 0.3) return gasMulti(rng);
   const end = rounded ? DP : "";
   const thenRound = rounded ? THEN : "";
-  const law = rng.pick(d === "easy" ? ["boyle", "boyle", "charles", "plaw"] : d === "medium" ? ["boyle", "charles", "plaw", "charles", "plaw"] : ["boyle", "charles", "plaw", "combined", "combined"]);
+  const law = rng.pick(d === "easy" ? ["boyle", "boyle", "charles", "plaw"] : d === "medium" ? ["plaw", "charles", "plaw", "charles", "plaw"] : ["stages", "charles", "plaw", "combined", "combined"]);
   const gas = rng.pick(GASES);
   const useC = d !== "easy"; // medium/hard state temperatures in °C
   const tUnits = useC ? { T1: "°C", T2: "°C" } : {};
   const Tw = (T) => (useC ? `${num(T)} °C` : `${num(T)} K`);
   const Tsi = (T) => (useC ? T + 273 : T);
   const kLine = useC ? " Use K = °C + 273." : "";
+
+  if (law === "stages") {
+    // Hard, two ideas: compress at constant temperature (Boyle), then heat at constant volume (pressure law); answer in Pa.
+    const ctx2 = rng.pick(["A sealed syringe", "A gas cylinder with a piston", "A sample of gas in a cylinder", "A bicycle pump"]);
+    const vu2 = rng.next() < 0.6 ? "cm³" : "litres";
+    const p1 = rng.int(500, 2500) / 10;
+    const V1 = vu2 === "cm³" ? rng.int(500, 20000) / 10 : rng.int(100, 400) / 10;
+    const V2 = fix(Math.round(V1 * (rng.int(30, 80) / 100) * 10) / 10);
+    const T1 = rng.int(-200, 800) / 10;
+    const T2 = draw(() => rng.int(300, 2000) / 10, (x) => x > T1 + 5);
+    const exact = ((p1 * V1) / V2) * ((T2 + 273) / (T1 + 273)) * 1000;
+    const values = { p1, V1, T1, V2, T2 };
+    return single({
+      prompt: `${ctx2} holds ${num(V1)} ${vu2} of ${gas} at ${num(p1)} kPa and ${num(T1)} °C. It is compressed slowly, so the temperature stays constant, until the volume is ${num(V2)} ${vu2}. The gas is then heated to ${num(T2)} °C with the volume held fixed. What is the final pressure, in Pa? Use K = °C + 273. Round to the nearest whole number.`,
+      exact, dp: 0, unit: "Pa", rounded: true, formula: "gas", unknown: "p2", values, units: { ...tUnits, p1: "kPa" },
+      steps: [
+        "Stage 1 (constant temperature, Boyle's law): `p × V` stays the same, so `p = p1 × V1 / V2`.",
+        `\`p = ${num(p1)} × ${num(V1)} / ${num(V2)}\` = ${num((p1 * V1) / V2)} kPa.`,
+        `Stage 2 (constant volume): \`p / T\` stays the same, with T in kelvin: T1 = ${num(T1 + 273)} K, T2 = ${num(T2 + 273)} K.`,
+        `\`p2 = ${num((p1 * V1) / V2)} × ${num(T2 + 273)} / ${num(T1 + 273)}\` kPa. Multiply by 1000 for Pa:`,
+        `\`p2 = ${num((p1 * V1) / V2)} × ${num(T2 + 273)} / ${num(T1 + 273)} × 1000\``,
+      ],
+      hints: [
+        "Two stages: first the compression at constant temperature, then the heating at constant volume. Do them one at a time.",
+        "Stage 1: `p × V` is constant. Stage 2: `p / T` is constant with T in kelvin. The answer must be in Pa, so multiply kPa by 1000.",
+        `In the calculator: \`_p1_kPa * _V1 / _V2 * (_T2_C + 273) / (_T1_C + 273) * 1000\`. Then round to the nearest whole number.`,
+      ],
+      candidates: [((p1 * V1) / V2) * 1000, (p1 * (T2 + 273)) / (T1 + 273) * 1000, ((p1 * V1) / V2) * ((T1 + 273) / (T2 + 273)) * 1000],
+    }, rng);
+  }
 
   if (law === "boyle") {
     const [ctx, how] = rng.pick(BOYLE_CTX);
@@ -734,7 +766,7 @@ const HYD = ["car jack", "hydraulic press", "car lift in a garage", "dentist's c
 function genContext(d, rng) {
   const rounded = d === "hard";
   if (rounded && rng.next() < 0.3) return contextMulti(rng);
-  const kind = rng.pick(d === "easy" ? ["hyd", "hyd", "atm"] : d === "medium" ? ["hyd", "hydP", "atm", "atmh"] : ["hydd", "hyd", "atm", "atmh", "window"]);
+  const kind = rng.pick(d === "easy" ? ["hyd", "hyd", "hyd"] : d === "medium" ? ["hyd", "hydP", "atm", "atmh"] : ["hydd", "hyd", "atm", "atmh", "window"]);
   const end = rounded ? DP : "";
   const thenRound = rounded ? THEN : "";
 
@@ -1047,7 +1079,7 @@ function checkOne(spec, answer) {
   const sens = Math.abs(law(at(x + step)) - law(at(x - step))) / (2 * step);
   if (!Number.isFinite(r) || !(sens > 0)) return false;
   if (!spec.rounded) return Number.isInteger(x) && Math.abs(r) / sens <= 1e-6;
-  const h = 0.005;
+  const h = 0.5 * 10 ** -(spec.dp ?? 2);
   const lo = law(at(x - h));
   const hi = law(at(x + h));
   if (!Number.isFinite(lo) || !Number.isFinite(hi)) return false;
@@ -1420,7 +1452,7 @@ function xGasTwoStage(rng) {
         "Constant temperature: `p1 × V1 = p2 × V2` (Boyle's law).", "g2-p2"),
       xNum("p3", "After heating", `What is the pressure at ${T3} °C, in kPa?`, p3, 2,
         "Constant volume: `p / T` stays the same, with T in kelvin. Start from the pressure after squeezing.", "g2-p3"),
-      xNum("Tv", "Valve", `A safety valve opens at ${pv} kPa. If the heating continued, at what temperature would it open, in °C?`, Tv, 2,
+      xNum("tv", "Valve", `A safety valve opens at ${pv} kPa. If the heating continued, at what temperature would it open, in °C?`, Tv, 2,
         "Same constant-volume rule, now solving for T. Convert the kelvin answer back to °C.", "g2-Tv"),
     ],
     [

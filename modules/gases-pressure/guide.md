@@ -42,6 +42,8 @@ Example: 300 cm³ at 100 kPa squeezed to 150 kPa at constant temperature: `V2 = 
 
 **Watch out:** doubling the °C temperature does not double the volume. Only kelvin temperatures are proportional.
 
+**Hard questions (two stages):** do one change at a time. Compression at constant temperature keeps `p × V` fixed; heating at constant volume keeps `p / T` fixed (kelvin). When the answer is asked in Pa, multiply the kPa value by 1000 at the end and round to the nearest pascal.
+
 **Expert: stages and leaks.** Do one change at a time with the law for what stays fixed (constant T: `p × V`; constant V: `p / T`). At a fixed volume the amount of gas is proportional to `p / T`, so the fraction left after a leak is the measured pressure ÷ the pressure you'd expect with no leak.
 
 ## Pressure in context

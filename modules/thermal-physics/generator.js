@@ -184,9 +184,96 @@ const cLine = (mat) => `Take the specific heat capacity of ${mat.mat} as ${mat.c
 // ---------------------------------------------------------------------------------------------
 // Specific heat capacity: E = m × c × ΔT
 
+
+// Hard: one scenario, two ideas at once (a heater's power and time then ΔT, or a vessel that warms with its contents).
+function specificHard(rng) {
+  const kind = rng.pick(["heater-T", "heater-t", "vessel-T"]);
+  if (kind === "vessel-T") {
+    const body = rng.pick([SOLIDS[0], SOLIDS[1], SOLIDS[3]]);
+    const vessel = rng.pick(["kettle", "saucepan", "pan"]);
+    const mk = rng.int(30, 150) / 100;
+    const mw = rng.int(25, 250) / 100;
+    const T1 = rng.int(80, 250) / 10;
+    const dT = rng.int(250, 650) / 10;
+    const Ek = (mk * body.c + mw * WATER.c) * dT;
+    const Eshown = fix(Math.round(Ek / 100) / 10); // kJ, 1 dp
+    const exact = T1 + (Eshown * 1000) / (mk * body.c + mw * WATER.c);
+    if (exact >= 100) throw new Retry();
+    const units = { E: "kJ" };
+    return single({
+      prompt: `${An(body.mat)} ${vessel} of mass ${num(mk)} kg holds ${num(mw)} kg of water. Both start at ${num(T1)} °C and are given ${num(Eshown)} kJ of energy. Take c = ${WATER.c} J/kg °C for water and c = ${body.c} J/kg °C for ${body.mat}. Ignore energy lost to the surroundings. What is their final temperature, in °C?${DP}`,
+      exact, unit: "°C", rounded: true, formula: "emc2", unknown: "T2",
+      values: { E: Eshown, mw, cw: WATER.c, mk, ck: body.c, T1 }, units,
+      steps: [
+        `The water and the ${vessel} warm by the same amount, so the energy is shared between them: \`E = (m_w × c_w + m_k × c_k) × ΔT\`.`,
+        `Convert first: ${convLine(Eshown, "kJ")}.`,
+        `\`ΔT = ${num(Eshown * 1000)} / (${num(mw)} × ${WATER.c} + ${num(mk)} × ${body.c}) = ${num((Eshown * 1000) / (mk * body.c + mw * WATER.c))}\` °C`,
+        `\`T = ${num(T1)} + ${num((Eshown * 1000) / (mk * body.c + mw * WATER.c))}\``,
+      ],
+      hints: [
+        `The ${vessel} warms up as well as the water, so both need energy for the same temperature rise.`,
+        "Add the two heat capacities, `m × c` for the water and for the vessel, and divide the energy (in J) by that total to get ΔT.",
+        `Calculate: \`ΔT = ${num(Eshown * 1000)} / (${num(mw)} × ${WATER.c} + ${num(mk)} × ${body.c})\`, then add it to ${num(T1)} °C (in the calculator: \`_T1 + _E_kJ * 1000 / (_mw * _cw + _mk * _ck)\`).${THEN}`,
+      ],
+      candidates: [T1 + (Eshown * 1000) / (mw * WATER.c), T1 + Eshown / (mk * body.c + mw * WATER.c), (Eshown * 1000) / (mk * body.c + mw * WATER.c), T1 + (Eshown * 1000) / (mk * body.c)],
+    }, rng);
+  }
+  const mat = rng.pick(LIQUIDS);
+  const m = rng.int(30, 300) / 100;
+  const eff = 5 * rng.int(12, 19);
+  const P = rng.int(5, 30) / 10; // kW
+  const T1 = rng.int(50, 300) / 10;
+  const units = { P: "kW", t: "min" };
+  const heater = rng.pick(["heater", "immersion heater", "hot plate"]);
+  const mLine = `${An(mat.items[0])} holds ${num(m)} kg of ${mat.mat} at ${num(T1)} °C.`;
+  if (kind === "heater-T") {
+    const t = rng.int(2, 25);
+    const dT = (P * 1000 * t * 60 * (eff / 100)) / (m * mat.c);
+    const exact = T1 + dT;
+    if (mat.maxT && exact > mat.maxT) throw new Retry();
+    return single({
+      prompt: `${mLine} A ${num(P)} kW ${heater} that is ${eff}% efficient heats it for ${t} minutes. ${cLine(mat)} What is the final temperature, in °C?${DP}`,
+      exact, unit: "°C", rounded: true, formula: "heaterT", unknown: "T2", values: { P, t, eff, m, c: mat.c, T1 }, units,
+      steps: [
+        "Useful energy = efficiency × power × time (in J and s). That energy raises the temperature: `ΔT = E / (m × c)`.",
+        `Convert first: ${convLine(P, "kW")} and ${convLine(t, "min")}.`,
+        `\`E = ${num(eff)} / 100 × ${num(P * 1000)} × ${num(t * 60)}\` = ${num((eff / 100) * P * 1000 * t * 60)} J, so \`ΔT = ${num((eff / 100) * P * 1000 * t * 60)} / (${num(m)} × ${mat.c}) = ${num(dT)}\` °C.`,
+        `\`T = ${num(T1)} + ${num(dT)}\``,
+      ],
+      hints: [
+        "Two steps: the useful energy the heater delivers, then the temperature rise it causes.",
+        `Useful energy = efficiency/100 × power (in W) × time (in s). Convert ${num(P)} kW and ${t} min first. Then \`ΔT = E / (m × c)\`.`,
+        `Calculate: \`ΔT = (${num(eff)} / 100 × ${num(P * 1000)} × ${num(t * 60)}) / (${num(m)} × ${mat.c})\`, then add ${num(T1)} °C (in the calculator: \`_T1 + _eff / 100 * _P_kW * 1000 * _t_min * 60 / (_m * _c)\`).${THEN}`,
+      ],
+      candidates: [dT, T1 + P * 1000 * t * 60 / (m * mat.c), T1 + (eff / 100) * P * t * 60 / (m * mat.c), T1 + (eff / 100) * P * 1000 * t / (m * mat.c)],
+    }, rng);
+  }
+  // heater-t: how long to reach a target temperature
+  const dT = rng.int(100, 600) / 10;
+  const T2 = fix(T1 + dT);
+  if (mat.maxT && T2 > mat.maxT) throw new Retry();
+  const exact = (m * mat.c * dT) / ((eff / 100) * P * 1000) / 60;
+  return single({
+    prompt: `${mLine} A ${num(P)} kW ${heater} that is ${eff}% efficient heats it until it reaches ${num(T2)} °C. ${cLine(mat)} How long does this take, in minutes?${DP}`,
+    exact, unit: "minutes", rounded: true, formula: "heaterT", unknown: "t", values: { P, eff, m, c: mat.c, T1, T2 }, units,
+    steps: [
+      "Energy needed = `m × c × ΔT`. The heater supplies `efficiency × power` each second, so `t = E / (efficiency × P)` in seconds.",
+      `Convert first: ${convLine(P, "kW")}.`,
+      `\`E = ${num(m)} × ${mat.c} × (${num(T2)} - ${num(T1)})\` = ${num(m * mat.c * dT)} J, so \`t = ${num(m * mat.c * dT)} / (${num(eff)} / 100 × ${num(P * 1000)}) = ${num((m * mat.c * dT) / ((eff / 100) * P * 1000))}\` s. Divide by 60 for minutes:`,
+      `\`t = ${num((m * mat.c * dT) / ((eff / 100) * P * 1000))} / 60\``,
+    ],
+    hints: [
+      "First the energy needed to warm the liquid by the stated amount, then how long the heater's useful power takes to deliver it.",
+      `Energy needed = \`m × c × ΔT\` (in J). Useful power = efficiency/100 × ${num(P * 1000)} W. Time = energy ÷ useful power, in seconds, then ÷ 60 for minutes.`,
+      `Calculate: \`t = (${num(m)} × ${mat.c} × (${num(T2)} - ${num(T1)})) / (${num(eff)} / 100 × ${num(P * 1000)}) / 60\` (in the calculator: \`_m * _c * (_T2 - _T1) / (_eff / 100 * _P_kW * 1000) / 60\`).${THEN}`,
+    ],
+    candidates: [exact * 60, (m * mat.c * dT) / (P * 1000) / 60, (m * mat.c * dT) / ((eff / 100) * P) / 60, ((m * mat.c * dT) / ((eff / 100) * P * 1000)) / 60 * (eff / 100)],
+  }, rng);
+}
+
 function genSpecific(d, rng) {
   const rounded = d === "hard";
-  if (rounded && rng.next() < 0.3) return specificMulti(rng);
+  if (rounded) return rng.next() < 0.3 ? specificMulti(rng) : specificHard(rng);
   const kinds = d === "easy" ? ["E", "E", "dT", "m"] : ["E", "m", "c", "dT", "T2"];
   const kind = rng.pick(kinds);
   const mats = kind === "c" ? SOLIDS.filter((x) => !["glass", "concrete"].includes(x.mat)) : rng.next() < 0.5 ? SOLIDS : LIQUIDS;
@@ -450,8 +537,9 @@ function genLatent(d, rng) {
     LU = rng.next() < 0.5 ? "J/kg" : "kJ/kg";
     EU = LU === "J/kg" ? "J" : "kJ";
   } else if (d === "medium") {
-    inG = rng.next() < 0.6;
-    m = inG ? (10 * rng.int(3, 200)) / 1000 : rng.int(2, 30);
+    rng.next(); // Medium always states the mass in grams, so a conversion is always part of the work
+    inG = true;
+    m = (10 * rng.int(3, 200)) / 1000;
     LU = rng.next() < 0.6 ? "kJ/kg" : "J/kg";
     EU = rng.next() < 0.5 ? "kJ" : "J";
   } else {
@@ -704,7 +792,7 @@ function genScales(d, rng) {
   const kLine = `Use K = °C + ${off}.`;
   const fLine = "Use °F = °C × 9/5 + 32.";
   const kinds = d === "easy" ? ["c2k", "k2c", "c2k", "k2c", "dK"]
-    : d === "medium" ? ["c2f", "f2c", "c2k", "k2c", "dF", "dK", "compare"]
+    : d === "medium" ? ["c2f", "f2c", "c2f", "f2c", "dF", "dK", "compare"]
       : ["c2f", "f2c", "k2f", "f2k", "k2c", "compare"];
   const kind = rng.pick(kinds);
   const thing = rng.pick(SCALE_THINGS);
@@ -1645,9 +1733,9 @@ function xScaleCustom(rng) {
   return xMulti(
     `On the ${name} scale (${u}), pure water freezes at ${a} ${u} and boils at ${b} ${u} (at normal pressure), and the scale is linear between and beyond these points.${rev ? ` Notice that the numbers go down as it gets hotter.` : ""} Use °F = °C × 9/5 + 32.`,
     [
-      xNum("toX", `To ${u}`, `What is ${num(C)} °C on the ${name} scale?`, x, 2,
+      xNum("tox", `To ${u}`, `What is ${num(C)} °C on the ${name} scale?`, x, 2,
         `Find what fraction of the way from freezing to boiling ${num(C)} °C is (÷ 100), then go the same fraction of the way from ${a} to ${b} ${u}.`, "sx-to"),
-      xNum("toF", "To °F", `What is ${num(y)} ${u} in °F?`, F, 2,
+      xNum("tof", "To °F", `What is ${num(y)} ${u} in °F?`, F, 2,
         `Fraction of the way: \`(${num(y)} - ${a}) / (${b} - ${a})\`. On the Fahrenheit scale, freezing is 32 and boiling is 212.`, "sx-f"),
     ],
     [

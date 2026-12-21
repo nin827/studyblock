@@ -18,6 +18,8 @@ Example: 2 kg of water (c = 4200 J/kg °C) heated by 10 °C needs `2 × 4200 × 
 
 **Watch out:** ΔT is a change, not a temperature. Heating from 20 °C to 35 °C is ΔT = 15 °C.
 
+**Hard questions:** a heater's useful energy is `efficiency/100 × power × time` (kW → W, minutes → s), and that energy goes into `m × c × ΔT`. When a pan is heated with its water, add the two heat capacities `m_w c_w + m_p c_p` before dividing.
+
 **Expert: experiments and losses.** Energy supplied is `P × t`; if a percentage is lost, only the rest heats the object, so multiply by (100 - loss) / 100 before using `c = E / (m × ΔT)`. Ignoring losses makes c look too big. When a container is heated too, add its own `m × c × ΔT`, and use the heater's useful power (power × efficiency / 100) for the time.
 
 ## Latent heat
@@ -29,6 +31,8 @@ Example: 2 kg of water (c = 4200 J/kg °C) heated by 10 °C needs `2 × 4200 × 
 Example: melting 0.5 kg of ice with L = 334 kJ/kg takes `0.5 × 334 = 167` kJ.
 
 **Watch out:** freezing and condensing give out the same energy that melting and boiling take in.
+
+**Medium questions:** the mass is given in grams, so divide by 1000 to get kg before using `E = m × L`. If the answer is asked in grams, convert back at the end.
 
 **Expert: timing a heating curve.** List every stage from start to finish (warm the ice, melt, warm the water, boil), add their energies, and divide by the power for the time. A time partway through only counts the stages done by then. To measure L from a boiling kettle, use only the power that isn't lost to the room: `L = (P - P_loss) × t / m`.
 
