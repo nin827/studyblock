@@ -80,7 +80,7 @@ function genUnit(difficulty, rng) {
         prompt: `A ${size} ${u} pack of ${prod} costs **${cash(p / 100)}**. What is the price per 100 ${u}?${CENTS}`,
         answerType: "number", answer: roundK(exact, 0) / 100, tolerance: 0.005,
         given: [{ label: "_price", value: p / 100 }, { label: "_size", value: size }],
-        explanation: `${size} ${u} is ${num(size / 100)} lots of 100 ${u}. \`_price / (_size / 100)\` = ${num(p / 100)} / ${num(size / 100)} ${approx(exact / 100)}, which rounds to **${cash2(roundK(exact, 0) / 100)}**.`,
+        explanation: [`Count the lots of 100 ${u}: ${size} ÷ 100 = ${num(size / 100)}.`, `Divide the price by that: \`_price / (_size / 100)\` = ${num(p / 100)} / ${num(size / 100)} ${approx(exact / 100)}.`, `Round to the nearest cent: **${cash2(roundK(exact, 0) / 100)}** per 100 ${u}.`],
         hints: [`How many lots of 100 ${u} are in ${size} ${u}?`, "Divide the price by that number, then round to the nearest cent."],
         params: { kind, size, p },
       };
@@ -769,8 +769,12 @@ function genCurrency(difficulty, rng) {
         prompt: `A bureau changes **$${d}** at **$1 = ${num(rate)} ${cur}**, but first takes ${feeText} from the dollars. How many ${cur} do you get? Round to 2 decimal places.`,
         answerType: "number", answer: roundK(exact, 2), tolerance: 0.005,
         given: [{ label: "_dollars", value: d }, { label: "_rate", value: rate }, { label: "_fee", value: fee }],
-        explanation: `${kind === "fee-pct" ? `Fee: ${num(fee)}% of ${d} = $${num((d * fee) / 100)}` : `Fee: $${fee}`}, leaving $${num(left)}. × ${num(rate)} ${approx(exact, 4)}` +
-          (Math.abs(exact * 100 - Math.round(exact * 100)) < 1e-6 ? ` = **${roundK(exact, 2).toFixed(2)} ${cur}**.` : `, which rounds to **${roundK(exact, 2).toFixed(2)} ${cur}**.`),
+        explanation: [
+          kind === "fee-pct" ? `Work out the fee: ${num(fee)}% of ${d} = $${num((d * fee) / 100)}.` : `The fee is $${fee}.`,
+          `Dollars left: ${d} − ${num(d - left)} = $${num(left)}.`,
+          `Change at the rate: \`(_dollars - fee) * _rate\` = ${num(left)} × ${num(rate)} ${approx(exact, 4)}` +
+            (Math.abs(exact * 100 - Math.round(exact * 100)) < 1e-6 ? ` = **${roundK(exact, 2).toFixed(2)} ${cur}**.` : `, which rounds to **${roundK(exact, 2).toFixed(2)} ${cur}**.`),
+        ],
         hints: ["Take the fee off the dollars first.", `Change what is left at ${num(rate)} ${cur} per dollar, then round.`],
         params: { kind, d, rate, fee },
       };
@@ -882,11 +886,31 @@ function verifyCurrency(q, ans) {
 
 // =====================================================================
 
+// ---- Worked explanation as a numbered list (≤ 6 steps): one sentence or paragraph per step, no rng ----
+function stepsOf(text) {
+  if (Array.isArray(text)) return text.length < 2 ? text[0] : text.map((t, i) => `${i + 1}. ${t}`).join("\n");
+  if (typeof text !== "string" || /```|^\s*(\d+\.\s|[-*]\s|\|)/m.test(text)) return text;
+  const out = [];
+  for (const para of text.split(/\n{2,}/)) {
+    // split after ". " / "! " / "? " when a new sentence starts, but never inside `code`
+    const parts = para.split(/(`[^`]*`)/).map((seg, i) => (i % 2 ? seg.replace(/\./g, "\u0000") : seg)).join("");
+    for (const s of parts.split(/(?<=[.!?])\s+(?=[A-Z`*(])/)) if (s.trim()) out.push(s.replace(/\u0000/g, ".").trim());
+  }
+  while (out.length > 6) {
+    // merge the shortest neighbouring pair to stay within 6 steps
+    let k = 0, best = Infinity;
+    for (let i = 0; i + 1 < out.length - 1; i++) if (out[i].length + out[i + 1].length < best) { best = out[i].length + out[i + 1].length; k = i; }
+    out.splice(k, 2, out[k] + " " + out[k + 1]);
+  }
+  return out.length < 2 ? out[0] || text : out.map((t, i) => `${i + 1}. ${t}`).join("\n");
+}
+
 export function generate({ subtopic, difficulty, rng }) {
   if (!["easy", "medium", "hard", "expert"].includes(difficulty)) throw new Error(`Unknown difficulty: ${difficulty}`);
   const make = { "unit-price": genUnit, discounts: genDiscount, budgets: genBudget, currency: genCurrency }[subtopic];
   if (!make) throw new Error(`Unknown subtopic: ${subtopic}`);
   const q = make(difficulty, rng);
+  q.explanation = stepsOf(q.explanation);
   q.params.sub = subtopic;
   return q;
 }

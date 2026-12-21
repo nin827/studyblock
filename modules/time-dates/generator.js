@@ -167,7 +167,7 @@ function genClock(difficulty, rng) {
       return {
         prompt: `${a} **${t24(start)}** ${b} **${dur(d)}**. ${c}${TIME24}`,
         answerType: "text", ...textTime(start + d, false),
-        explanation: `Add the hours, then the minutes: ${t24(start)} + ${dur(d)} = **${t24(start + d)}**.`,
+        explanation: [`Add the hours: ${t24(start)} + ${plural(Math.floor(d / 60), "hour")} = ${t24(start + 60 * Math.floor(d / 60))}.`, ...(d % 60 ? [`Add the minutes: ${t24(start + 60 * Math.floor(d / 60))} + ${d % 60} min = **${t24(start + d)}**.`] : [`No minutes to add, so the time is **${t24(start + d)}**.`])],
         hints: [`Add the ${plural(Math.floor(d / 60), "hour")} to the hour of ${t24(start)} first${d % 60 ? "" : "; the minutes stay the same"}.`,
           d % 60 ? `Now add ${d % 60} minutes; if the minutes pass 60, carry 1 hour.` : "Write the hour with two digits."],
         params: { kind, start, d, out: "24" },
@@ -180,7 +180,7 @@ function genClock(difficulty, rng) {
     return {
       prompt: `A lesson runs from **${t24(start)}** to **${t24(end)}**. How many minutes long is it?`,
       answerType: "number", answer: d, tolerance: 0, ...EXACT,
-      explanation: `Count up from ${t24(start)} to ${t24(end)}: that is ${dur(d)} = **${d} minutes**.`,
+      explanation: [`Count up from ${t24(start)} to ${t24(end)}: that is ${dur(d)}.`, `Turn the hours into minutes: ${Math.floor(d / 60)} × 60 + ${d % 60} = **${d} minutes**.`],
       hints: [`Count up to the next whole hour first, then on to ${t24(end)}.`, "Turn hours into minutes (1 h = 60 min) and add."],
       params: { kind, start, end },
     };
@@ -196,7 +196,7 @@ function genClock(difficulty, rng) {
       return {
         prompt: `${place} **${t12(s0)}** and closes at **${t12(e0)}** the same day. For how many minutes is it open?`,
         answerType: "number", answer: e0 - s0, tolerance: 0, ...EXACT,
-        explanation: `Change both to 24-hour time: ${t24(s0)} to ${t24(e0)}. That is ${dur(e0 - s0)} = **${e0 - s0} minutes**.`,
+        explanation: [`Change both to 24-hour time: ${t12(s0)} = ${t24(s0)} and ${t12(e0)} = ${t24(e0)}.`, `Count from ${t24(s0)} to ${t24(e0)}: ${dur(e0 - s0)}.`, `Turn the hours into minutes: ${Math.floor((e0 - s0) / 60)} × 60 + ${(e0 - s0) % 60} = **${e0 - s0} minutes**.`],
         hints: ["Put both times into 24-hour form first, so the pm time does not cause a slip.", "Count the hours and minutes between them, then turn the hours into minutes (1 h = 60 min)."],
         params: { kind, s: s0, e: e0 },
       };
@@ -211,7 +211,7 @@ function genClock(difficulty, rng) {
       return {
         prompt: `${a} **${t12(start)}** ${b} **${dur(d)}**. ${c}${TIME12}`,
         answerType: "text", ...textTime(start + d, true),
-        explanation: `${t12(start)} is ${t24(start)} in 24-hour time. ${t24(start)} + ${dur(d)} = ${t24(start + d)}, which is **${t12(start + d)}**.`,
+        explanation: [`Change to 24-hour time: ${t12(start)} = ${t24(start)}.`, `Add the duration: ${t24(start)} + ${dur(d)} = ${t24(start + d)}.`, `Change back to 12-hour time: **${t12(start + d)}**.`],
         hints: ["Add the hours and then the minutes, carrying an hour if the minutes pass 60.", "Passing 12 o'clock switches am to pm."],
         params: { kind, start, d, out: "12" },
       };
@@ -223,7 +223,7 @@ function genClock(difficulty, rng) {
       return {
         prompt: `${a} **${t24(start)}** ${b} **${d} minutes**. ${c}${TIME24}`,
         answerType: "text", ...textTime(start + d, false),
-        explanation: `${d} minutes is ${dur(d)}. ${t24(start)} + ${dur(d)} = **${t24(start + d)}**.`,
+        explanation: [`Turn the minutes into hours: ${d} = 60 × ${Math.floor(d / 60)} + ${d % 60}, so ${dur(d)}.`, `Add the hours: ${t24(start)} + ${Math.floor(d / 60)} h = ${t24(start + 60 * Math.floor(d / 60))}.`, `Add the minutes: ${t24(start + 60 * Math.floor(d / 60))} + ${d % 60} min = **${t24(start + d)}**.`],
         hints: [`Turn ${d} minutes into hours and minutes: ${d} = 60 × ${Math.floor(d / 60)} + ${d % 60}.`, `Add the hours to ${t24(start)}, then the minutes, carrying an hour if the minutes pass 60.`],
         params: { kind, start, d, out: "24" },
       };
@@ -235,7 +235,7 @@ function genClock(difficulty, rng) {
       return {
         prompt: `${a} **${t24(end)}**. ${b} **${dur(d)}**. ${c}${TIME24}`,
         answerType: "text", ...textTime(end - d, false),
-        explanation: `Count back: ${t24(end)} − ${dur(d)} = **${t24(end - d)}**.`,
+        explanation: [`Go back the hours: ${t24(end)} − ${Math.floor(d / 60)} h = ${t24(end - 60 * Math.floor(d / 60))}.`, `Go back the minutes: ${t24(end - 60 * Math.floor(d / 60))} − ${d % 60} min = **${t24(end - d)}** (borrow an hour if the minutes run short).`],
         hints: [`Go back ${plural(Math.floor(d / 60), "hour")} first: ${t24(end)} → ${t24(end - 60 * Math.floor(d / 60))}.`, `Then go back ${d % 60} minutes, borrowing an hour if needed.`],
         params: { kind, end, d, out: "24" },
       };
@@ -257,7 +257,7 @@ function genClock(difficulty, rng) {
       joiner: ", ",
       useAll: true,
       answer,
-      explanation: `In 24-hour time: ${order.map((i) => `${letters[i]} = ${t24(ts[i])}`).join(", ")}. So the order is **${answer}**.`,
+      explanation: [`Write each time in 24-hour form: ${letters.map((l, i) => `${l} = ${t24(ts[i])}`).join(", ")}.`, `Put them in order, earliest first: ${order.map((i) => t24(ts[i])).join(" < ")}.`, `So the order is **${answer}**.`],
       hints: ["Rewrite every time in 24-hour form first (pm hours add 12; 12 am is 00).", "Then compare the hours, and the minutes when the hours match."],
       params: { kind, ts, shown },
     };
@@ -277,7 +277,7 @@ function genClock(difficulty, rng) {
           { id: "h", label: "h", ask: "Whole hours", answerType: "number", answer: Math.floor(d / 60), tolerance: 0, ...EXACT, hint: `Count from ${t24(start)} up to midnight (24:00) first.` },
           { id: "min", label: "min", ask: "Remaining minutes (0–59)", answerType: "number", answer: d % 60, tolerance: 0, ...EXACT, hint: `Then add the time from midnight to ${t24(end)}, and carry 60 minutes into an hour.` },
         ],
-        explanation: `${t24(start)} to midnight is ${dur(1440 - start)}; midnight to ${t24(end)} is ${dur(end)}. Total: **${dur(d)}**.`,
+        explanation: [`${t24(start)} to midnight: ${dur(1440 - start)}.`, `Midnight to ${t24(end)}: ${dur(end)}.`, `Add the two: ${dur(1440 - start)} + ${dur(end)} = **${dur(d)}**.`],
         params: { kind, start, end },
       };
     }
@@ -288,7 +288,7 @@ function genClock(difficulty, rng) {
       return {
         prompt: `${who} at **${t24(start)}** and lasts **${dur(d)}**. What time does it finish (the next day)?${TIME24}`,
         answerType: "text", ...textTime(start + d, false),
-        explanation: `${t24(start)} + ${dur(d)} goes past midnight: ${t24(start)} to 24:00 is ${dur(1440 - start)}, leaving ${dur(d - (1440 - start))} after midnight, so it finishes at **${t24(start + d)}**.`,
+        explanation: [`${t24(start)} + ${dur(d)} goes past midnight, so split it at 24:00.`, `${t24(start)} to 24:00 uses ${dur(1440 - start)}.`, `What is left: ${dur(d)} − ${dur(1440 - start)} = ${dur(d - (1440 - start))} after midnight.`, `So it finishes at **${t24(start + d)}**.`],
         hints: [`Use up the time to midnight first: ${t24(start)} → 24:00 takes ${dur(1440 - start)}.`, `Subtract that from ${dur(d)}; what is left is the time after midnight (00:00).`],
         params: { kind, start, d, out: "24" },
       };
@@ -302,7 +302,7 @@ function genClock(difficulty, rng) {
       prompt: `Starting at **${t12(start)}**, Sam does ${jobs[0]} (${ds[0]} min), ${jobs[1]} (${ds[1]} min) and ${jobs[2]} (${ds[2]} min), one after another with no breaks. What time does Sam finish?${TIME12}`,
       answerType: "text", ...textTime(start + total, true),
       given: [{ label: "_a", value: ds[0] }, { label: "_b", value: ds[1] }, { label: "_c", value: ds[2] }],
-      explanation: `Total time: \`_a + _b + _c\` = ${ds[0]} + ${ds[1]} + ${ds[2]} = ${total} min = ${dur(total)}. ${t12(start)} + ${dur(total)} = **${t12(start + total)}**.`,
+      explanation: [`Add the durations: \`_a + _b + _c\` = ${ds[0]} + ${ds[1]} + ${ds[2]} = ${total} min.`, `Turn into hours and minutes: ${total} min = ${dur(total)}.`, `Add to the start: ${t12(start)} + ${dur(total)} = **${t12(start + total)}**.`],
       hints: [`Add the three durations: \`_a + _b + _c\`, then turn the minutes into hours and minutes.`, `Add that to ${t12(start)}; passing 12 o'clock switches am to pm.`],
       params: { kind, start, ds, out: "12" },
     };
@@ -322,7 +322,7 @@ function genClock(difficulty, rng) {
       prompt: `Alex must arrive at work by **${t24(arrive)}**. Getting ready takes **${ready} min**, the walk to the stop **${walk} min**, the ${mode} ride **${ride} min**, and Alex wants **${buffer} min** spare in case the ${mode} is late. What is the latest time Alex can get up?${TIME24}`,
       answerType: "text", ...textTime(arrive - total, false),
       given: [{ label: "_ready", value: ready }, { label: "_walk", value: walk }, { label: "_ride", value: ride }, { label: "_spare", value: buffer }],
-      explanation: `Work backwards from ${t24(arrive)}. Total time needed: \`_ready + _walk + _ride + _spare\` = ${ready} + ${walk} + ${ride} + ${buffer} = ${total} min = ${dur(total)}. ${t24(arrive)} − ${dur(total)} = **${t24(arrive - total)}**.`,
+      explanation: [`Work backwards: first add every step and the spare time.`, `\`_ready + _walk + _ride + _spare\` = ${ready} + ${walk} + ${ride} + ${buffer} = ${total} min = ${dur(total)}.`, `Count back from ${t24(arrive)}: ${t24(arrive)} − ${dur(total)} = **${t24(arrive - total)}**.`],
       hints: ["Work backwards: add up every step (and the spare time) first.", `Turn the total into hours and minutes, then count back from ${t24(arrive)}.`],
       params: { kind, arrive, steps: [ready, walk, ride, buffer], out: "24" },
     };
@@ -349,8 +349,14 @@ function genClock(difficulty, rng) {
       { id: "min", label: "min", ask: "… and remaining minutes (0–59)", answerType: "number", answer: minutes % 60, tolerance: 0, ...EXACT, hint: "Turn the total minutes into hours and minutes: divide by 60, and the remainder is the minutes." },
       { id: "pay", label: "Pay", ask: "Pay for the week in dollars, rounded to the nearest cent", answerType: "number", answer: pay, tolerance: 0.005, hint: "Pay = paid hours × rate. Use the hours as a decimal (minutes ÷ 60), not the hh.mm digits." },
     ],
-    explanation: `One shift: ${t24(s)} to ${t24(e)} is ${e - s} min; minus the break leaves ${e - s - brk} min. Week: ${n} × ${e - s - brk} = ${minutes} min = **${dur(minutes)}**.\n\nPay: \`${minutes} / 60 * _rate\` = ${(minutes / 60).toFixed(4).replace(/\.?0+$/, "")} × ${rate.toFixed(2)}` +
-      (Number.isInteger(payC) ? ` = **$${pay.toFixed(2)}**.` : ` ≈ ${(payC / 100).toFixed(4)}, which rounds to **$${pay.toFixed(2)}**.`),
+    explanation: [
+      `One shift: ${t24(s)} to ${t24(e)} is ${e - s} min.`,
+      `Take off the break: ${e - s} − ${brk} = ${e - s - brk} min paid per shift.`,
+      `Week: ${n} × ${e - s - brk} = ${minutes} min = **${dur(minutes)}**.`,
+      `Hours as a decimal: ${minutes} ÷ 60 = ${(minutes / 60).toFixed(4).replace(/\.?0+$/, "")} h.`,
+      `Pay: \`${minutes} / 60 * _rate\` = ${(minutes / 60).toFixed(4).replace(/\.?0+$/, "")} × ${rate.toFixed(2)}` +
+        (Number.isInteger(payC) ? ` = **$${pay.toFixed(2)}**.` : ` ≈ ${(payC / 100).toFixed(4)}, which rounds to **$${pay.toFixed(2)}**.`),
+    ],
     params: { kind, n, s, e, brk, rateC },
   };
 }
@@ -526,7 +532,7 @@ function genCalendar(difficulty, rng) {
       return {
         prompt: `What date was **${n} days before ${fmtZ(z)}**? (Give the day, month and year.)`,
         answerType: "date", precision: "day", answer: fmtZ(z - n),
-        explanation: `Count back in whole months and years where you can. ${n} days before ${fmtZ(z)} is **${fmtZ(z - n)}**. Check: from ${fmtZ(z - n)} forward, ${betweenWalk(z - n, z).replace(/^Days/, "days")}`,
+        explanation: [`Count back ${n} days from ${fmtZ(z)} in whole months and years where you can.`, `That lands on **${fmtZ(z - n)}**.`, `Check by counting forward from ${fmtZ(z - n)}: ${betweenWalk(z - n, z).replace(/^Days/, "days")}`],
         hints: [n >= 365 ? "A whole year back is 365 days, or 366 if a 29 February is inside it." : "Go back to the end of the previous month first.",
           "Then go back month by month, using each month's length (watch February in leap years)."],
         params: { kind, z, n },
@@ -651,7 +657,7 @@ function betweenWalk(z1, z2) {
     bits.push(`${mids.length} full months in between (${mids.reduce((s, x) => s + Number(x.split(" ")[1]), 0)} days)`);
   } else if (mids.length) bits.push(`full months ${mids.join(", ")}`);
   bits.push(`${B.d} in ${MONTHS[B.m - 1]} ${B.y}`);
-  return `Days: ${bits.join("; ")}.`;
+  return `Days: ${bits.join("; ")}; added up, ${z2 - z1} days.`;
 }
 function monthWalk(z, n) {
   return betweenWalk(z, z + n);
@@ -765,7 +771,7 @@ function genZones(difficulty, rng) {
     return {
       prompt: `${offsetsLine(A, B)}\n\nWhen it is **${t24(t)}** in ${A[0]}, what time is it in ${B[0]} (same day)?${TIME24}`,
       answerType: "text", ...textTime(t + d, false),
-      explanation: `${diffText(A, B)} (${utcText(B[1])} vs ${utcText(A[1])}). ${t24(t)} ${d > 0 ? "+" : "−"} ${dur(Math.abs(d))} = **${t24(t + d)}**.`,
+      explanation: [`Find the gap between the offsets: ${utcText(B[1])} and ${utcText(A[1])}, so ${diffText(A, B)}.`, `${B[0]} is ${d > 0 ? "ahead, so add" : "behind, so subtract"} the gap: ${t24(t)} ${d > 0 ? "+" : "−"} ${dur(Math.abs(d))} = **${t24(t + d)}**.`],
       hints: [`Find the gap between the offsets: ${utcText(B[1])} and ${utcText(A[1])}.`, `${B[0]} is ${d > 0 ? "further east (ahead), so add" : "further west (behind), so subtract"} the gap.`],
       params: { kind: "convert", t, oA: A[1], oB: B[1], out: "24" },
     };
@@ -778,7 +784,7 @@ function genZones(difficulty, rng) {
       return {
         prompt: `${offsetsLine(A, B)}\n\nHow many hours ahead of ${W[0]} is ${E[0]}?`,
         answerType: "number", answer: (E[1] - W[1]) / 60, tolerance: 0, ...EXACT,
-        explanation: `${utcText(E[1])} − (${utcText(W[1])}) = ${plural((E[1] - W[1]) / 60, "hour")}. ${E[0]} is **${plural((E[1] - W[1]) / 60, "hour")}** ahead.`,
+        explanation: [`Subtract the offsets: ${utcText(E[1])} − (${utcText(W[1])}) = ${plural((E[1] - W[1]) / 60, "hour")}.`, `${E[0]} is **${plural((E[1] - W[1]) / 60, "hour")}** ahead of ${W[0]}.`],
         hints: ["Subtract the two UTC offsets.", W[1] < 0 && E[1] > 0 ? "One is behind UTC and one is ahead, so the gap is the two sizes added." : "Both are on the same side of UTC, so take the smaller size from the bigger one."],
         params: { kind, oE: E[1], oW: W[1] },
       };
@@ -799,7 +805,7 @@ function genZones(difficulty, rng) {
         { id: "time", label: "Time", ask: `Local time in ${B[0]} (24-hour, hh:mm)`, answerType: "text", ...textTime(t + d, false), hint: `${diffText(A, B)}; ${d > 0 ? "add" : "subtract"} ${dur(Math.abs(d))}.` },
         { id: "day", label: "Day", ask: `Day of the week in ${B[0]}`, answerType: "choice", answer: ans, choices: dayChoices(w, -1, 1), hint: d > 0 ? "Going past 24:00 moves to the next day." : "Going back past 00:00 moves to the previous day." },
       ],
-      explanation: `${diffText(A, B)}. ${t24(t)} ${d > 0 ? "+" : "−"} ${dur(Math.abs(d))} = ${t24(t + d)}, which ${d > 0 ? "passes midnight into the next day" : "goes back past midnight into the previous day"}: **${t24(t + d)} on ${ans}**.`,
+      explanation: [`Find the gap: ${diffText(A, B)}.`, `${d > 0 ? "Add" : "Subtract"} it: ${t24(t)} ${d > 0 ? "+" : "−"} ${dur(Math.abs(d))} = ${t24(t + d)}.`, `That ${d > 0 ? "passes midnight into the next day" : "goes back past midnight into the previous day"}: **${t24(t + d)} on ${ans}**.`],
       params: { kind, t, w, oA: A[1], oB: B[1] },
     };
   }
@@ -838,7 +844,7 @@ function genZones(difficulty, rng) {
         { id: "h", label: "h", ask: "Whole hours", answerType: "number", answer: Math.floor(f / 60), tolerance: 0, ...EXACT, hint: `Put both times in one zone first: use the offsets above to move the landing time into ${A[0]} time.` },
         { id: "min", label: "min", ask: "Remaining minutes (0–59)", answerType: "number", answer: f % 60, tolerance: 0, ...EXACT, hint: "Then count from take-off to landing in that one zone, including any midnight." },
       ],
-      explanation: `In ${A[0]} time, the landing is ${t24(arr)} ${B[1] > A[1] ? "−" : "+"} ${dur(Math.abs(B[1] - A[1]))} = ${t24(t + f)}${Math.floor((t + f) / 1440) ? ` on ${WEEKDAYS[mod(w + Math.floor((t + f) / 1440), 7)]}` : ""}. From ${t24(t)} to that is **${dur(f)}**.`,
+      explanation: [`Put both times in one zone: the landing in ${A[0]} time is ${t24(arr)} ${B[1] > A[1] ? "−" : "+"} ${dur(Math.abs(B[1] - A[1]))} = ${t24(t + f)}${Math.floor((t + f) / 1440) ? ` on ${WEEKDAYS[mod(w + Math.floor((t + f) / 1440), 7)]}` : ""}.`, `Count from take-off to landing: ${t24(t)} to ${t24(t + f)}${Math.floor((t + f) / 1440) ? " (through midnight)" : ""} is **${dur(f)}**.`],
       params: { kind, t, w, f, oA: A[1], oB: B[1], arrT: mod(arr, 1440), arrK: shift },
     };
   }
@@ -939,11 +945,31 @@ function verifyZones(q, answer) {
 
 // =====================================================================
 
+// ---- Worked explanation as a numbered list (≤ 6 steps): one sentence or paragraph per step, no rng ----
+function stepsOf(text) {
+  if (Array.isArray(text)) return text.length < 2 ? text[0] : text.map((t, i) => `${i + 1}. ${t}`).join("\n");
+  if (typeof text !== "string" || /```|^\s*(\d+\.\s|[-*]\s|\|)/m.test(text)) return text;
+  const out = [];
+  for (const para of text.split(/\n{2,}/)) {
+    // split after ". " / "! " / "? " when a new sentence starts, but never inside `code`
+    const parts = para.split(/(`[^`]*`)/).map((seg, i) => (i % 2 ? seg.replace(/\./g, "\u0000") : seg)).join("");
+    for (const s of parts.split(/(?<=[.!?])\s+(?=[A-Z`*(])/)) if (s.trim()) out.push(s.replace(/\u0000/g, ".").trim());
+  }
+  while (out.length > 6) {
+    // merge the shortest neighbouring pair to stay within 6 steps
+    let k = 0, best = Infinity;
+    for (let i = 0; i + 1 < out.length - 1; i++) if (out[i].length + out[i + 1].length < best) { best = out[i].length + out[i + 1].length; k = i; }
+    out.splice(k, 2, out[k] + " " + out[k + 1]);
+  }
+  return out.length < 2 ? out[0] || text : out.map((t, i) => `${i + 1}. ${t}`).join("\n");
+}
+
 export function generate({ subtopic, difficulty, rng }) {
   if (!["easy", "medium", "hard", "expert"].includes(difficulty)) throw new Error(`Unknown difficulty: ${difficulty}`);
   const make = { clock: genClock, calendar: genCalendar, "time-zones": genZones }[subtopic];
   if (!make) throw new Error(`Unknown subtopic: ${subtopic}`);
   const q = make(difficulty, rng);
+  q.explanation = stepsOf(q.explanation);
   q.params.sub = subtopic;
   return q;
 }

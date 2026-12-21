@@ -54,6 +54,9 @@ const NOTE = {
   choice: " Choose the answer in simplest form.",
 };
 
+// Numbered markdown list (a single step stays a plain line).
+const numbered = (steps) => (steps.length === 1 ? steps[0] : steps.map((t, i) => `${i + 1}. ${t}`).join("\n"));
+
 // "The greatest common factor of 12 and 16 is 4, so 12/16 = 3/4." or "already in simplest form".
 function simplifyStep(n, d) {
   const g = gcd(n, d);
@@ -78,7 +81,8 @@ function fracChoices(N, D, format, candidates, rng) {
   const answer = fmtFrac(an, ad, format);
   const seenVals = [[an, ad]];
   const out = [];
-  const tryAdd = ([n, d]) => {
+  const choiceWhy = {};
+  const tryAdd = ([n, d, why]) => {
     if (out.length >= 3 || !Number.isInteger(n) || !Number.isInteger(d) || d === 0) return;
     const [rn, rd] = reduce(n, d);
     if (rd === 1 || rn === 0) return; // whole numbers don't fit the fraction format
@@ -87,6 +91,7 @@ function fracChoices(N, D, format, candidates, rng) {
     if (seenVals.some(([sn, sd]) => sn * rd === rn * sd)) return;
     seenVals.push([rn, rd]);
     out.push(fmtFrac(rn, rd, format));
+    if (why) choiceWhy[fmtFrac(rn, rd, format)] = why;
   };
   candidates.forEach(tryAdd);
   for (let k = 1; out.length < 3 && k < 200; k++) {
@@ -95,7 +100,7 @@ function fracChoices(N, D, format, candidates, rng) {
       tryAdd([an * m - k, ad * m]);
     }
   }
-  return { answer, choices: rng.shuffle([answer, ...out]) };
+  return { answer, choices: rng.shuffle([answer, ...out]), choiceWhy };
 }
 
 // Numeric choices (decimals/percents): answer + 3 distractors, topped up with nearby values.
@@ -122,8 +127,8 @@ function numChoices(correct, candidates, rounded, step, rng) {
 // Finish a fraction-answer question: ~35% multiple choice, otherwise typed text.
 function finishFrac(base, N, D, format, note, candidates, rng) {
   if (rng.next() < 0.35) {
-    const { answer, choices } = fracChoices(N, D, format, candidates, rng);
-    return { ...base, prompt: base.prompt + NOTE.choice, answer, answerType: "choice", choices };
+    const { answer, choices, choiceWhy } = fracChoices(N, D, format, candidates, rng);
+    return { ...base, prompt: base.prompt + NOTE.choice, answer, answerType: "choice", choices, choiceWhy };
   }
   return { ...base, prompt: base.prompt + note, answer: fmtFrac(N, D, format), answerType: "text", choices: undefined };
 }
@@ -177,13 +182,13 @@ function genSimplify(difficulty, rng) {
       : `Simplify \`${n}/${d}\`.`;
   const steps = [simplifyStep(n, d)];
   if (format === "mixed") steps.push(mixedStep(a, b));
-  const base = { prompt, tolerance: 0, explanation: steps.join("\n\n"), params: { kind: "simplify", values: { n, d }, format } };
+  const base = { prompt, tolerance: 0, explanation: numbered(steps), params: { kind: "simplify", values: { n, d }, format } };
   const candidates = [
-    [n / k, d], // divided only the top
-    [b, a], // flipped it
+    [n / k, d, "Only the top was divided: divide the top and the bottom by the same number."], // divided only the top
+    [b, a, "This is the fraction turned upside down."], // flipped it
     [a + 1, b], // slip by one
     [a, b + 1],
-    [n - k, d - k], // subtracted instead of dividing
+    [n - k, d - k, "Subtracting the same number from top and bottom changes the value; divide instead."], // subtracted instead of dividing
     format === "mixed" ? [a + b, b] : [a, b * 2],
   ];
   const hints = difficulty === "medium" ? [
@@ -252,14 +257,14 @@ function genAddSub(difficulty, rng) {
   const base = {
     prompt: `Work out \`${expr}\`.`,
     tolerance: 0,
-    explanation: steps.join("\n\n"),
+    explanation: numbered(steps),
     params: { kind: op === "+" ? "add" : "sub", values: { a, b, c, d }, format: "fraction" },
   };
   const candidates = [
-    [a + s * c, b + d], // added tops and bottoms
-    [a + s * c, b * d], // combined tops without rescaling
-    [a * d - s * c * b, D], // wrong operation
-    [-N, D], // sign slip
+    [a + s * c, b + d, "Tops and bottoms were combined separately; the denominators must be made equal first."], // added tops and bottoms
+    [a + s * c, b * d, "The tops were combined without rewriting each fraction over the common denominator."], // combined tops without rescaling
+    [a * d - s * c * b, D, "This uses the opposite operation on the numerators."], // wrong operation
+    [-N, D, "The sign is flipped; check which fraction is larger."], // sign slip
     [top + 1, L],
   ];
   const verb = op === "+" ? "add" : "subtract";
@@ -335,20 +340,20 @@ function genMulDiv(difficulty, rng) {
   const base = {
     prompt: `Work out \`${expr}\`.`,
     tolerance: 0,
-    explanation: steps.join("\n\n"),
+    explanation: numbered(steps),
     params: { kind: op === "×" ? "mul" : "div", values: { a, b, c, d }, format },
   };
   const candidates =
     op === "×"
       ? [
-          [a * d, b * c], // divided instead
-          [a + c, b + d], // added tops and bottoms
+          [a * d, b * c, "This divides instead of multiplying."], // divided instead
+          [a + c, b + d, "Tops and bottoms were added; multiplying means tops × tops and bottoms × bottoms."], // added tops and bottoms
           [a * c, b + d],
           [N + D, D], // one too many wholes
         ]
       : [
-          [a * c, b * d], // forgot to flip
-          [b * c, a * d], // flipped the wrong fraction
+          [a * c, b * d, "The second fraction was not flipped before multiplying."], // forgot to flip
+          [b * c, a * d, "The wrong fraction was flipped: flip the one you divide by."], // flipped the wrong fraction
           [a * c, b * d * 2],
           [N + D, D],
         ];
@@ -424,14 +429,17 @@ function genCompare(difficulty, rng) {
     const answer = strs[best];
     const explanation =
       L <= 120
-        ? [
-            `Put all four over the common denominator ${L}: ${fracs.map(([n, d]) => `\`${n}/${d} = ${(n * L) / d}/${L}\``).join(", ")}.`,
-            `The ${want} numerator is ${(fracs[best][0] * L) / fracs[best][1]}, so the ${want} fraction is **${answer}**.`,
-          ].join("\n\n")
-        : [
-            `Turn each fraction into a decimal: ${fracs.map(([n, d]) => `\`${n}/${d} ≈ ${(n / d).toFixed(4)}\``).join(", ")}.`,
-            `The ${want} is **${answer}**.`,
-          ].join("\n\n");
+        ? numbered([
+            `Find a common denominator: the lowest common multiple of ${[...new Set(fracs.map(([, d]) => d))].join(", ")} is ${L}.`,
+            `Rewrite all four over ${L}: ${fracs.map(([n, d]) => `\`${n}/${d} = ${(n * L) / d}/${L}\``).join(", ")}.`,
+            `Compare the numerators; the ${want} is ${(fracs[best][0] * L) / fracs[best][1]}.`,
+            `So the ${want} fraction is **${answer}**.`,
+          ])
+        : numbered([
+            `The common denominator would be large (${L}), so turn each fraction into a decimal instead (top ÷ bottom).`,
+            `${fracs.map(([n, d]) => `\`${n}/${d} ≈ ${(n / d).toFixed(4)}\``).join(", ")}.`,
+            `The ${want} decimal is ${(fracs[best][0] / fracs[best][1]).toFixed(4)}, so the ${want} fraction is **${answer}**.`,
+          ]);
     const hints = [
       `To compare fractions, put them all over the same denominator (or turn each one into a decimal).`,
       L <= 120
@@ -494,7 +502,7 @@ function genCompare(difficulty, rng) {
     const base = {
       prompt: `Write ${shown} as a fraction.`,
       tolerance: 0,
-      explanation: steps.join("\n\n"),
+      explanation: numbered(steps),
       params: { kind: "to-fraction", values: given, format: "fraction" },
     };
     const candidates = [
@@ -538,9 +546,13 @@ function genCompare(difficulty, rng) {
   const shownAns = fmtAns(exact, rounded);
   const isExact = Math.abs(exact - Number(shownAns)) < 1e-9;
   const tail = isExact ? `= **${shownAns}${pct ? "%" : ""}**` : `≈ ${exact.toFixed(4)}${pct ? "%" : ""}, which rounds to **${shownAns}${pct ? "%" : ""}**`;
-  const explanation = pct
-    ? `Multiply by 100 to get a percent: \`${n}/${d} × 100 = ${100 * n} ÷ ${d}\` ${tail}.`
-    : `A fraction is a division: \`${n}/${d} = ${n} ÷ ${d}\` ${tail}.`;
+  const top0 = pct ? 100 * n : n;
+  const W0 = Math.floor(top0 / d);
+  const explanation = numbered([
+    pct ? `To make a percent, multiply by 100: \`${n}/${d} × 100 = ${100 * n} ÷ ${d}\`.` : `A fraction is a division: \`${n}/${d} = ${n} ÷ ${d}\`.`,
+    `Divide: ${d} goes into ${top0} ${W0} time${W0 === 1 ? "" : "s"}${top0 - W0 * d ? `, remainder ${top0 - W0 * d}; keep dividing after the decimal point` : " exactly"}.`,
+    `${top0} ÷ ${d} ${tail.replace(/^= /, "= ")}.`,
+  ]);
   const round = rounded ? " Round to 2 decimal places." : " Give the exact value.";
   const prompt = pct
     ? `Write \`${n}/${d}\` as a percent. Answer as a number without the % sign, like 37.5.${round}`

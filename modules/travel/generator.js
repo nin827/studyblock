@@ -144,7 +144,11 @@ function genJourney(difficulty, rng) {
         prompt: `A car drives **${d1} km at ${s1} km/h**, ${stop ? `stops for **${stop} min**, ` : ""}then drives **${d2} km at ${s2} km/h**. What is its average speed for the whole trip${stop ? " (including the stop)" : ""}? Round to 1 decimal place, in km/h.`,
         answerType: "number", answer: roundK(avg, 1), tolerance: 0.05,
         given: [{ label: "_d1", value: d1 }, { label: "_s1", value: s1 }, { label: "_d2", value: d2 }, { label: "_s2", value: s2 }, ...(stop ? [{ label: "_stop", value: stop }] : [])],
-        explanation: `Times: ${d1} / ${s1} ${approx(d1 / s1)} h and ${d2} / ${s2} ${approx(d2 / s2)} h${stop ? `, plus ${stop} / 60 ${approx(stop / 60)} h` : ""}; total ${approx(total)} h. Average = total distance ÷ total time = ${d1 + d2} / ${total.toFixed(4)} ≈ ${avg.toFixed(3)}, which rounds to **${roundK(avg, 1).toFixed(1)} km/h**.`,
+        explanation: [
+          `Time for each leg (time = distance ÷ speed): ${d1} / ${s1} ${approx(d1 / s1)} h and ${d2} / ${s2} ${approx(d2 / s2)} h${stop ? `, plus the stop ${stop} / 60 ${approx(stop / 60)} h` : ""}.`,
+          `Total time ${approx(total)} h; total distance ${d1} + ${d2} = ${d1 + d2} km.`,
+          `Average speed = total distance ÷ total time = ${d1 + d2} / ${total.toFixed(4)} ≈ ${avg.toFixed(3)}, which rounds to **${roundK(avg, 1).toFixed(1)} km/h**.`,
+        ],
         hints: ["Average speed is total distance ÷ total time, not the mean of the two speeds.", `Find each leg's time (distance ÷ speed)${stop ? " and add the stop in hours" : ""}.`],
         params: { kind, d1, s1, d2, s2, stop },
       };
@@ -325,7 +329,12 @@ function genFuel(difficulty, rng) {
         prompt: `${n} friends drive to a festival **${d} km** away and back. The car uses **${num(c)} L per 100 km**, fuel is **${cash2(pc / 100)} per litre**${toll ? `, and tolls for the whole trip cost **${cash(toll / 100)}**` : ""}. They split the cost equally. How much does each pay? Round to the nearest cent.`,
         answerType: "number", answer: roundK(exact, 0) / 100, tolerance: 0.005,
         given: [{ label: "_km", value: d }, { label: "_per100", value: c }, { label: "_price", value: pc / 100 }, { label: "_tolls", value: toll / 100 }, { label: "_people", value: n }],
-        explanation: `There and back is ${2 * d} km: ${num((2 * d) / 100)} × ${num(c)} = ${num((2 * d * c) / 100)} L, costing ${approx((2 * d * c * pc) / 10000)} dollars${toll ? `; plus tolls ${cash(toll / 100)}` : ""}. Each: ÷ ${n} ${approx(exact / 100)}, which rounds to **${cash2(roundK(exact, 0) / 100)}**.`,
+        explanation: [
+          `There and back is 2 × ${d} = ${2 * d} km.`,
+          `Litres: ${num((2 * d) / 100)} × ${num(c)} = ${num((2 * d * c) / 100)} L.`,
+          `Fuel cost: litres × price per litre, ${approx((2 * d * c * pc) / 10000)} dollars${toll ? `; plus tolls ${cash(toll / 100)}` : ""}.`,
+          `Share between ${n}: ÷ ${n} ${approx(exact / 100)}, which rounds to **${cash2(roundK(exact, 0) / 100)}** each.`,
+        ],
         hints: ["It's a round trip: double the distance.", `Find the fuel cost, ${toll ? "add the tolls, " : ""}then divide by ${n}.`],
         params: { kind, d, c, pc, toll, n },
       };
@@ -611,11 +620,31 @@ function verifyTimetable(q, ans) {
 
 // =====================================================================
 
+// ---- Worked explanation as a numbered list (≤ 6 steps): one sentence or paragraph per step, no rng ----
+function stepsOf(text) {
+  if (Array.isArray(text)) return text.length < 2 ? text[0] : text.map((t, i) => `${i + 1}. ${t}`).join("\n");
+  if (typeof text !== "string" || /```|^\s*(\d+\.\s|[-*]\s|\|)/m.test(text)) return text;
+  const out = [];
+  for (const para of text.split(/\n{2,}/)) {
+    // split after ". " / "! " / "? " when a new sentence starts, but never inside `code`
+    const parts = para.split(/(`[^`]*`)/).map((seg, i) => (i % 2 ? seg.replace(/\./g, "\u0000") : seg)).join("");
+    for (const s of parts.split(/(?<=[.!?])\s+(?=[A-Z`*(])/)) if (s.trim()) out.push(s.replace(/\u0000/g, ".").trim());
+  }
+  while (out.length > 6) {
+    // merge the shortest neighbouring pair to stay within 6 steps
+    let k = 0, best = Infinity;
+    for (let i = 0; i + 1 < out.length - 1; i++) if (out[i].length + out[i + 1].length < best) { best = out[i].length + out[i + 1].length; k = i; }
+    out.splice(k, 2, out[k] + " " + out[k + 1]);
+  }
+  return out.length < 2 ? out[0] || text : out.map((t, i) => `${i + 1}. ${t}`).join("\n");
+}
+
 export function generate({ subtopic, difficulty, rng }) {
   if (!["easy", "medium", "hard", "expert"].includes(difficulty)) throw new Error(`Unknown difficulty: ${difficulty}`);
   const make = { journeys: genJourney, "fuel-costs": genFuel, timetables: genTimetable }[subtopic];
   if (!make) throw new Error(`Unknown subtopic: ${subtopic}`);
   const q = make(difficulty, rng);
+  q.explanation = stepsOf(q.explanation);
   q.params.sub = subtopic;
   return q;
 }

@@ -20,7 +20,7 @@ export function generate({ subtopic, difficulty, rng }) {
       b = rng.int(range[0], range[1]);
       sym = "+";
       answer = a + b;
-      explanation = `${a} + ${b} = ${answer}`;
+      explanation = difficulty === "easy" ? `${a} + ${b} = ${answer}` : numbered(colAddSteps(a, b, answer));
       break;
     }
     case "subtraction": {
@@ -38,10 +38,18 @@ export function generate({ subtopic, difficulty, rng }) {
         throw new Error(`Unknown difficulty: ${difficulty}`);
       }
       answer = a - b;
-      explanation =
-        answer < 0
-          ? `${b} is bigger than ${a}, so the result is negative: ${a} - ${b} = -(${b} - ${a}) = ${answer}`
-          : `${a} - ${b} = ${answer}`;
+      if (difficulty === "easy") {
+        explanation = answer < 0 ? `${a} - ${b} = -(${b} - ${a}) = ${answer}` : `${a} - ${b} = ${answer}`;
+      } else if (answer < 0) {
+        const steps = colSubSteps(b, a);
+        steps.unshift(`${b} is bigger than ${a}, so the result is negative: work out ${b} - ${a} and put a minus sign in front.`);
+        steps.push(`${a} - ${b} = -(${b} - ${a}) = ${answer}.`);
+        explanation = numbered(steps);
+      } else {
+        const steps = colSubSteps(a, b);
+        steps.push(`${a} - ${b} = ${answer}.`);
+        explanation = numbered(steps);
+      }
       break;
     }
     case "multiplication": {
@@ -64,8 +72,13 @@ export function generate({ subtopic, difficulty, rng }) {
         const ones = b % 10;
         explanation =
           ones === 0
-            ? `${a} × ${b} = ${answer}`
-            : `${a} × ${b} = ${a} × ${tens} + ${a} × ${ones} = ${a * tens} + ${a * ones} = ${answer}`;
+            ? numbered([`Multiply by ${b / 10}, then put a 0 on the end: ${a} × ${b / 10} = ${a * (b / 10)}.`, `${a} × ${b} = ${answer}.`])
+            : numbered([
+                `Split ${b} into ${tens} + ${ones}.`,
+                `Multiply by the tens: ${a} × ${tens} = ${a * tens}.`,
+                `Multiply by the ones: ${a} × ${ones} = ${a * ones}.`,
+                `Add the two parts: ${a * tens} + ${a * ones} = ${answer}.`,
+              ]);
       } else {
         explanation = `${a} × ${b} = ${answer}`;
       }
@@ -79,7 +92,16 @@ export function generate({ subtopic, difficulty, rng }) {
         const q = difficulty === "easy" ? rng.int(1, 10) : rng.int(Math.ceil(100 / b), Math.floor(999 / b));
         a = b * q;
         answer = q;
-        explanation = `${a} ÷ ${b} = ${answer}, because ${answer} × ${b} = ${a}`;
+        const K = 10 * Math.floor(q / 10);
+        explanation =
+          difficulty === "medium" && K >= 10 && K < q
+            ? numbered([
+                `Chunk it: take ${K} lots of ${b} first: ${b} × ${K} = ${b * K}.`,
+                `What is left: ${a} - ${b * K} = ${a - b * K}.`,
+                `${a - b * K} ÷ ${b} = ${q - K}.`,
+                `Add the chunks: ${K} + ${q - K} = ${answer}, so ${a} ÷ ${b} = ${answer}.`,
+              ])
+            : `${a} ÷ ${b} = ${answer}, because ${answer} × ${b} = ${a}`;
       } else if (difficulty === "hard") {
         a = rng.int(100, 9999);
         b = rng.int(3, 99);
@@ -91,7 +113,7 @@ export function generate({ subtopic, difficulty, rng }) {
         answer = round2(a / b);
         tolerance = 0.005;
         rounded = true;
-        explanation = `${a} ÷ ${b} ≈ ${(a / b).toFixed(4)}, which rounds to ${answer.toFixed(2)}`;
+        explanation = longDivSteps(a, b, answer);
       } else {
         throw new Error(`Unknown difficulty: ${difficulty}`);
       }
@@ -116,6 +138,70 @@ export function generate({ subtopic, difficulty, rng }) {
     params: { a, b, op: sym, rounded },
     hints: arithmeticHints(subtopic, difficulty, a, b),
   };
+}
+
+// ---- Worked explanations: written methods as numbered steps (values already drawn, no rng) ----
+
+const numbered = (steps) => steps.map((t, i) => `${i + 1}. ${t}`).join("\n");
+
+function colAddSteps(a, b, total) {
+  const da = digitsOf(a);
+  const db = digitsOf(b);
+  const n = Math.max(da.length, db.length);
+  const steps = [];
+  let carry = 0;
+  for (let i = 0; i < n; i++) {
+    const x = da[i] ?? 0;
+    const y = db[i] ?? 0;
+    const s = x + y + carry;
+    const last = i === n - 1;
+    const txt = `${x} + ${y}${carry ? " + 1 (carried)" : ""} = ${s}`;
+    steps.push(`${cap(PLACES[i])}: ${txt}${s >= 10 && !last ? `, write ${s % 10} and carry 1` : `, write ${s}`}.`);
+    carry = s >= 10 ? 1 : 0;
+  }
+  if (n === 1) return [`${a} + ${b} = ${total}.`];
+  steps[0] = `Column addition, starting at the ones. ${steps[0]}`;
+  steps.push(`${a} + ${b} = ${total}.`);
+  return steps;
+}
+
+function colSubSteps(top, bottom) {
+  const dt = digitsOf(top);
+  const dbm = digitsOf(bottom);
+  const diff = top - bottom;
+  const steps = [];
+  let borrow = 0;
+  for (let i = 0; i < dt.length; i++) {
+    const t = dt[i] - borrow;
+    const d = dbm[i] ?? 0;
+    const lent = borrow ? ` (after lending 1)` : "";
+    if (t >= d) {
+      steps.push(`${cap(PLACES[i])}: ${dt[i]}${lent} - ${d} = ${t - d}.`);
+      borrow = 0;
+    } else {
+      steps.push(`${cap(PLACES[i])}: ${dt[i]}${lent} is less than ${d}, so borrow 1: ${t + 10} - ${d} = ${t + 10 - d}.`);
+      borrow = 1;
+    }
+  }
+  if (diff < 10 && dt.length > 1) return [`Count up from ${bottom} to ${top}, or subtract: ${top} - ${bottom} = ${diff}.`];
+  steps[0] = `Column subtraction, starting at the ones. ${steps[0]}`;
+  return steps;
+}
+
+function longDivSteps(a, b, answer) {
+  const W = Math.floor(a / b);
+  let R = a - W * b;
+  if (R === 0) return `${b} goes into ${a} exactly ${W} times (${b} × ${W} = ${a}), so ${a} ÷ ${b} = ${answer.toFixed(2)}.`;
+  const steps = [`Long division: ${b} goes into ${a} ${W} times (${b} × ${W} = ${W * b}), remainder ${R}.`];
+  const ds = [];
+  for (let k = 0; k < 3; k++) {
+    const d = Math.floor((10 * R) / b);
+    steps.push(`Bring down a 0: ${10 * R} ÷ ${b} = ${d}, remainder ${10 * R - d * b}, so decimal digit ${k + 1} is ${d}.`);
+    R = 10 * R - d * b;
+    ds.push(d);
+  }
+  steps.push(`So ${a} ÷ ${b} = ${W}.${ds.join("")}…; the third decimal digit is ${ds[2]}, so ${ds[2] >= 5 ? "round up" : "round down"} to ${answer.toFixed(2)}.`);
+  return numbered(steps);
 }
 
 // ---- Guided-mode hints: the written/mental method with this question's digits, never the result ----

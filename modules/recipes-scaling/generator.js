@@ -178,7 +178,7 @@ function genScaling(difficulty, rng) {
         prompt: `A recipe for ${dish} for **${s}** people needs **${A} g flour**, **${B} g butter** and **${E} eggs**. You have **${X} g flour**, **${Y} g butter** and **${Z} eggs**. The recipe can be scaled to any whole number of servings. What is the most servings you can make?`,
         answerType: "number", answer: best, tolerance: 0, ...EXACT,
         given: [{ label: "_serves", value: s }, { label: "_flour", value: A }, { label: "_butter", value: B }, { label: "_eggs", value: E }, { label: "_have_flour", value: X }, { label: "_have_butter", value: Y }, { label: "_have_eggs", value: Z }],
-        explanation: `Servings each ingredient allows (have ÷ amount per serving):\n\n${per.map(([n, ps, h, u]) => `- ${n}: ${h}${u ? " " + u : ""} ÷ ${num(ps)} = ${num(h / ps)} → ${Math.floor(h / ps + 1e-9)}`).join("\n")}\n\nThe smallest limits you: **${best}** servings.`,
+        explanation: [`Servings each ingredient allows = have ÷ amount per serving, rounded down.`, ...per.map(([n, ps, h, u]) => `${n}: ${h}${u ? " " + u : ""} ÷ ${num(ps)} = ${num(h / ps)} → ${Math.floor(h / ps + 1e-9)}`), `The smallest limits you: **${best}** servings.`],
         hints: ["Work out each ingredient separately: how many servings would it allow on its own?", "Per serving = recipe amount ÷ the recipe's servings; then divide what you have by that and round down.", "The ingredient that runs out first sets the answer."],
         params: { kind, s, need: [A, B, E], have: [X, Y, Z] },
       };
@@ -403,7 +403,7 @@ function genUnits(difficulty, rng) {
       const n = rng.int(2, 12);
       const what = rng.pick(["vanilla extract", "soy sauce", "lemon juice", "olive oil", "maple syrup"]);
       return { prompt: `Use **1 tablespoon (tbsp) = 3 teaspoons (tsp)** and **1 tsp = 5 mL**. How many millilitres of ${what} are in **${n} tbsp**?`, answerType: "number", answer: 15 * n, tolerance: 0,
-        explanation: `${n} tbsp = ${n} × 3 = ${3 * n} tsp; ${3 * n} × 5 = **${15 * n} mL**.`, hints: ["Change tablespoons into teaspoons first.", "Then change teaspoons into millilitres."], params: { kind, n },
+        explanation: [`Tablespoons to teaspoons: ${n} × 3 = ${3 * n} tsp.`, `Teaspoons to millilitres: ${3 * n} × 5 = **${15 * n} mL**.`], hints: ["Change tablespoons into teaspoons first.", "Then change teaspoons into millilitres."], params: { kind, n },
         ...givenOf(15 * n, [["_tbsp", n], ["_tsp_per_tbsp", 3], ["_ml_per_tsp", 5]]) };
     }
     if (kind === "oz-blocks") {
@@ -421,7 +421,7 @@ function genUnits(difficulty, rng) {
       const c = 5 * rng.int(24, 50);
       const what = rng.pick(BAKES);
       return { prompt: `A recipe for ${what} says to bake at **${c} °C**. What is that in °F? Use **°F = °C × 9 / 5 + 32**.`, answerType: "number", answer: (c * 9) / 5 + 32, tolerance: 0,
-        explanation: `${c} × 9 / 5 = ${(c * 9) / 5}; + 32 = **${(c * 9) / 5 + 32} °F**.`, hints: [`Multiply ${c} by 9 and divide by 5 first.`, "Then add 32."], params: { kind, c },
+        explanation: [`Multiply by 9 and divide by 5: ${c} × 9 / 5 = ${(c * 9) / 5}.`, `Add 32: ${(c * 9) / 5} + 32 = **${(c * 9) / 5 + 32} °F**.`], hints: [`Multiply ${c} by 9 and divide by 5 first.`, "Then add 32."], params: { kind, c },
         ...givenOf((c * 9) / 5 + 32, [["_C", c], ["_offset", 32]]) };
     }
     let f;
@@ -430,7 +430,7 @@ function genUnits(difficulty, rng) {
     const exact = ((f - 32) * 5) / 9;
     const ans = fix(exact, 1);
     return { prompt: `A recipe for ${what} says to bake at **${f} °F**. What is that in °C? Use **°C = (°F − 32) × 5 / 9** and round to the nearest degree.`, answerType: "number", answer: ans, tolerance: 0,
-      explanation: `${f} − 32 = ${f - 32}; × 5 / 9 ≈ ${exact.toFixed(2)}, which rounds to **${ans} °C**.`, hints: [`Subtract 32 from ${f} first.`, "Then multiply by 5 and divide by 9, and round."], params: { kind, f },
+      explanation: [`Subtract 32: ${f} − 32 = ${f - 32}.`, `Multiply by 5 and divide by 9: ${f - 32} × 5 / 9 ≈ ${exact.toFixed(2)}, which rounds to **${ans} °C**.`], hints: [`Subtract 32 from ${f} first.`, "Then multiply by 5 and divide by 9, and round."], params: { kind, f },
       ...givenOf(ans, [["_F", f], ["_offset", 32]]) };
   }
 
@@ -481,7 +481,7 @@ function genUnits(difficulty, rng) {
       const ans = fix(exact, 1);
       return { prompt: `A roast weighs **${lb} lb ${oz} oz**. Use **1 lb = 16 oz** and **1 oz = 28.35 g**. What is its mass in grams? Round to the nearest gram.`, answerType: "number", answer: ans, tolerance: 0,
         given: [{ label: "_lb", value: lb }, { label: "_oz", value: oz }],
-        explanation: `\`_lb * 16 + _oz\` = ${lb} × 16 + ${oz} = ${lb * 16 + oz} oz. × 28.35 = ${num(exact)}, which rounds to **${ans} g**.`,
+        explanation: [`Pounds to ounces: \`_lb * 16 + _oz\` = ${lb} × 16 + ${oz} = ${lb * 16 + oz} oz.`, `Ounces to grams: ${lb * 16 + oz} × 28.35 = ${num(exact)}, which rounds to **${ans} g**.`],
         hints: ["Turn everything into ounces first: pounds × 16, plus the ounces.", "Then multiply by 28.35 and round."], params: { kind, lb, oz } };
     }
     // ml-cups
@@ -536,7 +536,7 @@ function genUnits(difficulty, rng) {
       { id: "c", label: "°C", ask: "The conventional oven temperature in °C, rounded to the nearest degree", answerType: "number", answer: fix(cX, 1), tolerance: 0, hint: `Subtract 32 from ${f} first, then × 5 / 9.` },
       { id: "fan", label: "Fan", ask: "The fan oven setting in °C, rounded to the nearest 5 °C (oven dials go in 5s)", answerType: "number", answer: fix(fanX, 5), tolerance: 0, ...EXACT, hint: "Take 20 off the conventional temperature, then round to the nearest multiple of 5." },
     ],
-    explanation: `(${f} − 32) × 5 / 9 ≈ ${cX.toFixed(2)} → **${fix(cX, 1)} °C**. Fan: ${fix(cX, 1)} − 20 = ${fix(cX, 1) - 20}, nearest 5 → **${fix(fanX, 5)} °C**.`,
+    explanation: [`Subtract 32: ${f} − 32 = ${f - 32}.`, `Multiply by 5 / 9: ${f - 32} × 5 / 9 ≈ ${cX.toFixed(2)} → **${fix(cX, 1)} °C**.`, `Fan oven: ${fix(cX, 1)} − 20 = ${fix(cX, 1) - 20}.`, `Round to the nearest 5: **${fix(fanX, 5)} °C**.`],
     params: { kind, f },
   };
 }
@@ -631,7 +631,7 @@ function genCooking(difficulty, rng) {
         prompt: `Roast ${r.what} for **${r.per} minutes per 500 g, plus ${r.extra} minutes**. How many minutes does a **${num(mass / 1000)} kg** ${r.what} need?`,
         answerType: "number", answer: total, tolerance: 0, ...EXACT,
         given: [{ label: "_grams", value: mass }],
-        explanation: `${num(mass / 1000)} kg = ${mass} g = ${num(mass / 500)} lots of 500 g. ${num(mass / 500)} × ${r.per} = ${(r.per * mass) / 500}; + ${r.extra} = **${total} minutes**.`,
+        explanation: [`Turn the mass into lots of 500 g: ${num(mass / 1000)} kg = ${mass} g = ${num(mass / 500)} lots.`, `Cooking time: ${num(mass / 500)} × ${r.per} = ${(r.per * mass) / 500} min.`, `Add the extra: ${(r.per * mass) / 500} + ${r.extra} = **${total} minutes**.`],
         hints: [`Change kg to g and count the 500 g lots: \`_grams / 500\`.`, `Multiply by ${r.per}, then add the extra ${r.extra} minutes.`],
         params: { kind, per: r.per, unit: 500, extra: r.extra, mass },
       };
@@ -785,11 +785,31 @@ function verifyCooking(q, ans) {
 
 // =====================================================================
 
+// ---- Worked explanation as a numbered list (≤ 6 steps): one sentence or paragraph per step, no rng ----
+function stepsOf(text) {
+  if (Array.isArray(text)) return text.length < 2 ? text[0] : text.map((t, i) => `${i + 1}. ${t}`).join("\n");
+  if (typeof text !== "string" || /```|^\s*(\d+\.\s|[-*]\s|\|)/m.test(text)) return text;
+  const out = [];
+  for (const para of text.split(/\n{2,}/)) {
+    // split after ". " / "! " / "? " when a new sentence starts, but never inside `code`
+    const parts = para.split(/(`[^`]*`)/).map((seg, i) => (i % 2 ? seg.replace(/\./g, "\u0000") : seg)).join("");
+    for (const s of parts.split(/(?<=[.!?])\s+(?=[A-Z`*(])/)) if (s.trim()) out.push(s.replace(/\u0000/g, ".").trim());
+  }
+  while (out.length > 6) {
+    // merge the shortest neighbouring pair to stay within 6 steps
+    let k = 0, best = Infinity;
+    for (let i = 0; i + 1 < out.length - 1; i++) if (out[i].length + out[i + 1].length < best) { best = out[i].length + out[i + 1].length; k = i; }
+    out.splice(k, 2, out[k] + " " + out[k + 1]);
+  }
+  return out.length < 2 ? out[0] || text : out.map((t, i) => `${i + 1}. ${t}`).join("\n");
+}
+
 export function generate({ subtopic, difficulty, rng }) {
   if (!["easy", "medium", "hard", "expert"].includes(difficulty)) throw new Error(`Unknown difficulty: ${difficulty}`);
   const make = { scaling: genScaling, "kitchen-units": genUnits, "cooking-times": genCooking }[subtopic];
   if (!make) throw new Error(`Unknown subtopic: ${subtopic}`);
   const q = make(difficulty, rng);
+  q.explanation = stepsOf(q.explanation);
   for (const k of Object.keys(q)) if (q[k] === undefined) delete q[k];
   q.params.sub = subtopic;
   return q;
