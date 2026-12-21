@@ -206,9 +206,15 @@ function genInputs(rng, tier) {
     const cost = bags * price;
     if (!isEx(cost, 2)) continue;
     const pC = numPart("cost", "Cost", "Cost of the bags ordered ($)", cost, 2, "The number of whole bags times the price of one bag.");
-    return finish(`${base} ${bagTxt} A bag costs **${money(price)}**.`, [pR, pT, pB, pC], `${exR}\n\n${exT}\n\n${exB}\n\n**Cost:** ${bags} × ${money(price)} = **${money(cost)}**.`,
-      "fm-i3", { tier, variant, ha, B, price, ...rateHint }, [...given, ["_bag", B], ["_price", price]],
-      ["Pay for the whole bags, not the exact kilograms.", "Use the rounded-up bag count for the cost."]);
+    // expert: compare with a second bag size (new draws, after every existing one)
+    const B2 = rng.pick([25, 50, 500].filter((x) => x !== B)), price2 = roundTo(B2 * rng.pick([0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2]), 2);
+    const bags2 = Math.ceil(total / B2 - 1e-9), cost2 = bags2 * price2, saving = cost - cost2;
+    if (!fracOk(total / B2) || !isEx(cost2, 2) || Math.abs(saving) < 1) continue;
+    const pS = numPart("saving", "Saving", `Saving from buying ${B2} kg bags (at ${money(price2)} each, whole bags only) instead of the ${B} kg bags ($, negative if it would cost more)`, saving, 2, "Work out the bags and the cost for the other bag size in the same way, then take the difference between the two costs.");
+    return finish(`${base} ${bagTxt} A bag costs **${money(price)}**. The supplier also sells **${B2} kg bags** at **${money(price2)}** each, whole bags only.`, [pR, pB, pC, pS],
+      `${exR}\n\n${exT}\n\n${exB}\n\n**Cost:** ${bags} × ${money(price)} = **${money(cost)}**.\n\n**Other size:** ${commas(total)} ÷ ${B2} = ${f(roundTo(total / B2, 2))}, up to ${bags2} bags × ${money(price2)} = ${money(cost2)}; saving = ${money(cost)} − ${money(cost2)} = **${saving < 0 ? "−" : ""}${money(Math.abs(saving))}**.`,
+      "fm-i3", { tier, variant, ha, B, price, B2, price2, ...rateHint }, [...given, ["_bag", B], ["_price", price], ["_bag2", B2], ["_price2", price2]],
+      ["Pay for the whole bags, not the exact kilograms.", "Do the bags and cost again for the other bag size, then compare."]);
   }
   return tooMany();
 }
@@ -275,9 +281,14 @@ function genLivestock(rng, tier) {
     const q = rng.pick([0.1, 0.12, 0.15, 0.18, 0.2, 0.25]), price = roundTo(B * q, 2), cost = bales * price;
     if (!isEx(cost, 2)) continue;
     const pC = numPart("cost", "Cost", "Cost of the bales bought ($)", cost, 2, "Whole bales times the price of one bale.");
-    return finish(`${base} ${baleTxt} A bale costs **${money(price)}**.`, [pD, pT, pB, pC], `${exD}\n\n${exT}\n\n${exB}\n\n**Cost:** ${bales} × ${money(price)} = **${money(cost)}**.`,
-      "fm-l3", { tier, H, r, D, B, price }, [...given, ["_price", price]],
-      ["You pay for whole bales, not exact kilograms.", "Use the rounded-up bale count for the cost."]);
+    // expert: winter ration (new draw, after every existing one)
+    const r2 = roundTo(r * rng.pick([1.2, 1.25, 1.4, 1.5]), 2), days2raw = (bales * B) / (H * r2);
+    if (!fracOk(days2raw) || !isEx(H * r2, 0)) continue;
+    const days2 = Math.floor(days2raw + 1e-9);
+    const pW = numPart("days2", "Winter days", `In winter each animal eats ${f(r2)} kg a day instead. Whole days the bales you bought would last (round down)`, days2, 0, "Total weight of the bales bought, divided by the herd's winter daily feed; count only complete days.", true);
+    return finish(`${base} ${baleTxt} A bale costs **${money(price)}**.`, [pD, pB, pC, pW], `${exD}\n\n${exT}\n\n${exB}\n\n**Cost:** ${bales} × ${money(price)} = **${money(cost)}**.\n\n**Winter:** ${H} × ${f(r2)} = ${commas(H * r2)} kg a day; ${bales} × ${B} = ${commas(bales * B)} kg ÷ ${commas(H * r2)} = ${f(roundTo(days2raw, 2))}, down to **${days2} days**.`,
+      "fm-l3", { tier, H, r, D, B, price, r2 }, [...given, ["_price", price], ["_winter", r2]],
+      ["You pay for whole bales, not exact kilograms.", "The bales you bought weigh more than the plan needed: divide that weight by the winter daily feed."]);
   }
   return tooMany();
 }
@@ -403,14 +414,17 @@ const ALT = {
   },
   "fm-i1": (p) => { const r = rateOf(p); return { rate: r, total: r * p.ha }; },
   "fm-i2": (p) => { const r = rateOf(p), t = r * p.ha; return { rate: r, total: t, bags: stepCeil(t, p.B) }; },
-  "fm-i3": (p) => { const r = rateOf(p), t = r * p.ha, b = stepCeil(t, p.B); return { rate: r, total: t, bags: b, cost: b * p.price }; },
+  "fm-i3": (p) => {
+    const r = rateOf(p), t = r * p.ha, b = stepCeil(t, p.B), b2 = stepCeil(t, p.B2);
+    return { rate: r, total: t, bags: b, cost: b * p.price, saving: b * p.price - b2 * p.price2 };
+  },
   "fm-i5": (p) => {
     const vol = p.V * p.ha, loads = stepCeil(vol, p.Tk), mins = (p.ha * 60) / p.Wd + (loads - 1) * p.r;
     return { vol, loads, time: mins, ok: YN(mins / 60 <= p.Hw) };
   },
   "fm-l1": (p) => ({ daily: p.r * p.H, tonnes: (p.H * p.r * p.D) / 1000 }),
   "fm-l2": (p) => { const t = p.H * p.r * p.D; return { daily: p.H * p.r, total: t, bales: stepCeil(t, p.B) }; },
-  "fm-l3": (p) => { const t = p.H * p.r * p.D, b = stepCeil(t, p.B); return { daily: p.H * p.r, total: t, bales: b, cost: b * p.price }; },
+  "fm-l3": (p) => { const t = p.H * p.r * p.D, b = stepCeil(t, p.B); return { daily: p.H * p.r, total: t, bales: b, cost: b * p.price, days2: stepFloor(b * p.B, p.H * p.r2) }; },
   "fm-l5": (p) => {
     const usable = p.P * ((p.c * p.u) / 100), daily = p.H * p.inT;
     return { usable, days: stepFloor(usable, daily), short: Math.max(0, p.N * daily - usable), ok: YN(p.P * p.L >= p.H) };

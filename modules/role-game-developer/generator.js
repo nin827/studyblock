@@ -75,22 +75,21 @@ function genMove(rng, tier) {
     if (nearHalf(ms, 1)) continue;
     const L = rng.pick([100, 150, 200, 250, 300, 400, 500, 750, 1000, 1500]);
     if (Math.abs(ms - L) / L < 0.06) continue;
-    const ok = ms <= L;
     const all = {
       sp: numPart("sp", "Speed", "Speed of the character (px per frame)", speed, 2, "Speed is the length of the velocity vector: square each component, add, then take the square root."),
       fr: intPart("fr", "Frames to the wall", "Number of the first frame on which the character is at or past the wall", fr, `Distance to the wall is ${W} − ${x0} px. Divide by the x-velocity and round up, because only whole frames happen.`),
       ms: numPart("ms", "Time", "Time from the start until that frame (ms)", ms, 1, `Each frame lasts 1000 ÷ ${fps} ms. Multiply by your frame count.`),
-      ok: yesNo("ok", "In time?", `The wall-hit effect must start within ${L} ms of the start. Does it?`, ok, "Compare your time in ms with the limit."),
+      ov: numPart("ov", "Overshoot", "How far past the wall the character is on that frame (px)", x0 + fr * vx - W, 2, `On the frame you found the character has moved ${vx} px per frame for that many frames from x = ${x0}. Subtract the wall position from where it ends up.`),
     };
     const ex = {
       sp: `**Speed:** √(${vx}² + ${vy}²) = **${fixed(speed, 2)} px/frame**.`,
       fr: `**Frames:** (${W} − ${x0}) ÷ ${vx} = ${fmt(d, 3)}, rounded up to **${fr}**.`,
       ms: `**Time:** ${fr} ÷ ${fps} × 1000 = **${fixed(ms, 1)} ms**.`,
-      ok: `**Rule:** ${fixed(ms, 1)} ms is ${ok ? "within" : "over"} ${L} ms, so **${ok ? "Yes" : "No"}**.`,
+      ov: `**Overshoot:** ${x0} + ${fr} × ${vx} − ${W} = **${fixed(x0 + fr * vx - W, 2)} px**.`,
     };
-    const ks = keysFor(tier, ["sp", "fr", "ms", "ok"]);
+    const ks = keysFor(tier, ["sp", "fr", "ms", "ov"]);
     return finish(
-      `In a game running at **${fps} fps**, a character starts at x = **${x0} px** and moves with the constant velocity (**${vx}**, **${vy}**) px per frame. A wall stands at x = **${W} px**.${tier === "expert" ? ` The wall-hit effect must start within **${L} ms** of the start.` : ""}`,
+      `In a game running at **${fps} fps**, a character starts at x = **${x0} px** and moves with the constant velocity (**${vx}**, **${vy}**) px per frame. A wall stands at x = **${W} px**.`,
       ks.map((k) => all[k]), ks.map((k) => ex[k]).join("\n\n"), "gd-move", { vx, vy, x0, W, fps, L },
       [["_vx", vx], ["_vy", vy], ["_start", x0], ["_wall", W], ["_fps", fps]],
       ["Treat the two velocity components separately: x decides when the wall is reached, and both give the speed.", "The wall is reached on a whole frame, so round the frame count up before converting to time."],
@@ -173,24 +172,27 @@ function genLoot(rng, tier) {
     if (Math.abs(pa - target) < 3) continue;
     if (tier === "expert" && (Math.abs(saving - X) < 3 || saving < 4)) continue;
     const useSave = tier === "expert";
+    // hard: chance of at least two rares (new part; the redraw is hard-only)
+    const two = 100 * (1 - q ** n - n * (p / 100) * q ** (n - 1));
+    if (tier === "hard" && (nearHalf(two, 1) || two < 5 || two > 95)) continue;
     const all = {
       pa: numPart("pa", "At least one", `Chance of at least one rare in ${n} pulls (%)`, pa, 1, "It is easier to find the chance of no rare at all: (1 − p) multiplied by itself once per pull. Then take that away from 1."),
       e: numPart("e", "Expected pulls", "Expected number of pulls to the first rare", e, 1, "The expected wait for an event of chance p is 1 ÷ p (use p as a fraction, or 100 ÷ the percentage)."),
       ep: numPart("ep", "With pity", `Expected pulls to the first rare when a pity cap guarantees one on pull ${H}`, ep, 1, `The wait only counts pulls 1 to ${H}. Sum the chances that the item has not dropped yet before each of those pulls, or use (1 − (1 − p)^${H}) ÷ p.`),
-      okT: yesNo("ok", "Target met?", `The design target is at least ${target}% for ${n} pulls. Is it met?`, okT, "Compare your percentage with the target."),
+      two: numPart("two", "At least two", `Chance of at least two rares in ${n} pulls (%)`, two, 1, "At least two means not none and not exactly one. P(none) = (1 − p)^n; P(exactly one) = n × p × (1 − p)^(n − 1), with p as a fraction. Take both away from 1."),
       okS: yesNo("ok", "Cap worth it?", `The team wants the pity cap to cut the expected pulls by at least ${X}%. Does it?`, okS, "Work out the saving as (expected without cap − expected with cap) ÷ expected without cap."),
     };
     const ex = {
       pa: `**At least one:** 1 − ${fmt(q, 3)}^${n} = **${fixed(pa, 1)}%**.`,
       e: `**Expected pulls:** 100 ÷ ${p} = **${fixed(e, 1)}**.`,
       ep: `**With pity:** (1 − ${fmt(q, 3)}^${H}) ÷ ${fmt(p / 100, 3)} = **${fixed(ep, 1)}**.`,
-      okT: `**Target:** ${fixed(pa, 1)}% is ${okT ? "at least" : "below"} ${target}%, so **${okT ? "Yes" : "No"}**.`,
+      two: `**At least two:** 1 − ${fmt(q, 3)}^${n} − ${n} × ${fmt(p / 100, 3)} × ${fmt(q, 3)}^${n - 1} = **${fixed(two, 1)}%**.`,
       okS: `**Cap:** the saving is (${fixed(e, 1)} − ${fixed(ep, 1)}) ÷ ${fixed(e, 1)} = ${fmt(saving, 1)}%, which is ${okS ? "at least" : "below"} ${X}%, so **${okS ? "Yes" : "No"}**.`,
     };
-    const order = tier === "medium" ? ["pa", "e"] : tier === "hard" ? ["pa", "e", "okT"] : ["pa", "e", "ep", "okS"];
+    const order = tier === "medium" ? ["pa", "e"] : tier === "hard" ? ["pa", "e", "two"] : ["pa", "e", "ep", "okS"];
     // the Yes/No on the saving must not flip when computed from the rounded answers
     if (useSave && (roundTo(e, 1) - roundTo(ep, 1)) / roundTo(e, 1) * 100 >= X !== okS) continue;
-    const given = [["_p", p], ["_pulls", n]].concat(tier === "hard" ? [["_target", target]] : []).concat(useSave ? [["_cap", H], ["_saving", X]] : []);
+    const given = [["_p", p], ["_pulls", n]].concat(useSave ? [["_cap", H], ["_saving", X]] : []);
     return finish(
       `A loot box drops a rare item with a chance of **${p}%** on every pull, and pulls are independent.${tier === "hard" ? ` A player opens **${n}** boxes.` : ` A player opens **${n}** boxes.`}${useSave ? ` A pity rule guarantees a rare on pull **${H}** if none has dropped before.` : ""}`,
       order.map((k) => all[k]), order.map((k) => ex[k]).join("\n\n"), "gd-loot", { p, n, H, target, X, tier },
@@ -269,25 +271,27 @@ function genXp(rng, tier) {
     if (hr < 0.5 || hr > 80 || nearHalf(hr, 1)) continue;
     const H = rng.pick([2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 24, 30, 40, 48]);
     if (Math.abs(hr - H) / H < 0.08) continue;
-    const ok = hr <= H;
+    const Bst = tier === "expert" ? rng.pick([10, 20, 25, 50]) : 0; // booster: new expert-only draw
+    const hrB = tot / (rate * (1 + Bst / 100)), saved = hr - hrB;
+    if (tier === "expert" && (nearHalf(saved, 1) || saved < 0.5 || Math.abs(roundTo(hr, 1) - roundTo(hrB, 1) - roundTo(saved, 1)) > 0.01)) continue;
     const genre = tier === "medium" ? rng.pick(GENRES) : "a game";
     const all = {
       c: intPart("c", "Level cost", `XP needed for level ${L} alone`, roundTo(cost, 0), `Each level costs ${cv.r} times the one before. Level 1 costs ${b}, so level L costs ${b} × ${cv.r}^(L − 1).`),
       t: intPart("t", "Total XP", `Total XP needed to reach level ${L} from the start`, roundTo(tot, 0), `Add the costs of levels 1 to ${L}: a geometric series with first term ${b} and ratio ${cv.r}. Sum = first × (rⁿ − 1) ÷ (r − 1).`),
       h: numPart("h", "Hours", `Hours of play to reach level ${L} at ${rate} XP per hour`, hr, 1, "Hours = total XP ÷ XP earned per hour."),
-      ok: yesNo("ok", "Within budget?", `The designers want level ${L} reached within ${H} hours. Is it?`, ok, "Compare your hours with the target."),
+      sv: numPart("sv", "Hours saved", `Hours saved by a booster that adds ${Bst}% to the XP earned per hour`, saved, 1, "With the booster the XP per hour is the old rate times (1 + the booster as a fraction). Work out the hours again at that rate and subtract from the hours without it."),
     };
     const ex = {
       c: `**Level cost:** ${b} × ${cv.r}^${L - 1} = **${roundTo(cost, 0)} XP**.`,
       t: `**Total:** ${b} × (${cv.r}^${L} − 1) ÷ (${cv.r} − 1) = **${roundTo(tot, 0)} XP**.`,
       h: `**Hours:** ${roundTo(tot, 0)} ÷ ${rate} = **${fixed(hr, 1)} h**.`,
-      ok: `**Target:** ${fixed(hr, 1)} h is ${ok ? "within" : "over"} ${H} h, so **${ok ? "Yes" : "No"}**.`,
+      sv: `**Booster:** ${rate} × ${fmt(1 + Bst / 100, 2)} = ${fmt(rate * (1 + Bst / 100), 2)} XP per hour; ${roundTo(tot, 0)} ÷ ${fmt(rate * (1 + Bst / 100), 2)} = ${fixed(hrB, 2)} h; saved = ${fixed(hr, 2)} − ${fixed(hrB, 2)} = **${fixed(saved, 1)} h**.`,
     };
-    const ks = keysFor(tier, ["c", "t", "h", "ok"]);
+    const ks = keysFor(tier, ["c", "t", "h", "sv"]);
     return finish(
-      `${genre[0].toUpperCase() + genre.slice(1)} levels up on a geometric curve: level 1 needs **${b} XP**, and every later level needs **${cv.r} times** the XP of the level before.${tier !== "medium" ? ` A player earns **${rate} XP per hour**.` : ""}${tier === "expert" ? ` The target is level **${L}** within **${H} hours**.` : ""} Look at level **${L}**.`,
-      ks.map((k) => all[k]), ks.map((k) => ex[k]).join("\n\n"), "gd-xp", { r: cv.r, b, L, rate, H },
-      [["_base", b], ["_ratio", cv.r], ["_level", L]].concat(tier === "medium" ? [] : [["_rate", rate]]).concat(tier === "expert" ? [["_hours", H]] : []),
+      `${genre[0].toUpperCase() + genre.slice(1)} levels up on a geometric curve: level 1 needs **${b} XP**, and every later level needs **${cv.r} times** the XP of the level before.${tier !== "medium" ? ` A player earns **${rate} XP per hour**.` : ""}${tier === "expert" ? ` A booster adds **${Bst}%** to the XP earned per hour.` : ""} Look at level **${L}**.`,
+      ks.map((k) => all[k]), ks.map((k) => ex[k]).join("\n\n"), "gd-xp", { r: cv.r, b, L, rate, H, Bst },
+      [["_base", b], ["_ratio", cv.r], ["_level", L]].concat(tier === "medium" ? [] : [["_rate", rate]]).concat(tier === "expert" ? [["_boost", Bst]] : []),
       ["Each level multiplies the previous cost by the same ratio, so powers appear.", "The total to reach a level is a sum of all the level costs up to it."],
     );
   }
@@ -472,7 +476,7 @@ const ALT = {
     let x = p.x0, fr = 0;
     while (x < p.W && fr < 100000) { x += p.vx; fr++; if (Math.abs(x - p.W) < 1e-9) break; }
     const ms = (fr / p.fps) * 1000;
-    return { sp: Math.sqrt(p.vx * p.vx + p.vy * p.vy), fr, ms, ok: YN(ms <= p.L) };
+    return { sp: Math.sqrt(p.vx * p.vx + p.vy * p.vy), fr, ms, ov: x - p.W };
   },
   "gd-moveback": (p) => {
     const vx = (p.W - p.x0) / p.F;
@@ -492,7 +496,11 @@ const ALT = {
     for (let k = 0; k < p.H; k++) { ep += s; s *= q; }
     const pa = (1 - none) * 100;
     const out = { pa, e, ep };
-    if (p.tier === "hard") out.ok = YN(pa >= p.target);
+    if (p.tier === "hard") { // distribution built pull by pull: P(0 rares), P(1 rare)
+      let p0 = 1, p1 = 0;
+      for (let i = 0; i < p.n; i++) { p1 = p1 * q + p0 * (p.p / 100); p0 *= q; }
+      out.two = (1 - p0 - p1) * 100;
+    }
     if (p.tier === "expert") out.ok = YN(((e - ep) / e) * 100 >= p.X);
     return out;
   },
@@ -509,7 +517,7 @@ const ALT = {
     let c = p.b, tot = 0;
     for (let l = 1; l <= p.L; l++) { tot += c; if (l < p.L) c *= p.r; }
     const hr = tot / p.rate;
-    return { c, t: tot, h: hr, ok: YN(hr <= p.H) };
+    return { c, t: tot, h: hr, sv: hr - tot / (p.rate * (1 + p.Bst / 100)) };
   },
   "gd-xpback": (p) => {
     let c = p.b, tot = 0, lv = 0;

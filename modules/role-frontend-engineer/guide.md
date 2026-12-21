@@ -13,6 +13,8 @@ Container = share % × window width. Card width in px = rem × pixels per rem. A
 
 For a grid of k columns and gutters g: column = (width − (k − 1) × g) ÷ k. A panel over s columns = s × column + (s − 1) × g. Pixels ÷ pixels per rem = rem. An image fits if the panel is at least as wide.
 
+Widest gap for one more card: (n + 1) cards have n gaps, so gap = (container − (n + 1) × card) ÷ n, rounded down. In a narrower window, only the container changes; the card size stays, so recount the cards per row and the rows.
+
 ## Page weight and load time
 
 Page weight = number of images × size + scripts (and any other files). Compression of c% leaves (100 − c)% of the images. 1 KB = 1000 bytes = 8000 bits, and M Mbps = M × 1,000,000 bits a second, so time (s) = KB × 8000 ÷ (M × 1,000,000).

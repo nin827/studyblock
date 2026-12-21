@@ -155,19 +155,24 @@ function genElas(rng, tier) {
     const pE = numPart("elast", "Elasticity", "Price elasticity of demand (midpoint method)", E, 2, "Percentage change in quantity = ΔQ ÷ average Q; percentage change in price = ΔP ÷ average P. Divide the first by the second and drop the sign.");
     const pRev = numPart("rev", "Revenue change", "Change in weekly revenue ($, negative if it fell)", R2 - R1, 0, `Revenue = price × quantity, before (${money(P1)} × ${commas(Q1)}) and after. Subtract.`);
     const pPct = numPart("revpct", "Revenue change %", "Change in revenue (%)", pct, 1, "Revenue change ÷ the old revenue × 100.");
-    const pKind = choicePart("kind", "Elastic or inelastic?", "Is demand elastic or inelastic over this range?", ["Elastic", "Inelastic"], elastic ? "Elastic" : "Inelastic", "Compare your elasticity with 1.");
+    // Hard: predict the next step with the elasticity rounded to 2 dp (simple percentage method).
+    const E2 = roundTo(E, 2);
+    const Q3raw = Q2 * (1 - (E2 * d) / P2);
+    if (tier === "hard" && (Q3raw < Q2 * 0.25 || nearHalf(Q3raw, 0, 0.08) || P2 + d < 2)) continue;
+    const pQ3 = numPart("q3", "Next step", `Predicted weekly sales if the price then moves by the same step again, to ${money(P2 + d)} (whole units)`, Q3raw, 0, `Percentage change in price = step ÷ the current price ${money(P2)}; quantity changes by elasticity (2 dp) × that, in the opposite direction. Apply it to the current ${commas(Q2)} units.`);
     const pCall = choicePart("call", "Pricing call", "To lift revenue further, what should the firm do next?", ["Raise price", "Cut price"], elastic ? "Cut price" : "Raise price", "Use the stated rule: which side of 1 is the elasticity on?");
-    const all = tier === "medium" ? [pE, pRev] : tier === "hard" ? [pE, pRev, pKind] : [pE, pRev, pPct, pCall];
+    const all = tier === "medium" ? [pE, pRev] : tier === "hard" ? [pE, pRev, pQ3] : [pE, pRev, pPct, pCall];
     const ex = [
       `**Elasticity:** %ΔQ = ${commas(dqAbs)} ÷ ${fixed((Q1 + Q2) / 2, 1)} = ${fixed((dqAbs / ((Q1 + Q2) / 2)) * 100, 2)}%; %ΔP = ${Math.abs(d)} ÷ ${fixed((P1 + P2) / 2, 1)} = ${fixed((Math.abs(d) / ((P1 + P2) / 2)) * 100, 2)}%; ratio = **${fixed(E, 2)}**.`,
       `**Revenue:** ${money(P1)} × ${commas(Q1)} = ${money(R1)}; ${money(P2)} × ${commas(Q2)} = ${money(R2)}; change **${R2 - R1 > 0 ? "" : "−"}${money(Math.abs(R2 - R1))}**.`,
       `**Revenue %:** ${commas(R2 - R1)} ÷ ${commas(R1)} × 100 = **${fixed(pct, 1)}%**.`,
+      `**Next step:** price change ${signed(d)} ÷ ${P2} = ${fixed((d / P2) * 100, 2)}%; quantity changes by ${fixed(E2, 2)} × that in the opposite direction, so ${commas(Q2)} × (1 − ${fixed(E2, 2)} × ${signed(d)} ÷ ${P2}) = **${commas(roundTo(Q3raw, 0))}**.`,
       `**Kind:** ${fixed(E, 2)} is ${elastic ? "above" : "below"} 1, so demand is **${elastic ? "Elastic" : "Inelastic"}**; the call is **${elastic ? "Cut price" : "Raise price"}**.`,
     ];
-    const text = (tier === "medium" ? [ex[0], ex[1]] : tier === "hard" ? [ex[0], ex[1], ex[3]] : ex).join("\n\n");
+    const text = (tier === "medium" ? [ex[0], ex[1]] : tier === "hard" ? [ex[0], ex[1], ex[3]] : [ex[0], ex[1], ex[2], ex[4]]).join("\n\n");
     return finish(
-      `These figures are made up for practice. A firm ${d > 0 ? "raised" : "cut"} the price of a product from **${money(P1)}** to **${money(P2)}**, and weekly sales went from **${commas(Q1)}** to **${commas(Q2)}** units. ${ELAS_RULE}${n >= 4 ? ` ${PRICE_RULE}` : ""}`,
-      all.slice(0, n), text, "ec-elas", { tier, P1, P2, Q1, Q2 }, [["_p1", P1], ["_p2", P2], ["_q1", Q1], ["_q2", Q2]],
+      `These figures are made up for practice. A firm ${d > 0 ? "raised" : "cut"} the price of a product from **${money(P1)}** to **${money(P2)}**, and weekly sales went from **${commas(Q1)}** to **${commas(Q2)}** units. ${ELAS_RULE}${tier === "hard" ? " For the next step use the simple percentage method: the % change in quantity = elasticity (rounded to 2 decimal places) × the % change in price, in the opposite direction, with the % change in price taken on the current price." : ""}${n >= 4 ? ` ${PRICE_RULE}` : ""}`,
+      all.slice(0, n), text, "ec-elas", { tier, P1, P2, Q1, Q2, d }, [["_p1", P1], ["_p2", P2], ["_q1", Q1], ["_q2", Q2]],
       ["Both percentage changes use the average of the two values as the base.", "Revenue is price times quantity, so work it out before and after."],
     );
   }
@@ -236,17 +241,20 @@ function genTax(rng, tier) {
     const pP = numPart("pbuy", "Buyers' price", "Price buyers pay after the tax ($)", Pb, 2, `Buyers pay P and sellers keep P − ${t}. Set demand equal to supply with sellers' price P − ${t}, and solve for P.`);
     const pQ = numPart("qty", "Quantity", "Quantity traded after the tax (units)", Qt, 0, "Put the new buyers' price into the demand curve.");
     const pR = numPart("rev", "Tax revenue", "Tax revenue ($)", rev, 0, `Revenue = tax per unit × quantity traded after the tax (${money(t)} per unit).`);
+    const dwl = 0.5 * t * dQ;
+    const pD = numPart("dwl", "Deadweight loss", "Deadweight loss of the tax, ½ × tax per unit × fall in quantity traded ($)", dwl, 2, "Fall in quantity = the quantity before the tax (put the old price into either curve) minus your quantity after it. Half of the tax per unit times that fall.");
     const pS = numPart("share", "Buyers' share", "Share of the tax borne by buyers (%)", share, 1, "Buyers' burden = (new price they pay − old price) ÷ the tax per unit × 100.");
-    const all = tier === "medium" ? [pP, pQ] : tier === "hard" ? [pP, pQ, pR] : [pP, pQ, pR, pS];
+    const all = tier === "medium" ? [pP, pQ] : tier === "hard" ? [pP, pQ, pS] : [pP, pQ, pS, pD];
     const ex = [
       `**Buyers' price:** demand ${A} − ${b}P = supply ${c} + ${s}(P − ${t}); so ${A - c + s * t} = ${b + s}P and P = **${fixed(Pb, 2)}** (before the tax it was ${Ps}).`,
       `**Quantity:** ${A} − ${b} × ${fixed(Pb, 2)} = **${Qt}**.`,
       `**Tax revenue:** ${t} × ${Qt} = **${money(rev)}**.`,
       `**Buyers' share:** (${fixed(Pb, 2)} − ${Ps}) ÷ ${t} × 100 = **${fixed(share, 1)}%**.`,
+      `**Deadweight loss:** ½ × ${t} × (${Qs} − ${Qt}) = **${money(fixed(dwl, 2))}**.`,
     ];
-    const text = (tier === "medium" ? [ex[0], ex[1]] : tier === "hard" ? [ex[0], ex[1], ex[2]] : ex).join("\n\n");
+    const text = (tier === "medium" ? [ex[0], ex[1]] : tier === "hard" ? [ex[0], ex[1], ex[3]] : [ex[0], ex[1], ex[3], ex[4]]).join("\n\n");
     return finish(
-      `These figures are made up for practice. A market has demand **Qd = ${A} − ${cf(b)}P** and supply **Qs = ${c} + ${cf(s)}P** (P in $, quantities in units). The government puts a tax of **${money(t)} per unit** on sellers, so buyers pay P and sellers keep P − ${t}. Before the tax the market cleared at P = ${Ps}.`,
+      `These figures are made up for practice. A market has demand **Qd = ${A} − ${cf(b)}P** and supply **Qs = ${c} + ${cf(s)}P** (P in $, quantities in units). The government puts a tax of **${money(t)} per unit** on sellers, so buyers pay P and sellers keep P − ${t}. Before the tax the market cleared at P = ${Ps}.${n >= 4 ? " Deadweight loss = ½ × the tax per unit × the fall in quantity traded." : ""}`,
       all.slice(0, n), text, "ec-tax", { tier, A, b, c, s, t, Ps }, [["_tax", t], ["_pold", Ps]],
       ["The tax moves the supply curve: sellers supply Qs at the price they keep, P − tax.", "After the tax, one price (what buyers pay) clears the market."],
     );
@@ -414,7 +422,8 @@ const ALT = {
     const pm = (p.P1 + p.P2) / 2, qm = (p.Q1 + p.Q2) / 2;
     const E = Math.abs(((p.Q2 - p.Q1) / qm) / ((p.P2 - p.P1) / pm));
     const dr = p.P2 * p.Q2 - p.P1 * p.Q1;
-    return { elast: E, rev: dr, revpct: (dr / (p.P1 * p.Q1)) * 100, kind: E > 1 ? "Elastic" : "Inelastic", call: E > 1 ? "Cut price" : "Raise price" };
+    return { elast: E, rev: dr, revpct: (dr / (p.P1 * p.Q1)) * 100, kind: E > 1 ? "Elastic" : "Inelastic", call: E > 1 ? "Cut price" : "Raise price",
+      q3: p.Q2 + (p.Q2 * (-(Math.round(E * 100) / 100) * ((p.d / p.P2) * 100))) / 100 };
   },
   "ec-elasback": (p) => {
     const E = p.E10 / 10, pm = (p.P1 + p.P2) / 2;
@@ -428,7 +437,8 @@ const ALT = {
   "ec-tax": (p) => {
     const pb = (p.A - p.c + p.s * p.t) / (p.b + p.s);
     const q = p.A - p.b * pb;
-    return { pbuy: pb, qty: q, rev: p.t * q, share: ((pb - p.Ps) / p.t) * 100 };
+    const q0 = p.c + p.s * p.Ps; // quantity before the tax (the market cleared at Ps)
+    return { pbuy: pb, qty: q, rev: p.t * q, share: ((pb - p.Ps) / p.t) * 100, dwl: (p.t * (q0 - q)) / 2 };
   },
   "ec-taxback": (p) => {
     const dp = (p.Qs - p.Qt) / p.b, pb = p.Ps + dp;

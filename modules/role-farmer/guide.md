@@ -19,11 +19,15 @@ Fertiliser: product per hectare = nitrogen target ÷ the nitrogen fraction (perc
 
 Sprayer: mix = hectares × litres per hectare; loads = mix ÷ tank size, rounded up. Time = hectares ÷ hectares per hour × 60 minutes, plus the refill stops (one fewer than the loads). Compare with the window in minutes.
 
+To compare two bag sizes, work out bags and cost for each size (round up the bags each time), then subtract.
+
 ## Livestock feed and grazing
 
 Daily feed = animals × ration. Total = daily × days; ÷ 1000 for tonnes. Bales = total ÷ bale weight, rounded up; cost = whole bales × price.
 
 Grazing: usable grass = hectares × cover per hectare × usable %. Days it lasts = usable ÷ daily intake, whole days only (round down). Feed to buy = daily intake × planned days − usable grass. Stocking rate = animals ÷ hectares; within the limit means at or below it.
+
+To see how long the feed you bought lasts at a different ration, use the weight of the whole bales bought (not the exact need) divided by the new daily feed; count whole days.
 
 ## Crop gross margin
 

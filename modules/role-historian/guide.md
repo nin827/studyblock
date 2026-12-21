@@ -32,3 +32,5 @@ Galleries and rooms use the year ranges in the question. BC years are always bef
 Order by year, not by the size of the number: 490 BC comes before 44 BC. The span is the earliest to the latest year.
 
 On the wall, distance in cm = years apart ÷ years per cm. To find the scale, divide the years between two dated objects by the centimetres between them. To read a marker's year, multiply its distance from a dated object by the scale and move forward (right) or back (left) from that object's year.
+
+To choose a scale for a panel: the length is the span in years ÷ years per cm. The most detailed scale is the smallest number of years per cm whose length still fits the panel.

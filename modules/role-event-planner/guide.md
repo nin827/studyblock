@@ -16,6 +16,8 @@ For the capacity, take any head table's area off the room first, then count whol
 
 With tables of 10 and 8: as many full tables of 10 as possible, then the leftover guests ÷ 8 rounded up. A dance floor is its area per guest × guests.
 
+A head table is full and is not one of the round tables: take its guests off before dividing by the seats per table.
+
 ## The run-of-show
 
 Total length = item lengths added + one buffer for each gap (one fewer than the items). Finish = start + total. Latest start = curfew − total.
@@ -37,3 +39,5 @@ Coaches = guests ÷ seats, rounded up; empty seats = coaches × seats − guests
 The last departure is at the first departure + (trips − 1) × round trip, and the last arrival adds one drive. With several buses, share the trips out (round up for the busiest bus).
 
 For a deadline: the latest departure is the deadline − the one-way drive. Count departures at the first time and every round trip after, up to that latest one; buses needed = trips ÷ trips per bus, rounded up. Cost = buses × fee.
+
+Seats kept for staff are not available to guests: use the seats left for guests when you count coaches and empty seats.

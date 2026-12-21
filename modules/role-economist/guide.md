@@ -31,6 +31,10 @@ Tax revenue = t × new quantity. Buyers' share of the tax = (rise in price buyer
 
 Backwards: change in quantity ÷ demand slope = rise in the price buyers pay.
 
+Deadweight loss = ½ × tax per unit × the fall in quantity traded (quantity before the tax minus after).
+
+To predict the next price step with the simple percentage method: % change in quantity = −elasticity (2 dp) × % change in price, taken on the current price.
+
 ## Growth and doubling time
 
 Size after t years = start × (1 + rate)^t. GDP per person = GDP ÷ population. Per-person growth ≈ (1 + g) ÷ (1 + n) − 1.

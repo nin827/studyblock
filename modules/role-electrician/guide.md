@@ -19,11 +19,15 @@ Choose by current rating first: the smallest cable whose rating is at least the 
 
 To work backwards, largest drop = limit % × supply ÷ 100, and largest mV/A/m = largest drop × 1000 ÷ (current × length). A cable must pass both the rating test and the mV/A/m test.
 
+With a percentage limit, turn it into volts (limit × supply ÷ 100), then into the largest allowed mV/A/m = volts × 1000 ÷ (current × length). The cable must pass both the rating and that figure.
+
 ## Resistor networks and faults
 
 In series, resistances add. For two in parallel, R = (R2 × R3) ÷ (R2 + R3), or add the reciprocals. Treat a parallel pair as one resistor in the series chain, then use I = V ÷ R. The same p.d. is across both branches of a pair, so each branch current = that p.d. ÷ the branch resistance. Power P = I² × R or V × I.
 
 To find a fault, turn the measured current into a resistance (R = V ÷ I). An open-circuit branch leaves only the other branch; a short across a part removes that part. Match the resistance to the fault that gives it.
+
+If one branch of a parallel pair opens, only the other branch is left: the circuit becomes R1 and that resistor in series.
 
 ## Running cost and payback
 

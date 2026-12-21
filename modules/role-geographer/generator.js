@@ -83,22 +83,21 @@ function genScale(rng, tier) {
         numPart("km", "Real distance", "Real distance from the start to the viewpoint (km)", km, 0, `On a 1 : ${commas(n)} map, 1 cm stands for ${commas(n)} cm on the ground. Multiply the map length, then convert cm to km (100 000 cm = 1 km).`),
         numPart("out", "Walking time out", "Walking time to the viewpoint (minutes)", out, 0, `Time = distance ÷ speed, in hours; multiply by 60 for minutes. The pace is ${v} km/h.`),
       ];
-      let sunset = 0, ok = false;
       if (!med) parts.push(timePart("back", "Back at start", "Time back at the start", retTime, back === v ? "Add the walk out, the stay and the walk back to the start time (same pace both ways)." : `Add the walk out, the stay, and the walk back (at ${back} km/h) to the start time.`));
+      let avg = 0;
       if (tier === "expert") {
-        const delta = rng.pick([-40, -25, -10, 10, 25, 40]);
-        sunset = retTime + delta;
-        ok = retTime <= sunset;
-        parts.push(yesNo("dark", "Before sunset?", `Sunset is at **${hhmm(sunset)}**. Is the walker back at the start before sunset?`, ok, "Compare your return time with the sunset time."));
+        avg = (2 * km) / (total / 60);
+        if (nearHalf(avg, 1, 0.08)) continue;
+        parts.push(numPart("avg", "Average speed", "Average speed over the whole trip, there and back including the stay at the viewpoint (km/h)", avg, 1, "Total distance is the way out plus the way back. Total time is the walk out, the stay and the walk back, in hours.", false));
       }
       const exBack = `**Back at the start:** ${hhmm(dep)} + ${out} min out + ${S} min stay + ${ret} min back = ${hhmm(dep)} + ${total} min = **${hhmm(retTime)}**.`;
-      const exDark = tier === "expert" ? `**Before sunset:** ${hhmm(retTime)} is ${ok ? "no later than" : "after"} ${hhmm(sunset)}, so **${ok ? "Yes" : "No"}**.` : "";
+      const exDark = tier === "expert" ? `**Average speed:** distance 2 × ${km} = ${2 * km} km; time ${out} + ${S} + ${ret} = ${total} min = ${roundTo(total / 60, 3)} h; ${2 * km} ÷ ${roundTo(total / 60, 3)} = **${roundTo(avg, 1).toFixed(1)} km/h**.` : "";
       const ex = [exKm, exOut, !med ? exBack : "", exDark].filter(Boolean).join("\n\n");
       const paceTxt = back === v ? `The walker's pace is **${v} km/h**.` : `The walker's pace is **${v} km/h** on the way out and **${back} km/h** on the way back.`;
       const stay = med ? "" : ` The walker stays **${S} minutes** at the viewpoint.`;
       return finish(
         `A footpath on a map (scale ${scaleTxt}) measures **${cm} cm** from the start to a viewpoint. ${paceTxt}${stay}${med ? "" : ` The walk begins at **${hhmm(dep)}** and the times are 24-hour.`}`,
-        parts.slice(0, TIER_PARTS[tier]), ex, "geo-scale", { tier, n, cm, v, back, S, dep, sunset }, given.concat(med ? [] : [["_stay", S]]),
+        parts.slice(0, TIER_PARTS[tier]), ex, "geo-scale", { tier, n, cm, v, back, S, dep }, given.concat(med ? [] : [["_stay", S]]),
         ["Convert map length to ground distance first, then distance to time.", "Work in minutes for the clock times."],
       );
     }
@@ -432,10 +431,10 @@ function genClimate(rng, tier) {
       ];
       let exs = [exRange, exTotal];
       if (tier === "hard") {
-        const others = shuffled(rng, MONTHS3.filter((m, j) => j !== driestIdx)).slice(0, 3);
-        const choices = shuffled(rng, others.concat([MONTHS3[driestIdx]]));
-        parts.push({ id: "dry", label: "Driest month", ask: "Which month is the driest?", answerType: "choice", answer: MONTHS3[driestIdx], choices, hint: "Look down the rainfall column for the smallest value." });
-        exs.push(`**Driest month:** the smallest rainfall is ${P[driestIdx]} mm, in **${MONTHS3[driestIdx]}**.`);
+        const sm = P[5] + P[6] + P[7], share = (sm / total) * 100;
+        if (nearHalf(share, 1, 0.08)) continue;
+        parts.push(numPart("summer", "Summer share", "Share of the annual rainfall that falls in June, July and August together (%)", share, 1, "Add the June, July and August figures, divide by the annual total, and multiply by 100.", false));
+        exs.push(`**Summer share:** (${P[5]} + ${P[6]} + ${P[7]}) ÷ ${commas(total)} × 100 = ${sm} ÷ ${commas(total)} × 100 = **${roundTo(share, 1).toFixed(1)}%**.`);
       }
       let mTxt = "";
       if (tier === "expert") {
@@ -524,7 +523,7 @@ const ALT = {
     const out = Math.round((km / p.v) * 60), ret = Math.round((km / p.back) * 60);
     const stay = p.tier === "medium" ? 0 : p.S;
     const backAt = p.dep + out + stay + ret;
-    return { km, out, back: backAt, dark: YN(backAt <= p.sunset) };
+    return { km, out, back: backAt, avg: (2 * km) / ((out + stay + ret) / 60) };
   },
   "geo-scalenow": (p) => {
     const km = (p.cm * p.n) / 1e5;
@@ -575,7 +574,7 @@ const ALT = {
     const mean = p.T.reduce((a, b) => a + b, 0) / 12;
     const ranked = p.P.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]);
     const [tb, rb] = bandOf(mean, total);
-    return { range: hi - lo, total, dry: MONTHS3[ranked[0][1]], mean, bands: `${tb} | ${rb}` };
+    return { range: hi - lo, total, dry: MONTHS3[ranked[0][1]], summer: ((p.P[5] + p.P[6] + p.P[7]) / total) * 100, mean, bands: `${tb} | ${rb}` };
   },
   "geo-climateback": (p) => {
     const mean = p.T.reduce((a, b) => a + b, 0) / 12;

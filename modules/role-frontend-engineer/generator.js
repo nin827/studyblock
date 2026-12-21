@@ -95,15 +95,27 @@ function genLayout(rng, tier) {
     const pN = numPart("fit", "Cards per row", "Whole cards that fit in one row (round down)", n, 0, "Each card after the first also brings a gap. Add one gap to both sides before dividing, then round down.");
     if (tier === "medium") return finish(base, [pC, pN], `${exC}\n\n${exW}\n\n${exN}`, "fe-lg1", { tier, W, P, cRem, R, g }, given,
       ["Container first, then the card in pixels (rem times root size).", "Whole cards only, so round down."]);
-    if (tier === "hard") return finish(base, [pC, pW, pN], `${exC}\n\n${exW}\n\n${exN}`, "fe-lg2", { tier, W, P, cRem, R, g }, given,
-      ["Container, card in pixels, then how many fit.", "Count the gaps: one fewer than the cards."]);
+    if (tier === "hard") {
+      // the widest gap at which one more card (n + 1) would still fit the row
+      const gv = (C - (n + 1) * card) / n, gmax = Math.floor(gv + 1e-9);
+      if ((n + 1) * card > C || !fracOk(gv)) continue;
+      const pG = numPart("maxgap", "Widest gap", `Widest whole-pixel gap at which ${n + 1} cards would fit in one row (px, round down)`, gmax, 0, `${n + 1} cards in a row have ${n} gaps between them. Take the cards' widths off the container, then share what is left between the gaps and round down.`);
+      return finish(base, [pC, pN, pG], `${exC}\n\n${exW}\n\n${exN}\n\n**Widest gap:** ${n + 1} cards take ${n + 1} × ${card} = ${(n + 1) * card} px, leaving ${f(C - (n + 1) * card)} px for ${n} gaps: ${f(C - (n + 1) * card)} ÷ ${n} = ${f(roundTo(gv, 2))}, round down: **${gmax} px**.`, "fe-lg2", { tier, W, P, cRem, R, g }, given,
+        ["Container, card in pixels, then how many fit.", "For the gap: more cards means more gaps, and the cards' own widths use up room first."]);
+    }
     const N = rng.int(n + 2, 6 * n);
-    if (!fracOk(N / n)) continue;
-    const rows = Math.ceil(N / n);
-    const parts = [pC, pW, pN, numPart("rows", "Rows needed", `Rows needed to show all ${N} ${item} (round up)`, rows, 0, "Items divided by the number per row, rounded up: a part-filled last row still counts.")];
-    return finish(`${base} The page has **${N}** of them to show.`, parts,
-      `${exC}\n\n${exW}\n\n${exN}\n\n**Rows:** ${N} ÷ ${n} = ${f(roundTo(N / n, 2))}, round up: **${rows}**.`, "fe-lg3", { tier, W, P, cRem, R, g, N }, [...given, ["_count", N]],
-      ["The per-row count from the width feeds the number of rows.", "The last row may be part-filled."]);
+    // expert: the same page in a narrower window (new draw, after every existing one)
+    const smaller = WINDOWS.filter((w) => w < W);
+    if (!smaller.length) continue;
+    const W2 = rng.pick(smaller);
+    const C2 = (W2 * P) / 100, ratio2 = (C2 + g) / (card + g), n2 = Math.floor(ratio2);
+    if (W2 >= W || !isEx(C2, 0) || !fracOk(ratio2) || n2 < 1 || n2 >= n || !fracOk(N / n2)) continue;
+    const rows2 = Math.ceil(N / n2);
+    const parts = [pC, pN, numPart("fit2", "Cards per row, narrow", `Whole cards that fit in one row when the window is only ${W2} px wide (round down)`, n2, 0, "Same container share and the same card size: find the narrower container, then count as before."),
+      numPart("rows2", "Rows needed, narrow", `Rows needed to show all ${N} ${item} in the ${W2} px window (round up)`, rows2, 0, "Items divided by the number per row in the narrow window, rounded up.")];
+    return finish(`${base} The page has **${N}** of them to show. It is also viewed in a narrower window **${W2} px** wide, where the container is still **${P}%** of the window.`, parts,
+      `${exC}\n\n${exW}\n\n${exN}\n\n**Narrow window:** ${W2} × ${P}% = ${C2} px; (${C2} + ${g}) ÷ (${card} + ${g}) = ${f(roundTo(ratio2, 2))}, round down: **${n2}** per row.\n\n**Rows:** ${N} ÷ ${n2} = ${f(roundTo(N / n2, 2))}, round up: **${rows2}**.`, "fe-lg3", { tier, W, P, cRem, R, g, N, W2 }, [...given, ["_count", N], ["_narrow", W2]],
+      ["Work out the per-row count in the wide window first, as before.", "The narrow window changes the container, so the per-row count changes and so do the rows."]);
   }
   return tooMany();
 }
@@ -112,6 +124,7 @@ function genLayout(rng, tier) {
 
 const PAGES = ["landing page", "shop home page", "blog article", "dashboard", "gallery page"];
 const KBrule = "1 MB = 1000 KB, 1 KB = 1000 bytes and 1 byte = 8 bits. A connection of M Mbps moves M million bits per second. Load time = size ÷ speed; ignore delays and protocol overhead.";
+const secs = (x) => `${f(x)} ${x === 1 ? "second" : "seconds"}`;
 const secsOf = (kb, M) => (kb * 0.008) / M;
 
 function genWeight(rng, tier) {
@@ -150,8 +163,8 @@ function genWeight(rng, tier) {
       if (T < 0.5) continue;
       const ok = t <= T;
       if (ok !== wantOk || Math.abs(t - T) / T < 0.1) continue;
-      return finish(`${base} The page must load in **${f(T)} seconds** or less.`,
-        [pI, pT, pS, yesNo("ok", "Within the limit?", `Does the compressed page load within **${f(T)} seconds**?`, ok, "Compare the load time with the limit; at or under it is within.")],
+      return finish(`${base} The page must load in **${secs(T)}** or less.`,
+        [pI, pT, pS, yesNo("ok", "Within the limit?", `Does the compressed page load within **${secs(T)}**?`, ok, "Compare the load time with the limit; at or under it is within.")],
         `${exI}\n\n${exT}\n\n${exS}\n\n**Verdict:** ${f(roundTo(t, 2))} s is ${ok ? "within" : "over"} ${f(T)} s: **${YN(ok)}**.`, "fe-pw3", { tier, nImg, sImg, scripts, c, M, T }, [...given, ["_limit", T]],
         ["Same steps as before, then one comparison.", "A load time equal to the limit would still pass."]);
     }
@@ -169,10 +182,10 @@ function genWeight(rng, tier) {
       numPart("first", "First visit", "Total size downloaded on a first visit (KB)", first, 1, "Everything is downloaded: the page, the compressed images, the scripts and the fonts."),
       numPart("repeat", "Repeat visit", "Total size downloaded on a repeat visit (KB)", repeat, 1, "Scripts and fonts come from the cache; the page and the images are downloaded again."),
       numPart("time", "Repeat load time", "Time to download the page on a repeat visit (seconds)", t2, 2, "Use the repeat-visit size: KB to bits, then divide by the bits per second."),
-      yesNo("ok", "Within the limit?", `Does a repeat visit load within **${f(L)} seconds**?`, ok, "Compare the repeat-visit time with the limit."),
+      yesNo("ok", "Within the limit?", `Does a repeat visit load within **${secs(L)}**?`, ok, "Compare the repeat-visit time with the limit."),
     ];
     const ex = `${exI}\n\n**First visit:** ${html} + ${f(after)} + ${scripts} + ${fonts} = **${f(first)} KB**.\n\n**Repeat visit:** ${html} + ${f(after)} = **${f(repeat)} KB**.\n\n**Time:** ${f(repeat)} × 8000 ÷ ${M},000,000 = ${f(roundTo(t2, 4))}, about **${f(roundTo(t2, 2))} s**.\n\n**Verdict:** ${f(roundTo(t2, 2))} s is ${ok ? "within" : "over"} ${f(L)} s: **${YN(ok)}**.`;
-    return finish(`The **${page}** downloads an HTML file of **${html} KB**, **${nImg} images** of **${sImg} KB** each (compression makes them **${c}% smaller**), a script bundle of **${scripts} KB** and fonts of **${fonts} KB**. On a **repeat visit** the browser keeps the scripts and fonts in its cache, but downloads the HTML and the images again. The connection is **${M} Mbps**, and a repeat visit must load in **${f(L)} seconds** or less. ${KBrule}`,
+    return finish(`The **${page}** downloads an HTML file of **${html} KB**, **${nImg} images** of **${sImg} KB** each (compression makes them **${c}% smaller**), a script bundle of **${scripts} KB** and fonts of **${fonts} KB**. On a **repeat visit** the browser keeps the scripts and fonts in its cache, but downloads the HTML and the images again. The connection is **${M} Mbps**, and a repeat visit must load in **${secs(L)}** or less. ${KBrule}`,
       parts, ex, "fe-pw4", { tier, html, nImg, sImg, scripts, fonts, c, M, L }, [["_html", html], ["_images", nImg], ["_size", sImg], ["_cut", c], ["_scripts", scripts], ["_fonts", fonts], ["_mbps", M], ["_limit", L]],
       ["Two totals: everything, then only what the cache does not hold.", "The time uses the repeat-visit total."]);
   }
@@ -368,11 +381,15 @@ const recip = (a, b) => 1 / ((Math.min(a, b) + 0.05) / (Math.max(a, b) + 0.05));
 
 const ALT = {
   "fe-lg1": (p) => { const C = (p.W / 100) * p.P; return { container: C, fit: cardsIn(C, p.cRem * p.R, p.g) }; },
-  "fe-lg2": (p) => { const C = (p.W / 100) * p.P, card = p.R * p.cRem; return { container: C, card, fit: cardsIn(C, card, p.g) }; },
-  "fe-lg3": (p) => {
+  "fe-lg2": (p) => {
     const C = (p.W / 100) * p.P, card = p.R * p.cRem, n = cardsIn(C, card, p.g);
-    let rows = 0, left = p.N; while (left > 0) { left -= n; rows++; }
-    return { container: C, card, fit: n, rows };
+    let gap = 0; while ((n + 1) * card + n * (gap + 1) <= C + 1e-9) gap++; // widest whole gap that still fits n + 1 cards
+    return { container: C, card, fit: n, maxgap: gap };
+  },
+  "fe-lg3": (p) => {
+    const C = (p.W / 100) * p.P, card = p.R * p.cRem, n = cardsIn(C, card, p.g), n2 = cardsIn((p.W2 / 100) * p.P, card, p.g);
+    let rows = 0, left = p.N; while (left > 0) { left -= n2; rows++; }
+    return { container: C, card, fit: n, fit2: n2, rows2: rows };
   },
   "fe-lg4": (p) => {
     const cw = (p.W - (p.k - 1) * p.g) / p.k, span = p.s * (cw + p.g) - p.g;

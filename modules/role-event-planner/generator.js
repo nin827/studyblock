@@ -104,16 +104,18 @@ function genSeating(rng, tier) {
     const A = s === 8 ? rng.pick([9, 10, 11]) : rng.pick([12, 13, 14]);
     if (tier === "medium") {
       const G = rng.int(40, 220);
-      if (!fracOk(G / s)) continue;
-      const n = Math.ceil(G / s), empty = n * s - G;
+      const h = rng.pick([6, 8, 10, 12]); // head table: new medium-only draw
+      const rest = G - h;
+      if (!fracOk(rest / s)) continue;
+      const n = Math.ceil(rest / s), empty = n * s - rest;
       const parts = [
-        numPart("tables", "Tables", `Round tables of ${s} needed (round up)`, n, 0, "Guests divided by seats per table, rounded up: a part-table is still a table."),
-        numPart("empty", "Empty seats", "Empty seats left in the room", empty, 0, "Seats at all the tables minus the guests."),
+        numPart("tables", "Tables", `Round tables of ${s} needed for the other guests (round up)`, n, 0, "Take the head table's guests off first, then divide the rest by the seats per table, rounded up: a part-table is still a table."),
+        numPart("empty", "Empty seats", "Empty seats left at the round tables", empty, 0, "Seats at the round tables minus the guests who sit at them (the head table is full)."),
       ];
-      return finish(`A **${occ}** has **${G} guests**, seated at **round tables of ${s}**. ${seatRule}`, parts,
-        `**Tables:** ${G} ÷ ${s} = ${f(roundTo(G / s, 2))}, up to **${n}**.\n\n**Empty seats:** ${n} × ${s} − ${G} = ${n * s} − ${G} = **${empty}**.`,
-        "ep-st1", { tier, G, s }, [["_guests", G], ["_seats", s]],
-        ["Whole tables only: round the division up.", "Seats available, minus the guests who sit."]);
+      return finish(`A **${occ}** has **${G} guests**. **${h}** of them sit at a head table, and the rest sit at **round tables of ${s}**. ${seatRule} The head table is full and is not one of the round tables.`, parts,
+        `**Tables:** ${G} − ${h} = ${rest} guests; ${rest} ÷ ${s} = ${f(roundTo(rest / s, 2))}, up to **${n}**.\n\n**Empty seats:** ${n} × ${s} − ${rest} = ${n * s} − ${rest} = **${empty}**.`,
+        "ep-st1", { tier, G, s, h }, [["_guests", G], ["_head", h], ["_seats", s]],
+        ["Take the head table's guests off first.", "Whole tables only: round the division up, then seats minus guests."]);
     }
     if (tier === "hard") {
       const G = rng.int(60, 240);
@@ -317,13 +319,15 @@ function genTransport(rng, tier) {
     const grp = rng.pick(GROUPS);
     if (tier === "medium") {
       const c = rng.pick([24, 32, 40, 50, 55]), G = rng.int(80, 400);
-      if (!fracOk(G / c)) continue;
-      const n = Math.ceil(G / c), empty = n * c - G;
-      return finish(`**${G} ${grp}** must be taken to the venue by coach. Each coach has **${c} seats**, and one seat is used by one guest.`,
-        [numPart("coaches", "Coaches", "Coaches to hire (round up)", n, 0, "Guests divided by seats per coach, rounded up: no part-coaches."),
-          numPart("empty", "Empty seats", "Empty seats across all the coaches", empty, 0, "Seats on every coach minus the guests.")],
-        `**Coaches:** ${G} ÷ ${c} = ${f(roundTo(G / c, 2))}, up to **${n}**.\n\n**Empty seats:** ${n} × ${c} − ${G} = **${empty}**.`, "ep-tr1", { tier, G, c }, [["_guests", G], ["_seats", c]],
-        ["Whole coaches only: round up.", "Seats you pay for minus guests carried."]);
+      const k = rng.int(1, 2); // staff seats kept on each coach: new medium-only draw
+      const u = c - k;
+      if (!fracOk(G / u)) continue;
+      const n = Math.ceil(G / u), empty = n * u - G;
+      return finish(`**${G} ${grp}** must be taken to the venue by coach. Each coach has **${c} seats**, but **${k}** ${k === 1 ? "seat is" : "seats are"} kept for staff on every coach, so only the rest are free for guests. One seat is used by one guest.`,
+        [numPart("coaches", "Coaches", "Coaches to hire (round up)", n, 0, "Seats free for guests = seats minus the staff seats; guests divided by that, rounded up: no part-coaches."),
+          numPart("empty", "Empty seats", "Empty guest seats across all the coaches (staff seats not counted)", empty, 0, "Guest seats on every coach minus the guests.")],
+        `**Guest seats per coach:** ${c} − ${k} = ${u}.\n\n**Coaches:** ${G} ÷ ${u} = ${f(roundTo(G / u, 2))}, up to **${n}**.\n\n**Empty seats:** ${n} × ${u} − ${G} = **${empty}**.`, "ep-tr1", { tier, G, c, k }, [["_guests", G], ["_seats", c], ["_staff", k]],
+        ["Take the staff seats off each coach first.", "Whole coaches only: round up."]);
     }
     const t = rng.pick([10, 12, 15, 18, 20, 25]), L = rng.pick([5, 8, 10]), U = rng.pick([4, 5, 6]);
     const cyc = 2 * t + L + U, S = 960 + 15 * rng.int(0, 12);
@@ -412,7 +416,7 @@ const cents = (x) => Math.round(x * 100);
 const departuresBy = (S, cyc, t, D) => { let n = 0; while (S + n * cyc + t <= D) n++; return n; };
 
 const ALT = {
-  "ep-st1": (p) => { const n = tablesFor(p.G, p.s); return { tables: n, empty: n * p.s - p.G }; },
+  "ep-st1": (p) => { const g = p.G - p.h, n = tablesFor(g, p.s); return { tables: n, empty: n * p.s - g }; },
   "ep-st2": (p) => { let area = 0; for (let k = 0; k < tablesFor(p.G, p.s); k++) area += p.A; return { tables: tablesFor(p.G, p.s), need: area, fits: YN(area <= p.W * p.L) }; },
   "ep-st3": (p) => {
     const n = tablesFor(p.G - p.h, p.s), need = p.H + n * p.A;
@@ -450,7 +454,7 @@ const ALT = {
     const bud = chosen + Math.round((chosen * p.q) / 100), raise = bud - Math.round((bud * p.s) / 100);
     return { qa, qb, cheaper: qa < qb ? "Caterer A" : "Caterer B", price: Math.ceil(raise / 100 / p.G - 1e-9) };
   },
-  "ep-tr1": (p) => { const n = tablesFor(p.G, p.c); return { coaches: n, empty: n * p.c - p.G }; },
+  "ep-tr1": (p) => { const u = p.c - p.k, n = tablesFor(p.G, u); return { coaches: n, empty: n * u - p.G }; },
   "ep-tr2": (p) => {
     const cyc = p.t + p.U + p.t + p.L, trips = tablesFor(p.G, p.c);
     let dep = p.S; for (let k = 1; k < trips; k++) dep += cyc;

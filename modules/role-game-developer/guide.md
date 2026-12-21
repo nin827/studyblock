@@ -13,17 +13,23 @@ Speed is the length of the velocity vector: the square root of vx² + vy². Posi
 
 Working backwards, the velocity is the distance divided by the frames. The heading above the x-axis is the angle whose tangent is vy ÷ vx.
 
+Overshoot = where the character is on the frame it reaches the wall (start + frames × x-velocity) minus the wall position.
+
 ## Loot odds and pity
 
 The chance of at least one rare in n pulls is 1 − (1 − p)ⁿ, where p is the chance per pull. The expected pulls to the first rare is 1 ÷ p. With a pity cap at pull H, the expected pulls is (1 − (1 − p)^H) ÷ p.
 
 To find the pulls for a target confidence t, solve (1 − p)ⁿ ≤ 1 − t with logarithms and round up.
 
+At least two = 1 − P(none) − P(exactly one), with P(exactly one) = n × p × (1 − p)^(n − 1).
+
 ## XP curves and levelling
 
 Level 1 costs b XP and each level costs r times the one before, so level L costs b × r^(L−1). The total to reach level L is b × (r^L − 1) ÷ (r − 1). Hours = XP ÷ XP per hour.
 
 Working backwards from total XP earned, add the level costs one at a time until the next would pass it. What is left is the remaining XP to the next level.
+
+A booster of B% multiplies the XP per hour by (1 + B ÷ 100): work out the hours again and subtract.
 
 ## Frame budget and loop cost
 

@@ -159,7 +159,7 @@ function cableChoices(rng, size) {
   const start = Math.max(0, Math.min(CABLES.length - 5, idx - rng.int(0, 4)));
   return shuffled(rng, CABLES.slice(start, start + 5).map((c) => cabName(c[0])));
 }
-const cablePart = (rng, ask, size, hint) => ({ id: "cab", label: "Cable", ask, answerType: "choice", answer: cabName(size), choices: cableChoices(rng, size), hint });
+const cablePart = (rng, ask, size, hint, id = "cab") => ({ id, label: "Cable", ask, answerType: "choice", answer: cabName(size), choices: cableChoices(rng, size), hint });
 const smallestCable = (I) => CABLES.find((c) => c[1] >= I);
 
 function genCable(rng, tier) {
@@ -195,10 +195,14 @@ function genCable(rng, tier) {
           const lim = rng.pick([3, 4, 5]);
           if (Math.abs(pct - lim) < 0.25) continue;
           const ok = pct <= lim;
-          if (ok !== wantOk) continue;
-          parts.push(yesNo("ok", "Within the limit?", `The limit for this circuit is **${lim}%** of the supply. Is the drop within it?`, ok, "Compare the percentage you found with the stated limit."));
-          ex += `\n\n**Limit:** ${roundTo(pct, 1).toFixed(1)}% is ${ok ? "no more than" : "more than"} ${lim}%: **${YN(ok)}**.`;
-          hints.push("Compare with the stated limit.");
+          if (ok !== wantOk) continue; // wantOk decides whether the limit binds (cab2 differs from cab)
+          const maxMv = ((lim * SUPPLY) / 100 * 1000) / (I * L);
+          if (CABLES.some((x) => Math.abs(x[2] - maxMv) < 0.25)) continue;
+          const c2 = CABLES.find((x) => x[1] >= I && x[2] <= maxMv);
+          if (!c2 || c2[1] === I) continue;
+          parts.push(cablePart(rng, `The drop may not exceed **${lim}%** of the supply. Smallest cable in the table that carries the current and also keeps the drop within that limit`, c2[0], "Work out the largest mV/A/m the limit allows (limit in volts × 1000 ÷ (current × length)), then take the first size that passes both the rating and that figure.", "cab2"));
+          ex += `\n\n**Within the limit:** ${lim}% of ${SUPPLY} V = ${f((lim * SUPPLY) / 100)} V, so the cable may have at most ${f((lim * SUPPLY) / 100)} × 1000 ÷ (${I} × ${L}) = ${roundTo(maxMv, 1).toFixed(1)} mV/A/m. The smallest size that passes the rating and this figure is **${cabName(c2[0])}**.`;
+          hints.push("Turn the limit into the largest allowed mV/A/m, then pick again.");
           kind = "ele-cab3"; extra = { lim }; given.push(["_lim", lim]);
         }
       }
@@ -244,43 +248,32 @@ function genFault(rng, tier) {
   const fi = rng.int(0, 3); // which fault (expert-plus) is decided first
   for (let i = 0; i < TRY; i++) {
     const V = rng.pick(SUPPLIES);
-    if (tier === "medium") {
-      const a = rng.pick(RS), b = rng.pick(RS), Rt = a + b, I = V / Rt;
-      if (!isEx(I, 2) || I < 0.05 || I > 12) continue;
-      const parts = [
-        numPart("rt", "Total resistance", "Total resistance of the circuit (Ω)", Rt, 0, "In series the resistances simply add.", true),
-        numPart("i", "Current", "Current drawn from the supply (A)", I, 2, "Ohm's law: current = voltage ÷ total resistance."),
-      ];
-      const ex = `**Total resistance:** ${a} + ${b} = **${Rt} Ω**.\n\n**Current:** ${V} ÷ ${Rt} = **${roundTo(I, 2).toFixed(2)} A**.`;
-      return finish(`Two resistors, **R1 = ${a} Ω** and **R2 = ${b} Ω**, are connected in series across a **${V} V** supply.`,
-        parts, ex, "ele-flt1", { tier, V, a, b }, [["_V", V], ["_R1", a], ["_R2", b]],
-        ["Series resistances add up.", "Then V = I × R, rearranged for I."]);
-    }
     const a = rng.pick(PAR), b = rng.pick(PAR);
     if (!parOK(a, b)) continue;
     const r1 = rng.pick(RS), Rp = par(a, b), Rt = r1 + Rp, I = V / Rt;
-    if (tier === "hard" || tier === "expert") {
+    if (tier === "medium" || tier === "hard" || tier === "expert") {
       if (!isEx(I, 2) || I < 0.05 || I > 12) continue;
       const desc = `A resistor **R1 = ${r1} Ω** is in series with a parallel pair, **R2 = ${a} Ω** and **R3 = ${b} Ω**, across a **${V} V** supply.`;
       const given = [["_V", V], ["_R1", r1], ["_R2", a], ["_R3", b]];
       const rtPart = numPart("rt", "Total resistance", "Total resistance of the circuit (Ω)", Rt, 0, "First combine the parallel pair (product ÷ sum, or add the reciprocals), then add R1 in series.", true);
-      const iPart = numPart("i", "Current", "Current drawn from the supply (A)", I, 2, "Ohm's law with the total resistance: I = V ÷ R.");
-      if (tier === "hard") {
-        const P1 = I * I * r1;
-        if (nearHalf(P1, 2, 0.1) || P1 < 0.1) continue;
-        const parts = [rtPart, iPart, numPart("p1", "Power in R1", "Power dissipated in R1 (W)", P1, 2, "The whole supply current flows through R1, so P = I² × R, or I × (I × R1).")];
-        const ex = `**Parallel pair:** ${a} × ${b} ÷ (${a} + ${b}) = ${f(Rp)} Ω, so total = ${r1} + ${f(Rp)} = **${f(Rt)} Ω**.\n\n**Current:** ${V} ÷ ${f(Rt)} = **${roundTo(I, 2).toFixed(2)} A**.\n\n**Power in R1:** ${roundTo(I, 2).toFixed(2)}² × ${r1} = **${roundTo(P1, 2).toFixed(2)} W**.`;
-        return finish(desc, parts, ex, "ele-flt2", { tier, V, a, b, r1 }, given, ["Parallel pair first, then add R1.", "R1 carries the full supply current."]);
+      const iPart = numPart("i", "Current", "Current drawn from the supply (A)", I, 2, tier === "medium" ? "Ohm's law with the total resistance: I = V ÷ R." : "Find the total resistance first (the parallel pair, then R1 in series), then I = V ÷ R.");
+      if (tier === "medium") {
+        const parts = [rtPart, iPart];
+        const ex = `**Parallel pair:** ${a} × ${b} ÷ (${a} + ${b}) = ${f(Rp)} Ω, so total = ${r1} + ${f(Rp)} = **${f(Rt)} Ω**.\n\n**Current:** ${V} ÷ ${f(Rt)} = **${roundTo(I, 2).toFixed(2)} A**.`;
+        return finish(desc, parts, ex, "ele-flt1", { tier, V, a, b, r1 }, given, ["Parallel pair first, then add R1.", "Then V = I × R, rearranged for I."]);
       }
       const Vp = I * Rp, I2 = Vp / a;
       if (!isEx(Vp, 2) || nearHalf(I2, 2, 0.1) || I2 < 0.03) continue;
+      const Iopen = V / (r1 + a); // R3 failed open-circuit: only R2 left in the pair
+      if (tier === "expert" && (nearHalf(Iopen, 2, 0.1) || Math.abs(Iopen - I) < 0.05)) continue;
       const parts = [
-        rtPart, iPart,
+        iPart,
         numPart("vp", "P.d. across the pair", "Potential difference across the parallel pair (V)", Vp, 2, "The pair is a single resistance in the series chain: p.d. = I × (resistance of the pair)."),
         numPart("i2", "Current in R2", "Current in the R2 branch (A)", I2, 2, "Both branches of the pair have the same p.d., so current in R2 = pair p.d. ÷ R2."),
       ];
-      const ex = `**Parallel pair:** ${a} × ${b} ÷ (${a} + ${b}) = ${f(Rp)} Ω; total = ${r1} + ${f(Rp)} = **${f(Rt)} Ω**.\n\n**Current:** ${V} ÷ ${f(Rt)} = **${roundTo(I, 2).toFixed(2)} A**.\n\n**P.d. across the pair:** ${roundTo(I, 2).toFixed(2)} × ${f(Rp)} = **${roundTo(Vp, 2).toFixed(2)} V**.\n\n**Current in R2:** ${roundTo(Vp, 2).toFixed(2)} ÷ ${a} = **${roundTo(I2, 2).toFixed(2)} A**.`;
-      return finish(desc, parts, ex, "ele-flt3", { tier, V, a, b, r1 }, given, ["Total resistance, then the supply current.", "The same p.d. is across each branch of the pair."]);
+      if (tier === "expert") parts.push(numPart("iopen", "Current with R3 open", "Current drawn from the supply if R3 fails open-circuit (A)", Iopen, 2, "With R3 open only R2 is left in the pair, so the circuit is R1 and R2 in series: I = V ÷ (R1 + R2)."));
+      const ex = `**Parallel pair:** ${a} × ${b} ÷ (${a} + ${b}) = ${f(Rp)} Ω; total = ${r1} + ${f(Rp)} = ${f(Rt)} Ω, so the current is ${V} ÷ ${f(Rt)} = **${roundTo(I, 2).toFixed(2)} A**.\n\n**P.d. across the pair:** ${roundTo(I, 2).toFixed(2)} × ${f(Rp)} = **${roundTo(Vp, 2).toFixed(2)} V**.\n\n**Current in R2:** ${roundTo(Vp, 2).toFixed(2)} ÷ ${a} = **${roundTo(I2, 2).toFixed(2)} A**.${tier === "expert" ? `\n\n**R3 open:** R1 + R2 = ${r1 + a} Ω in series, so ${V} ÷ ${r1 + a} = **${roundTo(Iopen, 2).toFixed(2)} A**.` : ""}`;
+      return finish(desc, parts, ex, tier === "expert" ? "ele-flt3" : "ele-flt2", { tier, V, a, b, r1 }, given, ["Total resistance, then the supply current.", "The same p.d. is across each branch of the pair."]);
     }
     // expert-plus: a measured current points to one fault
     if (a === b || r1 === Rp) continue;
@@ -430,16 +423,22 @@ const ALT = {
   },
   "ele-cab1": (p) => { const c = cabScan(p.I); return { cab: `${c[0]} mm²`, drop: (c[2] / 1000) * p.I * p.L }; },
   "ele-cab2": (p) => { const c = cabScan(p.I), d = (c[2] / 1000) * p.I * p.L; return { cab: `${c[0]} mm²`, drop: d, pct: (d / p.V) * 100 }; },
-  "ele-cab3": (p) => { const c = cabScan(p.I), d = (c[2] / 1000) * p.I * p.L, pct = (d / p.V) * 100; return { cab: `${c[0]} mm²`, drop: d, pct, ok: YN(pct <= p.lim) }; },
+  "ele-cab3": (p) => {
+    const c = cabScan(p.I), d = (c[2] / 1000) * p.I * p.L, pct = (d / p.V) * 100, c2 = cabScan(p.I, (p.lim / 100) * p.V * 1000 / (p.I * p.L));
+    return { cab: `${c[0]} mm²`, drop: d, pct, cab2: `${c2[0]} mm²` };
+  },
   "ele-cab4": (p) => {
     const maxD = (p.V * p.lim) / 100, maxMv = maxD / (p.I * p.L) * 1000, c = cabScan(p.I, maxMv), q = CABLES.find((x) => x[0] === p.pc);
     return { maxd: maxD, maxmv: maxMv, cab: `${c[0]} mm²`, verdict: `${q[1] >= p.I ? "OK" : "Too small"} | ${q[2] <= maxMv ? "Within" : "Over"}` };
   },
-  "ele-flt1": (p) => { const Rt = p.a + p.b; return { rt: Rt, i: p.V / Rt }; },
-  "ele-flt2": (p) => { const Rt = p.r1 + cond(p.a, p.b), I = p.V / Rt; return { rt: Rt, i: I, p1: (p.V - I * cond(p.a, p.b)) * I }; }, // p.d. across R1 times I
-  "ele-flt3": (p) => {
+  "ele-flt1": (p) => { const Rt = p.r1 + cond(p.a, p.b); return { rt: Rt, i: p.V / Rt }; },
+  "ele-flt2": (p) => {
     const Rp = cond(p.a, p.b), Rt = p.r1 + Rp, I = p.V / Rt, Vp = p.V - I * p.r1; // p.d. as supply minus drop across R1
-    return { rt: Rt, i: I, vp: Vp, i2: Vp / p.a };
+    return { i: I, vp: Vp, i2: Vp / p.a };
+  },
+  "ele-flt3": (p) => {
+    const Rp = cond(p.a, p.b), Rt = p.r1 + Rp, I = p.V / Rt, Vp = p.V - I * p.r1;
+    return { i: I, vp: Vp, i2: Vp / p.a, iopen: p.V / (p.r1 + p.a) };
   },
   "ele-flt4": (p) => {
     const Rp = cond(p.a, p.b), Rm = p.V / p.If;

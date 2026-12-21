@@ -132,7 +132,7 @@ function genDating(rng, tier) {
         `An archive holds an undated **${doc}**. It mentions **${evText(A)}** and **${evText(B)}**, so it cannot have been written before the later of those events. It is also quoted in a book known to have been written in **${yr(C)}**, so it cannot be later than that. Take the earliest possible year to be the year of the later event and the latest possible year to be the book's year.${bc ? ` ${NO_ZERO}` : ""}`,
         parts, ex, "hist-dating", { tier, A: A[1], B: B[1], C, opts: opts ? opts.map((e) => ({ n: e[0], y: e[1] })) : null },
         [gv("_a", A[1]), gv("_b", B[1]), gv("_book", C)],
-        ["The earliest possible year comes from the events it mentions; the latest from the book that quotes it.", "BC years count down: 400 BC is earlier than 300 BC."],
+        ["The earliest possible year comes from the events it mentions; the latest from the book that quotes it.", "BC years count down: 413 BC is earlier than 387 BC."],
       );
     }
     // expert-plus: the author dates the event relative to the writing
@@ -288,7 +288,7 @@ function genObject(rng, tier) {
         m2 = shiftY(m, rng.int(8, 120) * 10);
         if (m2 > 1990) continue;
         gap = yearDistance(m, m2);
-        parts.push(numPart("gap", "Years apart", `A second object, a ${obj2}, was made in ${yr(m2)}. How many years older is the ${obj} than the ${obj2}?`, gap, "Subtract the earlier year from the later one, with the year-0 correction if the two are on opposite sides of BC and AD."));
+        parts.push(numPart("gap", "Years apart", `A second object, ${aOrAn(obj2)} ${obj2}, was made in ${yr(m2)}. How many years older is the ${obj} than the ${obj2}?`, gap, "Subtract the earlier year from the later one, with the year-0 correction if the two are on opposite sides of BC and AD."));
         if (tier === "expert") {
           g1 = gal(m); g2 = gal(m2);
           const x1 = rng.pick(GALS.filter((g) => g !== g1)), x2 = rng.pick(GALS.filter((g) => g !== g2));
@@ -304,7 +304,7 @@ function genObject(rng, tier) {
         tier === "expert" ? `**Galleries:** ${yr(m)} goes in the ${g1} gallery and ${yr(m2)} in the ${g2} gallery.` : "",
       ].filter(Boolean).join("\n\n");
       return finish(
-        `A museum label says a **${obj}** was made in **${yr(m)}**. The exhibition opens in **${YD}**.${m < 0 || (m2 !== null && m2 < 0) ? ` ${NO_ZERO}` : ""}${tier === "expert" ? ` ${GALLERY_RULE}` : ""}`,
+        `A museum label says ${aOrAn(obj)} **${obj}** was made in **${yr(m)}**. The exhibition opens in **${YD}**.${m < 0 || (m2 !== null && m2 < 0) ? ` ${NO_ZERO}` : ""}${tier === "expert" ? ` ${GALLERY_RULE}` : ""}`,
         parts, ex, "hist-obj", { tier, m, m2: m2 ?? 0 }, [gv("_made", m), ["_open", YD]].concat(m2 !== null ? [gv("_second", m2)] : []),
         ["Find the age first, then the century; the later parts reuse the years in the prompt.", "A year is in century n if it lies between 100(n-1)+1 and 100n."],
       );
@@ -335,7 +335,7 @@ function genObject(rng, tier) {
       `**Gallery and room:** ${yr(m)} belongs in the ${gal(m)} gallery, and it ${fits ? "lies" : "does not lie"} between 200 BC and AD 300, so **${gal(m)} | ${fits ? "Fits" : "Does not fit"}**.`,
     ].join("\n\n");
     return finish(
-      `The label of a **${obj}** says it was made **${N} years before ${evText(E)}**. The exhibition opens in **${YD}**. ${NO_ZERO} ${GALLERY_RULE} The **Empires room** shows objects made between 200 BC and AD 300, inclusive.`,
+      `The label of ${aOrAn(obj)} **${obj}** says it was made **${N} years before ${evText(E)}**. The exhibition opens in **${YD}**. ${NO_ZERO} ${GALLERY_RULE} The **Empires room** shows objects made between 200 BC and AD 300, inclusive.`,
       parts, ex, "hist-obj-plus", { E: E[1], N, m }, [gv("_event", E[1]), ["_before", N], ["_open", YD]],
       ["The year made comes first; age, century, gallery and room all use it.", "BC years count down, and there is no year 0."],
     );
@@ -345,7 +345,9 @@ function genObject(rng, tier) {
 
 // ---------- exhibit-timeline ----------
 
+const aOrAn = (w) => (/^[aeiou]/i.test(w) ? "an" : "a");
 const SCALES = [10, 20, 25, 50, 100];
+const scaleLabel = (s) => `1 cm = ${s} years`;
 const LET = ["A", "B", "C", "D"];
 const byYear = (a, b) => a - b; // signed order puts 490 BC (-490) before 44 BC (-44)
 
@@ -372,6 +374,7 @@ function genTimeline(rng, tier) {
       if (wrong.length < 3) continue;
       const choices = rng.shuffle([fmt(order), ...wrong]);
       const bc = evs.some((e) => e.y < 0);
+      if (tier === "medium" && !(bc && evs.some((e) => e.y > 0))) continue; // medium: always crosses from BC to AD
       const parts = [
         choicePart("order", "Order", "Which order puts the events from earliest to latest?", fmt(order), choices, "Put the years on one line. BC years count down, so a bigger BC number is the earlier year, and every BC year is earlier than every AD year."),
         numPart("span", "Span", "Years from the earliest event to the latest event", span, bc && earliest.y < 0 && latest.y > 0 ? "Subtract the years, and remember there is no year 0 between 1 BC and AD 1." : "Subtract the earlier year from the later year."),
@@ -386,18 +389,21 @@ function genTimeline(rng, tier) {
         cm = roundTo(dx / S, 2);
         parts.push(numPart("cm", "Wall distance", `A wall timeline uses a scale of 1 cm for every ${S} years. How far along the wall is event ${X.L} from the earliest event? Give the answer in cm, to 2 decimal places`, cm, "Distance in years divided by the number of years each centimetre stands for.", 2));
         if (tier === "expert") {
-          total = span / S;
-          W = Math.ceil(total) + rng.pick([-6, -4, -3, -2, -1, 1, 2, 3, 5]);
-          if (W < 3) continue;
-          fit = total <= W;
-          parts.push(yesNo("fits", "Fits the panel?", `The whole timeline, from the earliest to the latest event, must fit a panel **${W} cm** wide. Does it fit?`, fit, "Total length is the span in years divided by the years per centimetre. Compare it with the panel width."));
+          // the most detailed scale (fewest years per cm) whose whole timeline still fits the panel
+          const lo = Math.max(3, Math.ceil(span / 100) + 1), hi = Math.min(60, Math.max(lo, Math.ceil(span / 10)));
+          W = rng.int(lo, hi);
+          if (SCALES.some((s2) => Math.abs(span / s2 - W) < 0.5)) continue;
+          const best = SCALES.find((s2) => span / s2 <= W);
+          if (best === undefined) continue;
+          total = span / best; fit = best;
+          parts.push(choicePart("scale", "Scale", `The whole timeline, from the earliest to the latest event, must fit a panel **${W} cm** wide. Which is the most detailed scale (fewest years to a centimetre) from this list that still fits it?`, scaleLabel(best), SCALES.map(scaleLabel), "Try each scale: the timeline's length is the span in years divided by the years per centimetre. A smaller number of years per centimetre shows more detail but makes the line longer."));
         }
       }
       const ex = [
         `**Order:** sorted by year, the events run **${fmt(order)}** (${sorted.map((e) => yr(e.y)).join(", ")}).`,
         `**Span:** ${yr(earliest.y)} to ${yr(latest.y)} is **${span}** years.`,
         X ? `**Wall distance:** ${yearDistance(earliest.y, X.y)} ÷ ${S} = **${cm.toFixed(2)}** cm.` : "",
-        tier === "expert" ? `**Fits:** the timeline is ${span} ÷ ${S} = ${roundTo(total, 2).toFixed(2)} cm long, which ${fit ? "fits" : "does not fit"} in ${W} cm, so **${fit ? "Yes" : "No"}**.` : "",
+        tier === "expert" ? `**Scale:** at ${fit} years per cm the line is ${span} ÷ ${fit} = ${roundTo(total, 2).toFixed(2)} cm, which fits ${W} cm, while the next more detailed scale in the list would not. The answer is **${scaleLabel(fit)}**.` : "",
       ].filter(Boolean).join("\n\n");
       return finish(
         `A museum plans a wall timeline of four events:\n\n${evs.map((e) => `- **${e.L}**: ${cap(e.n)} (${yr(e.y)})`).join("\n")}\n\n${bc ? NO_ZERO : "Years are shown as plain AD years."}`,
@@ -538,7 +544,7 @@ const ALT = {
     if (p.S) {
       const X = p.evs.find((e) => e.L === p.X);
       t.cm = span(sorted[0].y, X.y) / p.S;
-      if (p.tier === "expert") t.fits = YN(t.span / p.S <= p.W);
+      if (p.tier === "expert") { let k = 0; while (k < SCALES.length - 1 && t.span / SCALES[k] > p.W) k++; t.scale = scaleLabel(SCALES[k]); }
     }
     return t;
   },

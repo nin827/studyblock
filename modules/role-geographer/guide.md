@@ -15,6 +15,8 @@ Walking time (minutes) = distance ÷ speed × 60. Return time = start + walk out
 
 To work backwards, start from the sunset limit and take off the margin, the walking time and the stay.
 
+Average speed over a whole trip = total distance (there and back) ÷ total time including the stay, in hours.
+
 ## Grid references and routes
 
 Split each 6-figure reference into easting and northing (tenths of a km). The differences are the two short sides of a right-angled triangle.
@@ -40,3 +42,5 @@ Range = highest monthly temperature − lowest. Total rainfall = sum of the twel
 The driest month has the smallest rainfall figure.
 
 For the biome, find the temperature band and the rainfall band from the stated cut-offs, then look up the pair in the stated table. If one month is missing, subtract the eleven known months from the stated annual total.
+
+A seasonal share of rainfall = (sum of those months) ÷ annual total × 100.
