@@ -1,6 +1,6 @@
 # 031 — Difficulty boundaries and roadmap
 
-**Status:** open
+**Status:** open — surveyed; full results in `ticket/031-survey/`, execution plan in ticket 032
 **Raised:** 2026-12-21
 
 ## Problem
