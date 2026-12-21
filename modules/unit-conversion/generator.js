@@ -8,7 +8,7 @@
 
 // Round half away from zero (the 1e-9 nudge absorbs binary error, e.g. 2.525*100 = 252.4999...) and the
 // 2-dp answer string come from mathutil.
-import { fmtAnswer, round2 } from "../../js/lib/mathutil.js";
+import { fmtAnswer, isHalfStep, round1, round2 } from "../../js/lib/mathutil.js";
 
 // Strip binary noise (0.07 * 1000 = 70.00000000000001) without changing a real value; never "-0".
 function clean(n) {
@@ -47,6 +47,8 @@ const U = {
   h: { name: "h", v: "_h", base: 3600 },
   ms: { name: "m/s", v: "_m_s", base: 1 },
   kmh: { name: "km/h", v: "_km_h", base: 1 / 3.6 },
+  mih: { name: "mi/h", v: "_mi_h", base: 1609 / 3600 },
+  mmin: { name: "m/min", v: "_m_min", base: 1 / 60 },
   C: { name: "°C", v: "_C", temp: true },
   F: { name: "°F", v: "_F", temp: true },
   K: { name: "K", v: "_K", temp: true },
@@ -108,6 +110,8 @@ function buildChoices(correct, candidates, fmt, rng) {
 
 function finish(base, exact, fmt, candidates, rng) {
   const q = { ...base, tolerance: fmt === "2dp" ? 0.005 : 0 };
+  // A 2-dp answer sitting on a rounding half-step is redrawn by redrawTies() (no extra rng here).
+  if (fmt === "2dp" && isHalfStep(exact, 2, 5e-3)) q.params = { ...q.params, tie: true };
   if (rng.next() < 0.35) {
     const { answer, choices } = buildChoices(exact, candidates, fmt, rng);
     return { ...q, answer, answerType: "choice", choices };
@@ -215,18 +219,18 @@ function genLength(difficulty, rng) {
   }
 
   if (difficulty === "medium") {
-    const kind = rng.pick(["mm-m", "m-mm", "cm-km", "km-cm", "in-cm", "cm-in", "ft-in", "in-ft"]);
+    const kind = rng.pick(["mm-km", "km-mm", "cm-km", "km-cm", "in-cm", "cm-in", "ft-in", "in-ft"]);
     const IN = " (1 in = 2.54 cm)";
     const FT = " (1 ft = 12 in)";
-    if (kind === "mm-m") {
-      const value = rng.int(5, 25000);
-      return convertQ(rng, { value, from: "mm", chain: [div("m", 1000)], fmt: "exact", prompt: conv(value, "mm", "m"),
-        intro: "1 m = 1000 mm, so divide by 1000.", candidates: [value / 100, value / 10, value * 1000] });
+    if (kind === "mm-km") {
+      const value = 100 * rng.int(5, 9999);
+      return convertQ(rng, { value, from: "mm", chain: [div("m", 1000), div("km", 1000)], fmt: "exact", prompt: conv(value, "mm", "km"),
+        intro: "Go via metres: 1000 mm = 1 m and 1000 m = 1 km, so divide by 1000 and then by 1000 again.", candidates: [value / 1000, value / 100000, value / 10000000] });
     }
-    if (kind === "m-mm") {
-      const value = dec(rng, 1, 999, rng.int(0, 2));
-      return convertQ(rng, { value, from: "m", chain: [mul("mm", 1000)], fmt: "exact", prompt: conv(value, "m", "mm"),
-        intro: "1 m = 1000 mm, so multiply by 1000.", candidates: [value * 100, value * 10, value / 1000] });
+    if (kind === "km-mm") {
+      const value = dec(rng, 1, 999, rng.int(1, 3));
+      return convertQ(rng, { value, from: "km", chain: [mul("m", 1000), mul("mm", 1000)], fmt: "exact", prompt: conv(value, "km", "mm"),
+        intro: "Go via metres: 1 km = 1000 m and 1 m = 1000 mm, so multiply by 1000 and then by 1000 again.", candidates: [value * 1000, value * 100000, value * 10000000] });
     }
     if (kind === "cm-km") {
       const value = 100 * rng.int(5, 9999);
@@ -261,16 +265,21 @@ function genLength(difficulty, rng) {
       intro: "Each foot is 12 inches, so divide by 12.", candidates: [value * 12, value / 10, value / 3], facts: [["_in_per_ft", 12]] });
   }
 
-  const kind = rng.pick(["mi-km", "km-mi", "ft-m", "m-ft"]);
-  if (kind === "mi-km") {
-    const value = dec(rng, 15, 5000, rng.int(0, 1));
-    return convertQ(rng, { value, from: "mi", chain: [mul("km", 1.609)], fmt: "2dp", prompt: conv(value, "mi", "km") + " (1 mile = 1.609 km)",
-      intro: "Each mile is 1.609 km, so multiply by 1.609.", candidates: [value / 1.609, value * 1.6, value * 1.609 * 10], facts: [["_km_per_mi", 1.609]] });
+  const kind = rng.pick(["mih-ms", "ms-mih", "ft-m", "m-ft"]);
+  const MILE = " (1 mile = 1.609 km)";
+  if (kind === "mih-ms") {
+    const value = dec(rng, 100, 1500, 1);
+    return convertQ(rng, { value, from: "mih", fmt: "2dp", prompt: `A speed is ${show(value)} miles per hour. Convert it to m/s${MILE}`,
+      chain: [{ to: "kmh", expr: (fv) => `${fv} * 1.609`, fn: (x) => x * 1.609 }, { to: "ms", expr: (fv) => `${fv} / 3.6`, fn: (x) => x / 3.6 }],
+      intro: "Go miles per hour → km per hour (× 1.609) → metres per second (÷ 3.6).",
+      candidates: [value * 1.609, value / 3.6, (value / 1.609) / 3.6], facts: [["_km_per_mi", 1.609]] });
   }
-  if (kind === "km-mi") {
-    const value = dec(rng, 5, 2000, rng.int(0, 1));
-    return convertQ(rng, { value, from: "km", chain: [div("mi", 1.609)], fmt: "2dp", prompt: conv(value, "km", "mi") + " (1 mile = 1.609 km)",
-      intro: "Each mile is 1.609 km, so divide by 1.609.", candidates: [value * 1.609, value / 1.6, value * 0.6], facts: [["_km_per_mi", 1.609]] });
+  if (kind === "ms-mih") {
+    const value = dec(rng, 30, 600, 1);
+    return convertQ(rng, { value, from: "ms", fmt: "2dp", prompt: `A speed is ${show(value)} m/s. Convert it to miles per hour${MILE}`,
+      chain: [{ to: "kmh", expr: (fv) => `${fv} * 3.6`, fn: (x) => x * 3.6 }, { to: "mih", expr: (fv) => `${fv} / 1.609`, fn: (x) => x / 1.609 }],
+      intro: "Go metres per second → km per hour (× 3.6) → miles per hour (÷ 1.609).",
+      candidates: [value * 3.6, value / 1.609, value * 3.6 * 1.609], facts: [["_km_per_mi", 1.609]] });
   }
   if (kind === "ft-m") {
     const value = dec(rng, 15, 3000, 1);
@@ -315,7 +324,7 @@ function sumQ(rng, { parts, labels, to, expr, fmt, prompt, intro, candidates }) 
   const exact = parts.reduce((s, [v, u]) => s + toBase(v, u), 0) / U[to].base;
   const lines = [...parts.map(([v], i) => given(labels[i], v)), row(`_total_${to}`, expr, final(exact, fmt, U[to].name))];
   const base = {
-    prompt: prompt + (fmt === "2dp" ? DP2 : EXACT),
+    prompt: (prompt.endsWith(".") || prompt.endsWith("?") ? prompt : `${prompt}.`) + (fmt === "2dp" ? DP2 : EXACT),
     explanation: `${intro}\n\n${lines.join("\n")}`,
     params: { kind: "sum", parts, to, fmt },
     given: parts.map(([value], i) => ({ label: labels[i], value })), // the stated quantities, as in the explanation
@@ -347,16 +356,16 @@ function genMassVolume(difficulty, rng) {
   }
 
   if (difficulty === "medium") {
-    const kind = rng.pick(["kg-t", "t-kg", "g-t", "L-cm3", "m3-L", "kg-g-sum", "L-mL-sum"]);
-    if (kind === "kg-t") {
-      const value = rng.int(50, 25000);
-      return convertQ(rng, { value, from: "kg", chain: [div("t", 1000)], fmt: "exact", prompt: conv(value, "kg", "t"),
-        intro: "1 tonne = 1000 kg, so divide by 1000.", candidates: [value * 1000, value / 100, value / 1000000] });
-    }
-    if (kind === "t-kg") {
+    const kind = rng.pick(["t-g", "m3-mL", "g-t", "L-cm3", "m3-L", "kg-g-sum", "L-mL-sum"]);
+    if (kind === "t-g") {
       const value = dec(rng, 1, 999, rng.int(0, 2));
-      return convertQ(rng, { value, from: "t", chain: [mul("kg", 1000)], fmt: "exact", prompt: conv(value, "t", "kg"),
-        intro: "1 tonne = 1000 kg, so multiply by 1000.", candidates: [value / 1000, value * 100, value * 1000000] });
+      return convertQ(rng, { value, from: "t", chain: [mul("kg", 1000), mul("g", 1000)], fmt: "exact", prompt: conv(value, "t", "g"),
+        intro: "Go via kilograms: multiply by 1000 to get kg, then by 1000 again to get grams.", candidates: [value * 1000, value * 100000, value * 1000000000] });
+    }
+    if (kind === "m3-mL") {
+      const value = dec(rng, 1, 99, rng.int(0, 2));
+      return convertQ(rng, { value, from: "m3", chain: [mul("L", 1000), mul("mL", 1000)], fmt: "exact", prompt: conv(value, "m3", "mL"),
+        intro: "1 m³ = 1000 L and 1 L = 1000 mL, so multiply by 1000 twice.", candidates: [value * 1000, value * 1000000000, value * 100000] });
     }
     if (kind === "g-t") {
       const value = 1000 * rng.int(5, 9999);
@@ -469,13 +478,13 @@ function genTimeSpeed(difficulty, rng) {
       intro: "1 h = 60 min and 1 min = 60 s, so multiply by 60 twice (× 3600).", candidates: [value * 60, value * 360, value * 600] });
   }
 
-  const kind = rng.pick(["kmh-ms", "s-h", "rate-kmh", "rate-ms"]);
-  if (kind === "kmh-ms") {
-    const value = dec(rng, 100, 3000, 1);
-    return convertQ(rng, { value, from: "kmh", chain: [{ to: "ms", expr: (fv) => `${fv} * 1000 / 3600`, fn: (x) => (x * 1000) / 3600 }],
-      fmt: "2dp", prompt: conv(value, "kmh", "ms"),
-      intro: "1 km/h is 1000 m in 3600 s, so multiply by 1000 and divide by 3600 (the same as dividing by 3.6).",
-      candidates: [value * 3.6, value / 60, value / 36] });
+  const kind = rng.pick(["mmin-kmh", "s-h", "rate-kmh", "rate-ms"]);
+  if (kind === "mmin-kmh") {
+    const value = dec(rng, 600, 15000, 1);
+    return convertQ(rng, { value, from: "mmin", chain: [{ to: "ms", expr: (fv) => `${fv} / 60`, fn: (x) => x / 60 }, { to: "kmh", expr: (fv) => `${fv} * 3.6`, fn: (x) => x * 3.6 }],
+      fmt: "2dp", prompt: `A conveyor belt moves at ${show(value)} metres per minute. Convert this speed to km/h`,
+      intro: "Metres per minute → metres per second (÷ 60) → kilometres per hour (× 3.6).",
+      candidates: [value / 60, value * 3.6, value * 60 / 1000 / 60] });
   }
   if (kind === "s-h") {
     const value = rng.int(1000, 40000);
@@ -551,10 +560,130 @@ function tempQ(rng, kind, value, fmt, withFormula) {
     intro: spec.intro, candidates: spec.cand(value), facts: spec.facts });
 }
 
+// A hand-built question (differences, comparisons, means): nothing here draws rng except finish().
+function customQ(rng, { prompt, intro, lines, params, given: g, hints, exact, fmt, candidates }) {
+  const base = {
+    prompt: (prompt.endsWith(".") || prompt.endsWith("?") ? prompt : `${prompt}.`) + (fmt === "2dp" ? DP2 : EXACT),
+    explanation: `${intro}\n\n${lines.join("\n")}`,
+    params: { ...params, fmt },
+    hints,
+  };
+  if (g && g.length) base.given = g;
+  return finish(base, exact, fmt, candidates, rng);
+}
+
+// Medium: no formula given. Chains through Celsius, or a change in temperature (no offset).
+const DELTA = { C: 1, K: 1, F: 5 / 9 }; // size of one degree, in °C steps
+const DNAME = { C: "°C", K: "K", F: "°F" };
+
+function tempMedium(rng) {
+  const kind = rng.pick(["F-K", "K-F", "dC-dF", "dF-dC", "dK-dF"]);
+  if (kind === "F-K" || kind === "K-F") {
+    const n = kind === "F-K" ? rng.int(-30, 60) : rng.int(-50, 60);
+    const value = kind === "F-K" ? 32 + 9 * n : clean(273.15 + 5 * n);
+    return tempQ(rng, kind, value, "exact", false);
+  }
+  const [from, to] = { "dC-dF": ["C", "F"], "dF-dC": ["F", "C"], "dK-dF": ["K", "F"] }[kind];
+  const value = from === "F" ? 9 * rng.int(1, 20) : 5 * rng.int(1, 24);
+  const exact = (value * DELTA[from]) / DELTA[to];
+  const verb = rng.int(0, 1) ? "rises" : "falls";
+  const nm = DNAME[from];
+  const prompt = `The temperature of a liquid ${verb} by ${value} ${nm}. By how many ${DNAME[to]} does it ${verb === "rises" ? "rise" : "fall"}?`;
+  const gl = `_change`;
+  return customQ(rng, {
+    prompt, fmt: "exact", exact,
+    intro: "A change in temperature has no offset: the +32 and ±273.15 only matter for readings on the scale. Compare the size of one degree on each scale.",
+    lines: [given(gl, value), row("_answer", from === "F" ? `${gl} * 5 / 9` : `${gl} * 9 / 5`, `**${show(exact)} ${DNAME[to]}**`)],
+    params: { kind: "diff", value, from, to },
+    given: [{ label: gl, value }],
+    hints: [
+      "This is a change in temperature, not a reading, so do not add or subtract 32 or 273.15.",
+      `Between the freezing and boiling points of water there are 100 °C steps, 100 K steps and 180 °F steps. Use that ratio to scale the change${from === "F" ? " (°F → °C is × 5/9)" : " (to °F is × 9/5)"}.`,
+    ],
+    candidates: from === "F" ? [value * 9 / 5, value - 32, (value - 32) * 5 / 9] : [value * 5 / 9, value * 9 / 5 + 32, value + 32],
+  });
+}
+
+// Hard: readings on different scales compared, differenced or averaged.
+function tempHard(rng) {
+  const kind = rng.pick(["hottest", "gap", "mean"]);
+  if (kind === "hottest") {
+    for (;;) {
+      const top = rng.int(-10, 40);
+      const scales = ["C", "F", "K"];
+      const rd = [];
+      let gapOk = true;
+      let prev = top;
+      for (let i = 0; i < 4; i++) {
+        const c = i === 0 ? top : prev - rng.int(3, 12);
+        prev = c;
+        const u = scales[(rng.int(0, 2) + i) % 3];
+        const raw = u === "C" ? c : u === "F" ? (c * 9) / 5 + 32 : c + 273.15;
+        rd.push([round1(raw), u]);
+      }
+      const kelvins = rd.map(([v, u]) => toBase(v, u));
+      const sorted = [...kelvins].sort((a, b) => b - a);
+      if (sorted[0] - sorted[1] < 1 || new Set(rd.map(([, u]) => u)).size < 2) gapOk = false;
+      const labels = rd.map(([v, u]) => `${show(v)} ${U[u].name}`);
+      if (!gapOk || new Set(labels).size !== 4) continue;
+      const best = kelvins.indexOf(sorted[0]);
+      const choices = rng.shuffle([...labels]);
+      const lines = rd.map(([v, u], i) => `- ${labels[i]} = ${show(Math.round((kelvins[i] - 273.15) * 100) / 100)} °C`);
+      return {
+        prompt: `Four sensors report ${choices.slice(0, 3).join(", ")} and ${choices[3]}. Which reading is the highest temperature?`,
+        answer: labels[best], answerType: "choice", choices, tolerance: 0,
+        explanation: `The numbers are on different scales, so compare them on one scale. In °C:\n\n${lines.join("\n")}\n\nThe highest is **${labels[best]}**.`,
+        params: { kind: "hottest", readings: rd },
+        hints: [
+          "The numbers are on different scales, so the biggest number is not necessarily the hottest. Put every reading on the same scale first.",
+          "Convert each one to °C: K − 273.15, and (°F − 32) × 5/9. Then compare.",
+        ],
+      };
+    }
+  }
+  if (kind === "gap") {
+    const a = dec(rng, 300, 2000, 1);
+    const b = dec(rng, 2500, 3500, 1);
+    const exact = ((a - 32) * 5) / 9 - (b - 273.15);
+    const c = ((a - 32) * 5) / 9;
+    return customQ(rng, {
+      prompt: `One thermometer reads ${show(a)} °F and another reads ${show(b)} K. Find the first reading minus the second, in °C (negative if the first is lower)`,
+      fmt: "2dp", exact,
+      intro: "Put both readings in °C, then subtract.",
+      lines: [given("_F", a), given("_K", b), row("_c1", "(_F - 32) * 5 / 9", `${show(Math.round(c * 10000) / 10000)} °C`), row("_c2", "_K - 273.15", `${show(b - 273.15)} °C`), row("_gap", "_c1 - _c2", final(exact, "2dp", "°C"))],
+      params: { kind: "gap", a, b },
+      given: [{ label: "_F", value: a }, { label: "_K", value: b }],
+      hints: [
+        "The readings are on different scales. Convert each one to °C first.",
+        "°F → °C is (°F − 32) × 5/9; K → °C is K − 273.15. Then subtract the second from the first.",
+      ],
+      candidates: [a - b, (a - 32) * 5 / 9 - b, a - 32 - (b - 273.15)],
+    });
+  }
+  const c = dec(rng, -200, 400, 1);
+  const f = dec(rng, 200, 1500, 1);
+  const exact = (c + ((f - 32) * 5) / 9) / 2;
+  return customQ(rng, {
+    prompt: `Two probes in one oven read ${show(c)} °C and ${show(f)} °F. What is the mean of the two readings, in °C`,
+    fmt: "2dp", exact,
+    intro: "Put both readings on the same scale before averaging.",
+    lines: [given("_C", c), given("_F", f), row("_f_c", "(_F - 32) * 5 / 9", `${show(Math.round(((f - 32) * 5 / 9) * 10000) / 10000)} °C`), row("_mean", "(_C + _f_c) / 2", final(exact, "2dp", "°C"))],
+    params: { kind: "mean", c, f },
+    given: [{ label: "_C", value: c }, { label: "_F", value: f }],
+    hints: [
+      "You cannot average numbers on different scales. Convert the °F reading to °C first.",
+      "°F → °C is (°F − 32) × 5/9. Then add the two °C values and halve.",
+    ],
+    candidates: [(c + f) / 2, (c + (f - 32)) / 2, ((c * 9) / 5 + 32 + f) / 2],
+  });
+}
+
 function genTemperature(difficulty, rng) {
   checkDifficulty(difficulty);
-  if (difficulty === "easy" || difficulty === "medium") {
-    const easy = difficulty === "easy";
+  if (difficulty === "medium") return tempMedium(rng);
+  if (difficulty === "hard") return tempHard(rng);
+  const easy = true;
+  {
     const kind = rng.pick(["C-F", "F-C", "C-K", "K-C"]);
     let value;
     if (kind === "C-F") value = 5 * (easy ? rng.int(-8, 20) : rng.int(-40, 60));
@@ -563,20 +692,28 @@ function genTemperature(difficulty, rng) {
     else value = rng.next() < 0.5 ? clean(rng.int(easy ? -50 : -270, easy ? 150 : 1000) + 273.15) : rng.int(easy ? 200 : 1, easy ? 450 : 1500);
     return tempQ(rng, kind, value, "exact", easy);
   }
-  const kind = rng.pick(["F-K", "K-F", "C-F", "F-C"]);
-  let value;
-  if (kind === "F-K") value = dec(rng, -4000, 5000, 1);
-  else if (kind === "K-F") value = dec(rng, 500, 6000, 1);
-  else if (kind === "C-F") value = dec(rng, -400, 1000, 1);
-  else value = dec(rng, -400, 2000, 1);
-  return tempQ(rng, kind, value, "2dp", false);
+}
+
+// Redraw a question whose 2-dp answer sits on a rounding half-step (same rng, so still deterministic).
+function redrawTies(make, rng) {
+  let q;
+  for (let i = 0; i < 20; i++) {
+    q = make();
+    if (!(q.params && q.params.tie)) break;
+  }
+  if (q.params && q.params.tie) {
+    const { tie, ...rest } = q.params;
+    q.params = rest;
+  }
+  return q;
 }
 
 export function generate({ subtopic, difficulty, rng }) {
-  if (subtopic === "length") return genLength(difficulty, rng);
-  if (subtopic === "mass-volume") return genMassVolume(difficulty, rng);
-  if (subtopic === "time-speed") return genTimeSpeed(difficulty, rng);
-  if (subtopic === "temperature") return genTemperature(difficulty, rng);
+  const tie = (f) => redrawTies(() => f(difficulty, rng), rng);
+  if (subtopic === "length") return tie(genLength);
+  if (subtopic === "mass-volume") return tie(genMassVolume);
+  if (subtopic === "time-speed") return tie(genTimeSpeed);
+  if (subtopic === "temperature") return tie(genTemperature);
   throw new Error(`Unknown subtopic: ${subtopic}`);
 }
 
@@ -585,6 +722,7 @@ export function generate({ subtopic, difficulty, rng }) {
 // 0.005 target units, scaled by how big one target unit is in the base unit.
 export function verify(question, answer) {
   const p = question && question.params;
+  if (p && ["diff", "gap", "mean", "hottest"].includes(p.kind)) return verifyCompare(question, p, answer);
   if (!p || !U[p.to]) return false;
 
   if (question.answerType === "choice") {
@@ -617,4 +755,31 @@ export function verify(question, answer) {
   const noise = 1e-9 * Math.max(1, Math.abs(want));
   if (p.fmt === "2dp") return Math.abs(residual) <= 0.005 * slope(p.to) + noise;
   return Math.abs(residual) <= noise;
+}
+
+// Differences, comparisons and means across scales, recomputed through kelvin / ratios of degree size.
+function verifyCompare(question, p, answer) {
+  if (question.answerType === "choice") {
+    const ch = question.choices;
+    if (!Array.isArray(ch) || ch.length !== 4 || new Set(ch).size !== 4 || !ch.includes(String(answer))) return false;
+  }
+  if (p.kind === "hottest") {
+    if (!Array.isArray(p.readings) || p.readings.length !== 4 || !p.readings.every(([, u]) => U[u] && U[u].temp)) return false;
+    const names = p.readings.map(([v, u]) => `${show(v)} ${U[u].name}`);
+    const k = p.readings.map(([v, u]) => toBase(v, u));
+    const top = Math.max(...k);
+    if (k.filter((x) => top - x < 1e-9).length !== 1) return false;
+    return String(answer) === names[k.indexOf(top)];
+  }
+  const x = Number(answer);
+  if (answer === "" || answer === null || answer === undefined || !Number.isFinite(x)) return false;
+  if (p.kind === "diff") {
+    // freezing to boiling is 100 °C = 100 K = 180 °F
+    const steps = { C: 100, K: 100, F: 180 };
+    if (!(p.from in steps) || !(p.to in steps)) return false;
+    return Math.abs(x - (p.value * steps[p.to]) / steps[p.from]) < 1e-9;
+  }
+  if (p.kind === "gap") return Math.abs(toBase(p.a, "F") - toBase(p.b, "K") - x) <= 0.005 + 1e-9;
+  if (p.kind === "mean") return Math.abs((toBase(p.c, "C") + toBase(p.f, "F")) / 2 - 273.15 - x) <= 0.005 + 1e-9;
+  return false;
 }

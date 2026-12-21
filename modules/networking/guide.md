@@ -33,6 +33,8 @@ Example: 172 = 128 + 32 + 8 + 4, so it is `10101100`.
 3. Usable hosts = 2^(32 − n) − 2.
 4. Borrowing s bits makes 2^s subnets (all usable here), and the new prefix is n + s.
 
+**Hard:** work from a need to a mask. Find the fewest host bits *h* with 2^h − 2 ≥ hosts (or the fewest borrowed bits *s* with 2^s ≥ subnets), turn it into a prefix, then write the mask or count the subnets.
+
 Example: /27 = 8 + 8 + 8 + 3, so the mask is `255.255.255.224` and it has 2^5 − 2 = 30 usable hosts.
 
 **Watch out:** don't forget the − 2 for hosts. Subnet counts have no − 2.

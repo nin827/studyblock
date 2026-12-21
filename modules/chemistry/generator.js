@@ -133,7 +133,7 @@ function finish(base, exact, o, candidates, rng) {
     tolerance: tol,
     params: { ...base.params, dp: o.dp, rounded: !!o.rounded, integer: !!o.integer },
   };
-  if (base.params.kind !== "balance" && !withGiven(q, [ansVal, exact])) return null;
+  if (!String(base.params.kind).startsWith("balance") && !withGiven(q, [ansVal, exact])) return null;
   if (rng.next() < 0.35) {
     const choices = buildChoices(ansStr, ansVal, tol, candidates, o, rng);
     if (!choices) return null;
@@ -772,14 +772,146 @@ for (const list of [...Object.values(EQUATIONS), ...Object.values(EXTRA_EQUATION
 
 function genBalancing(d, rng) {
   checkDifficulty(d);
-  const q = balancingQuestion(rng.pick(EQUATIONS[d]), rng);
+  // Easy: one blank, every other coefficient shown. Medium: two blanks. Hard: no coefficients shown (ticket 032).
+  const q = d === "hard" ? null : balancingQuestion(rng.pick(EQUATIONS[d]), rng, d === "medium");
+  if (d === "hard") return balancingFull(rng.pick([...EQUATIONS.hard, ...EXTRA_EQUATIONS.hard]), rng);
   const more = EXTRA_EQUATIONS[d];
   // Each equation in the combined pool is equally likely.
-  if (rng.next() < more.length / (more.length + EQUATIONS[d].length)) return balancingQuestion(rng.pick(more), rng);
+  if (rng.next() < more.length / (more.length + EQUATIONS[d].length)) return balancingQuestion(rng.pick(more), rng, d === "medium");
   return q;
 }
 
-function balancingQuestion(text, rng) {
+// Lowest whole-number coefficients from the formulas alone: the null space of the atom-count matrix,
+// by exact fraction elimination (verify() uses the same routine; the data coefficients are never read).
+function solveCoefs(sides) {
+  const terms = sides.flat();
+  const nLeft = sides[0].length;
+  const els = [];
+  for (const t of terms) for (const el of Object.keys(parseFormula(t.f))) if (!els.includes(el)) els.push(el);
+  const rows = els.map((el) => terms.map((t, i) => [(i < nLeft ? 1 : -1) * (parseFormula(t.f)[el] || 0), 1]));
+  const fgcd = (a, b) => (b ? fgcd(b, a % b) : Math.abs(a));
+  const norm = ([n, d]) => { if (d < 0) { n = -n; d = -d; } const g = fgcd(n, d) || 1; return [n / g, d / g]; };
+  const sub = (a, b) => norm([a[0] * b[1] - b[0] * a[1], a[1] * b[1]]);
+  const mul = (a, b) => norm([a[0] * b[0], a[1] * b[1]]);
+  const div = (a, b) => norm([a[0] * b[1], a[1] * b[0]]);
+  const m = terms.length;
+  const pivots = [];
+  let r = 0;
+  for (let c = 0; c < m && r < rows.length; c++) {
+    const pr = rows.findIndex((row, i) => i >= r && row[c][0] !== 0);
+    if (pr < 0) continue;
+    [rows[r], rows[pr]] = [rows[pr], rows[r]];
+    const pv = rows[r][c];
+    rows[r] = rows[r].map((x) => div(x, pv));
+    rows.forEach((row, i) => {
+      if (i === r || row[c][0] === 0) return;
+      const f = row[c];
+      rows[i] = row.map((x, k) => sub(x, mul(f, rows[r][k])));
+    });
+    pivots.push(c);
+    r++;
+  }
+  const free = [...Array(m).keys()].filter((c) => !pivots.includes(c));
+  if (free.length !== 1) return null; // not uniquely balanced
+  const f = free[0];
+  const vec = Array(m).fill([0, 1]);
+  vec[f] = [1, 1];
+  pivots.forEach((c, i) => { vec[c] = norm([-rows[i][f][0], rows[i][f][1]]); });
+  let L = 1;
+  for (const [, d] of vec) L = (L * d) / fgcd(L, d);
+  let ints = vec.map(([n, d]) => (n * L) / d);
+  const g = ints.reduce((a, b) => fgcd(a, b));
+  ints = ints.map((x) => x / g);
+  if (ints.some((x) => !Number.isInteger(x) || x <= 0)) return null;
+  return ints;
+}
+
+// Hard: formulas only. Ask for one coefficient, or the sum of all of them, in lowest whole numbers.
+function balancingFull(text, rng) {
+  const sides = parseEquation(text);
+  const terms = sides.flat();
+  const coefs = terms.map((t) => t.coef);
+  const solved = solveCoefs(sides);
+  if (!solved || solved.some((c, i) => c !== coefs[i])) throw new Error(`Chemistry: ${text} is not uniquely balanced`);
+  const sumMode = rng.next() < 0.4;
+  const ask = sumMode ? "sum" : rng.int(0, terms.length - 1);
+  const exact = sumMode ? coefs.reduce((a, b) => a + b, 0) : coefs[ask];
+  let idx = 0;
+  const shown = sides.map((side) => side.map((t) => `${pretty(t.f)}`).join(" + ")).join(" → ");
+  const balancedShown = sides.map((side) => side.map((t) => `${t.coef} ${pretty(t.f)}`).join(" + ")).join(" → ");
+  const question = sumMode ? "What is the **sum of all the coefficients** in the balanced equation?" : `What is the coefficient of ${pretty(terms[ask].f)}?`;
+  const els = [];
+  for (const t of terms) for (const el of Object.keys(parseFormula(t.f))) if (!els.includes(el)) els.push(el);
+  const tally = (side, el) => side.reduce((a, t) => a + t.coef * (parseFormula(t.f)[el] || 0), 0);
+  const prompt = `Balance this equation using the smallest whole-number coefficients (a coefficient of 1 is still counted):\n\n${shown}\n\n${question}${WHOLE}`;
+  const others = coefs.filter((_, i) => i !== ask);
+  const o = { dp: 0, rounded: false, integer: true };
+  const base = {
+    prompt,
+    explanation:
+      `Balance it by counting atoms of each element on both sides. The balanced equation is **${balancedShown}**.\n\n` +
+      `Check: ${els.map((el) => `${el} ${tally(sides[0], el)} = ${tally(sides[1], el)}`).join(", ")}.\n\n` +
+      (sumMode ? `Sum of coefficients: ${coefs.join(" + ")} = **${exact}**.` : `The coefficient of ${pretty(terms[ask].f)} is **${exact}**.`),
+    params: { kind: "balance-full", values: { equation: text, ask } },
+    hints: [
+      "Start with an element that appears in only one formula on each side. Leave elements that appear on their own (such as O₂ or a metal) until last.",
+      "Change only the numbers in front of formulas, never the subscripts. After each change, recount the atoms it affects. If you end with a fraction, double everything.",
+      "At the end check every element balances and the coefficients have no common factor.",
+    ],
+  };
+  const cands = sumMode ? [exact + 1, exact - 1, exact + 2, coefs.length] : [exact + 1, exact - 1, exact * 2, ...others];
+  return finish(base, exact, o, cands, rng);
+}
+
+// Medium: two blanks (a and b), found by counting atoms and using one answer to find the other.
+function balancingTwoBlanks(text, rng) {
+  const sides = parseEquation(text);
+  const terms = sides.flat();
+  const n = terms.length;
+  for (let tries = 0; tries < 30; tries++) {
+    const i = rng.int(0, n - 1);
+    let j = rng.int(0, n - 2);
+    if (j >= i) j++;
+    const [a, b] = i < j ? [i, j] : [j, i];
+    // Exactly one pair of whole numbers 1-30 balances with everything else as shown.
+    const test = terms.map((t) => t.coef);
+    let hits = 0;
+    for (let x = 1; x <= 30; x++) for (let y = 1; y <= 30; y++) {
+      test[a] = x; test[b] = y;
+      if (balanced(sides, test)) hits++;
+    }
+    if (hits !== 1) continue;
+    let idx = 0;
+    const shown = sides
+      .map((side) => side.map((t) => { const k = idx++; return `${k === a ? "**a**" : k === b ? "**b**" : t.coef} ${pretty(t.f)}`; }).join(" + "))
+      .join(" → ");
+    const x = terms[a].coef;
+    const y = terms[b].coef;
+    const done = sides.map((side) => side.map((t) => `${t.coef} ${pretty(t.f)}`).join(" + ")).join(" → ");
+    const els = [];
+    for (const t of terms) for (const el of Object.keys(parseFormula(t.f))) if (!els.includes(el)) els.push(el);
+    const tally = (side, el) => side.reduce((acc, t) => acc + t.coef * (parseFormula(t.f)[el] || 0), 0);
+    const part = (id, v, f) => ({
+      id, label: id, ask: `Value of ${id} (the coefficient of ${pretty(f)})`, answerType: "number", answer: v, tolerance: 0,
+      hint: `Pick an element in ${pretty(f)}. If the other blank also contains it, use an element that does not, or find the other blank first. Count that element on both sides.`,
+    });
+    return {
+      prompt: `Balance this equation by finding the two missing coefficients **a** and **b**. Every other coefficient is shown, including 1s.\n\n${shown}\n\nGive each as a whole number.`,
+      answerType: "multi",
+      parts: [part("a", x, terms[a].f), part("b", y, terms[b].f)],
+      explanation: `Count atoms of one element at a time and solve; use the first result to find the other.\n\nBalanced: **${done}**.\n\nCheck: ${els.map((el) => `${el} ${tally(sides[0], el)} = ${tally(sides[1], el)}`).join(", ")}.`,
+      params: { kind: "balance2", values: { equation: text, miss: [a, b] } },
+      hints: [
+        "Choose an element that is in only one of the two missing formulas. Count its atoms on both sides to find that blank.",
+        "Put that answer back in the equation, then count another element to find the other blank.",
+      ],
+    };
+  }
+  return null;
+}
+
+function balancingQuestion(text, rng, twoBlanks = false) {
+  if (twoBlanks) return balancingTwoBlanks(text, rng);
   const sides = parseEquation(text);
   const terms = sides.flat();
   const miss = rng.int(0, terms.length - 1);
@@ -963,6 +1095,7 @@ function genComposition(d, rng) {
     if (kind === "percent") {
       o = { dp: 1, rounded: true };
       exact = (100 * k * ar(el)) / M;
+      if (Math.abs(exact - k * ar(el)) < 0.05 || Math.abs(exact - M) < 0.05) return null; // the hint shows these two values: redraw when either equals the answer
       unit = "%";
       values = { f, el };
       prompt = `What is the percentage by mass of ${EL_NAME(el)} (${el}) in ${what}? Use ${massNote([f])}. Give the answer in %.${roundNote(1)}`;
@@ -1898,6 +2031,28 @@ function balanceOk(v, raw) {
   return balanced(sides, coefs);
 }
 
+// Two blanks: both must be whole numbers that balance every element (and are the only pair that does).
+function balance2Ok(v, raw) {
+  if (!raw || typeof raw !== "object" || !Array.isArray(v.miss) || v.miss.length !== 2) return false;
+  const x = Number(raw.a);
+  const y = Number(raw.b);
+  if (!Number.isInteger(x) || !Number.isInteger(y) || x < 1 || y < 1) return false;
+  const sides = parseEquation(v.equation);
+  const coefs = sides.flat().map((t) => t.coef);
+  coefs[v.miss[0]] = x;
+  coefs[v.miss[1]] = y;
+  return balanced(sides, coefs);
+}
+
+// Full balance: solve the null space from the formulas alone, then compare the asked value.
+function balanceFullOk(v, raw) {
+  const x = Number(raw);
+  if (raw === "" || raw === null || !Number.isInteger(x)) return false;
+  const solved = solveCoefs(parseEquation(v.equation));
+  if (!solved) return false;
+  return x === (v.ask === "sum" ? solved.reduce((a, b) => a + b, 0) : solved[v.ask]);
+}
+
 // Recompute the empirical formula from the data (moles ÷ smallest, then the smallest whole multiplier).
 function empiricalCounts(v) {
   const sr = simplestRatio(v.data);
@@ -1932,6 +2087,8 @@ function formulaAnswerOk(p, q, raw) {
 function answerOk(q, raw) {
   const p = q.params;
   if (p.kind === "balance") return balanceOk(p.values, raw);
+  if (p.kind === "balance2") return balance2Ok(p.values, raw);
+  if (p.kind === "balance-full") return balanceFullOk(p.values, raw);
   if (p.kind === "comp-empirical" || p.kind === "comp-molecular") return formulaAnswerOk(p, q, raw);
   const tol = p.rounded ? 0.5 * 10 ** -p.dp : 0;
   return numericOk(p, raw, tol);

@@ -601,7 +601,7 @@ function genUnitEconomics(difficulty, rng) {
       let CAC;
       for (let i = 0; i < 50; i++) {
         CAC = Math.max(20, Math.round((Xc * k * y) / rng.int(80, 600))); // keeps the ratio roughly 0.8-6
-        if (clearOfRule((Xc * k * y) / (100 * CAC))) break;
+        if (clearOfRule((Xc * k * y) / (100 * CAC)) && tieFree((Xc * k * y) / (100 * CAC))) break;
       }
       const X = Xc / 100;
       exact = (Xc * k * y) / (100 * CAC);
@@ -728,12 +728,137 @@ function genUnitEconomics(difficulty, rng) {
 function genInvestment(difficulty, rng) {
   checkDifficulty(difficulty);
   const p = rng.pick(PROJECTS);
-  const kind = rng.pick(difficulty === "easy" ? ["roi", "payback"] : ["roi", "payback", "npv"]);
+  // Hard has its own kinds (same pool length, so easy and medium draw exactly as before): the learner
+  // builds the cash flows first (a yearly rise, uneven years, growth plus a resale value).
+  const kind = rng.pick(
+    difficulty === "easy" ? ["roi", "payback"] : difficulty === "medium" ? ["roi", "payback", "npv"] : ["roi-grow", "payback-uneven", "npv-build"]
+  );
   // About half are multi-part: the figure plus an invest / don't-invest Recommendation by a stated rule.
   const wantMulti = rng.next() < 0.5;
   let scen, ask, exact, fmt, unit, lines, intro, candidates, values;
+  const it = /^an? /.test(p.asset) ? "it" : "them";
 
-  if (kind === "roi" && difficulty === "easy") {
+  if (kind === "roi-grow") {
+    // Hard: the extra profit rises by a fixed amount each year, then the asset is sold.
+    const y = rng.int(3, 5);
+    let price, install, A, B, resale, totalCost, profits, totalRet;
+    for (let t = 0; t < 60; t++) {
+      price = 500 * rng.int(8, 80);
+      install = 50 * rng.int(4, 40);
+      totalCost = price + install;
+      resale = 100 * rng.int(Math.max(1, Math.round((price * 0.05) / 100)), Math.max(2, Math.round((price * 0.25) / 100)));
+      A = 100 * rng.int(Math.max(1, Math.round((totalCost * 0.12) / 100)), Math.max(2, Math.round((totalCost * 0.35) / 100)));
+      B = 50 * rng.int(1, Math.max(1, Math.round((A * 0.25) / 50)));
+      profits = Array.from({ length: y }, (_, i) => A + i * B);
+      totalRet = profits.reduce((a, b) => a + b, 0) + resale;
+      exact = ((totalRet - totalCost) * 100) / totalCost;
+      if (Math.abs(exact) >= 1 && clearOfHalf(exact)) break;
+    }
+    fmt = "2dp";
+    unit = "pct";
+    values = { costs: [price, install], first: A, rise: B, years: y, resale };
+    scen =
+      `${p.biz} buys ${p.asset} for ${cash(price)}, plus ${cash(install)} to install ${it}. It expects ${cash(A)} of extra profit in the first year, ` +
+      `rising by ${cash(B)} each year after that, for ${years(y)}, and then to sell ${it} for ${cash(resale)}.`;
+    ask = `What is the return on investment (ROI) over the whole period, as a percent of the total cost?${PCT_NOTE}${DP2}`;
+    intro = "Build each year's profit first, add the sale value to get the total return, then compare the net gain with everything spent.";
+    lines = [given("_price", mv(price)), given("_install", mv(install)), given("_first_year", mv(A)), given("_rise", mv(B)), given("_years", y), given("_resale", mv(resale))];
+    lines.push(step("_total_cost", "_price + _install", mv(totalCost)));
+    profits.forEach((v, i) => lines.push(step(`_y${i + 1}`, i === 0 ? "_first_year" : `_y${i} + _rise`, mv(v))));
+    lines.push(
+      step("_total_return", `${profits.map((_, i) => `_y${i + 1}`).join(" + ")} + _resale`, mv(totalRet)),
+      step("_roi", "(_total_return - _total_cost) * 100 / _total_cost", final(exact, fmt, unit))
+    );
+    candidates = [
+      ((A * y + resale - totalCost) * 100) / totalCost, // ignored the rise
+      ((totalRet - resale - totalCost) * 100) / totalCost, // forgot the sale value
+      ((totalRet - price) * 100) / price, // forgot installation
+    ];
+  } else if (kind === "payback-uneven") {
+    // Hard: a different profit each year, less a fixed upkeep; payback falls part-way through a year.
+    const n = 4;
+    let cost, U, flows, nets, k, before, left;
+    for (let t = 0; t < 80; t++) {
+      U = 50 * rng.int(4, 30);
+      flows = [];
+      for (let i = 0; i < n; i++) flows.push(100 * rng.int(20, 120));
+      nets = flows.map((f) => f - U);
+      const pY = rng.int(1, 3);
+      const head = nets.slice(0, pY).reduce((a, b) => a + b, 0);
+      cost = 100 * Math.round((head + (nets[pY] * rng.int(10, 90)) / 100) / 100);
+      before = 0;
+      k = 0;
+      while (k < n && before + nets[k] < cost) before += nets[k++];
+      if (k < 1 || k >= n) continue;
+      left = cost - before;
+      exact = k + left / nets[k];
+      const fr = left / nets[k];
+      if (fr >= 0.05 && fr <= 0.95 && clearOfHalf(exact)) break;
+    }
+    fmt = "2dp";
+    unit = "years";
+    values = { cost, flows, upkeep: U };
+    scen =
+      `${p.biz} spends ${cash(cost)} on ${p.asset}. It should add ${flows.slice(0, n - 1).map(cash).join(", ")} and ${cash(flows[n - 1])} of extra profit ` +
+      `in years 1 to ${n}, and costs ${cash(U)} a year to maintain.`;
+    ask = `How many years will it take to earn back the cost? Assume each year's profit and upkeep come in evenly through that year.${DP2}`;
+    intro = "Take the upkeep off each year's profit, add the years up until the next one would pass the cost, then take the fraction of that year still needed.";
+    lines = [given("_cost", mv(cost)), given("_upkeep", mv(U)), ...flows.map((f, i) => given(`_p${i + 1}`, mv(f)))];
+    nets.forEach((v, i) => lines.push(step(`_net${i + 1}`, `_p${i + 1} - _upkeep`, mv(v))));
+    lines.push(
+      step("_before", nets.slice(0, k).map((_, i) => `_net${i + 1}`).join(" + "), mv(before)),
+      step("_left", "_cost - _before", mv(left)),
+      step("_payback", `${k} + _left / _net${k + 1}`, final(exact, fmt, unit))
+    );
+    // ignored upkeep, averaged the years, rounded up to a whole year
+    const pbOf = (ns) => {
+      let c = 0;
+      for (let i = 0; i < ns.length; i++) {
+        if (c + ns[i] >= cost) return i + (cost - c) / ns[i];
+        c += ns[i];
+      }
+      return NaN;
+    };
+    candidates = [pbOf(flows), (cost * n) / nets.reduce((a, b) => a + b, 0), k + 1];
+  } else if (kind === "npv-build") {
+    // Hard: build the flows from a growth rate and a resale value, then discount them.
+    let cost, r, A, gr, R, flows, pvs, f;
+    for (let t = 0; t < 60; t++) {
+      A = 400 * rng.int(10, 60); // a multiple of 400 keeps every grown flow in whole dollars
+      gr = rng.pick([5, 10, 15, 20, 25]);
+      R = 500 * rng.int(2, 30);
+      r = rng.int(6, 12);
+      flows = [A, (A * (100 + gr)) / 100, (A * (100 + gr) * (100 + gr)) / 10000 + R];
+      f = 1 + r / 100;
+      pvs = flows.map((cf, i) => cf / Math.pow(f, i + 1));
+      const pv = pvs.reduce((a, b) => a + b, 0);
+      cost = 1000 * Math.max(1, Math.round((pv * rng.int(80, 120)) / 100000));
+      exact = pv - cost;
+      if (Math.abs(exact) >= 1 && clearOfHalf(exact)) break;
+    }
+    fmt = "2dp";
+    unit = "money";
+    values = { cost, r, first: A, growth: gr, resale: R };
+    scen =
+      `${p.biz} is considering ${p.asset}, which ${it === "it" ? "costs" : "cost"} ${cash(cost)} today. The investment should bring in ${cash(A)} at the end of year 1, ` +
+      `growing by ${gr}% a year after that, for 3 years. At the end of year 3 the owner expects to sell ${it} for ${cash(R)}.`;
+    ask = `Using ${an(r)} ${r}% discount rate, what is the net present value (NPV), in dollars?${DP2} Use a negative number if the NPV is negative.`;
+    intro = "Build each year's cash flow first (the growth, then the sale value in the last year), discount each one back to today, add them up and subtract the cost.";
+    lines = [given("_cost", mv(cost)), given("_cf1", mv(A)), given("_growth", num(gr / 100)), given("_resale", mv(R)), given("_rate", num(r / 100))];
+    lines.push(
+      step("_cf2", "_cf1 * (1 + _growth)", mv(flows[1])),
+      step("_cf3", "_cf2 * (1 + _growth) + _resale", mv(flows[2]))
+    );
+    flows.forEach((cf, i) =>
+      lines.push(step(`_pv${i + 1}`, i === 0 ? "_cf1 / (1 + _rate)" : `_cf${i + 1} / (1 + _rate)^${i + 1}`, num(pvs[i])))
+    );
+    lines.push(step("_npv", "_pv1 + _pv2 + _pv3 - _cost", final(exact, fmt, unit)));
+    candidates = [
+      A / f + A / f ** 2 + (A + R) / f ** 3 - cost, // no growth
+      exact - R / f ** 3, // forgot the sale value
+      flows.reduce((a, b) => a + b, 0) - cost, // no discounting
+    ];
+  } else if (kind === "roi" && difficulty === "easy") {
     const cost = 1000 * rng.int(2, 20);
     const roi = 5 * rng.int(2, 30);
     const ret = (cost * (100 + roi)) / 100;
@@ -755,17 +880,11 @@ function genInvestment(difficulty, rng) {
   } else if (kind === "roi") {
     let price, install, yearly, resale;
     const y = rng.int(2, 5);
-    if (difficulty === "medium") {
-      price = 100 * rng.int(20, 400);
-      install = 50 * rng.int(4, 40);
-      yearly = 10 * Math.round(((price + install) * rng.int(110, 250)) / 100 / y / 10);
-      resale = 0;
-    } else {
-      price = rng.int(200000, 4000000) / 100;
-      install = rng.int(20000, 300000) / 100;
-      resale = Math.round(price * rng.int(5, 25)) / 100;
-      yearly = Math.round((price + install - resale) * rng.int(110, 220) / y) / 100;
-    }
+    // medium only (hard uses roi-grow)
+    price = 100 * rng.int(20, 400);
+    install = 50 * rng.int(4, 40);
+    yearly = 10 * Math.round(((price + install) * rng.int(110, 250)) / 100 / y / 10);
+    resale = 0;
     const totalCost = price + install;
     const totalRet = yearly * y + resale;
     exact = ((totalRet - totalCost) * 100) / totalCost;
@@ -812,20 +931,10 @@ function genInvestment(difficulty, rng) {
       ];
       candidates = [cost / extra, cost / (extra + upkeep), Y + 1]; // ignored upkeep, added upkeep, one too many
     } else {
-      let M, U, cost;
-      if (difficulty === "medium") {
-        M = 10 * rng.int(20, 300);
-        U = 50 * rng.int(4, Math.max(4, Math.floor((M * 6) / 50)));
-        const net = 12 * M - U;
-        cost = 100 * Math.max(1, Math.round((net * rng.int(150, 700)) / 10000));
-      } else {
-        const Mc = rng.int(15000, 300000);
-        const Uc = rng.int(20000, Math.max(20000, Mc * 6));
-        const netC = 12 * Mc - Uc;
-        M = Mc / 100;
-        U = Uc / 100;
-        cost = Math.round((netC * rng.int(150, 700)) / 100) / 100;
-      }
+      // medium only (hard uses payback-uneven)
+      const M = 10 * rng.int(20, 300);
+      const U = 50 * rng.int(4, Math.max(4, Math.floor((M * 6) / 50)));
+      const cost = 100 * Math.max(1, Math.round(((12 * M - U) * rng.int(150, 700)) / 10000));
       const yearly = 12 * M;
       const net = yearly - U;
       exact = cost / net;
@@ -846,21 +955,15 @@ function genInvestment(difficulty, rng) {
     }
     unit = "years";
   } else {
-    // NPV: medium 2 cash flows, hard 3. Cost at year 0, flows at the end of each year.
-    const n = difficulty === "medium" ? 2 : 3;
+    // NPV (medium only; hard uses npv-build): 2 cash flows. Cost at year 0, flows at the end of each year.
+    const n = 2;
     let cost, r, flows, f, pvs;
     // A multi-part NPV keeps at least $1 away from zero, so the invest rule is never decided by rounding.
     for (let tries = 0; tries < 50; tries++) {
       flows = [];
-      if (difficulty === "medium") {
-        cost = 1000 * rng.int(10, 80);
-        r = rng.int(5, 12);
-        for (let i = 0; i < n; i++) flows.push(100 * Math.round((cost * rng.int(40, 75)) / 10000));
-      } else {
-        cost = rng.int(20000, 150000);
-        r = rng.int(40, 150) / 10;
-        for (let i = 0; i < n; i++) flows.push(rng.int(Math.round(cost * 0.25), Math.round(cost * 0.55)));
-      }
+      cost = 1000 * rng.int(10, 80);
+      r = rng.int(5, 12);
+      for (let i = 0; i < n; i++) flows.push(100 * Math.round((cost * rng.int(40, 75)) / 10000));
       f = 1 + r / 100;
       pvs = flows.map((cf, i) => cf / Math.pow(f, i + 1));
       exact = pvs.reduce((a, b) => a + b, 0) - cost;
@@ -869,10 +972,7 @@ function genInvestment(difficulty, rng) {
     fmt = "2dp";
     unit = "money";
     values = { cost, r, flows };
-    const flowText =
-      n === 2
-        ? `${cash(flows[0])} at the end of year 1 and ${cash(flows[1])} at the end of year 2`
-        : `${cash(flows[0])}, ${cash(flows[1])} and ${cash(flows[2])} at the end of years 1, 2 and 3`;
+    const flowText = `${cash(flows[0])} at the end of year 1 and ${cash(flows[1])} at the end of year 2`;
     scen = `${p.biz} is considering ${p.asset}, which ${/^an? /.test(p.asset) ? "costs" : "cost"} ${cash(cost)} today. The investment is expected to bring in ${flowText}.`;
     ask =
       `Using a ${num(r)}% discount rate, what is the net present value (NPV), in dollars? The cost is paid now and is not discounted.` +
@@ -895,16 +995,20 @@ function genInvestment(difficulty, rng) {
 }
 
 // Investment as two parts: the figure, then Invest / Don't invest by the rule in the prompt.
+// Hard kinds keep the part ids, labels and rules of their base kind (roi, payback, npv).
+const INV_BASE = { "roi-grow": "roi", "payback-uneven": "payback", "npv-build": "npv" };
+
 function investmentMulti({ kind, scen, ask, exact, fmt, lines, intro, values, rng }) {
   const v = { ...values };
   const L = lines.slice();
   let rule, invest, why;
   const shown = fmtAns(exact, fmt === "2dp");
-  if (kind === "npv") {
+  const base = INV_BASE[kind] || kind;
+  if (base === "npv") {
     invest = exact > 0;
     rule = "The owner invests only if the NPV is positive.";
     why = `\`_npv\` (${dress(shown, "money")}) is ${invest ? "positive" : "not positive"}`;
-  } else if (kind === "roi") {
+  } else if (base === "roi") {
     // A hurdle rate in whole 5% steps, at least 1 point away from the ROI.
     let H;
     for (let i = 0; i < 20; i++) {
@@ -931,12 +1035,12 @@ function investmentMulti({ kind, scen, ask, exact, fmt, lines, intro, values, rn
     L.push(given("_max_years", T));
     why = `\`_payback\` (${shown} years) is ${invest ? "within" : "over"} \`_max_years\` (${T})`;
   }
-  const label = kind === "npv" ? "NPV" : kind === "roi" ? "ROI" : "Payback period";
+  const label = base === "npv" ? "NPV" : base === "roi" ? "ROI" : "Payback period";
   const parts = [
-    numPart(kind, label, ask, exact, fmt),
+    numPart(base, label, ask, exact, fmt),
     recPart("Should it invest?", invest ? INVEST : PASS, REC_CHOICES.invest),
   ];
-  const specs = [{ id: kind, kind, fmt }, { id: "rec", rec: `invest-${kind}` }];
+  const specs = [{ id: base, kind, fmt }, { id: "rec", rec: `invest-${base}` }];
   const tail = `\n\n${why}, so the answer is **${invest ? INVEST : PASS}**.`;
   return multiQuestion(`${scen} ${rule}`, parts, specs, explain(intro, L) + tail, { kind, values: v, fmt });
 }
@@ -950,7 +1054,12 @@ const LABELS = {
   "price-raise": ["Keep the current price", "Raise the price"],
   "make-buy": ["Make in-house", "Buy from the supplier"],
   suppliers: ["Supplier A", "Supplier B"],
+  "price-ab-fixed": ["Option A", "Option B"],
+  "make-buy-cap": ["Make up to capacity", "Buy them all"],
+  "suppliers-min": ["Supplier A", "Supplier B"],
 };
+// Kinds compared on total cost (revenue is the same either way) rather than on contribution.
+const COST_KINDS = new Set(["make-buy", "suppliers", "make-buy-cap", "suppliers-min"]);
 
 // Profit of each option, in cents, relative to a shared baseline (revenue that is the same either way cancels out).
 function optionProfitsC(kind, v) {
@@ -973,13 +1082,29 @@ function optionProfitsC(kind, v) {
     const unitB = Math.round((toC(v.L) * (100 - v.d)) / 100);
     return [-(toC(v.a) * v.Q + toC(v.s)), -(unitB * v.Q)];
   }
+  // Medium kinds: rebuilt as revenue minus every cost (A pays the helper), units made vs bought
+  // counted separately, and Supplier B billed for whichever is larger, the need or its minimum.
+  if (kind === "price-ab-fixed") {
+    return [toC(v.PA) * v.QA - toC(v.C) * v.QA - toC(v.X), toC(v.PB) * v.QB - toC(v.C) * v.QB];
+  }
+  if (kind === "make-buy-cap") {
+    const made = Math.min(v.K, v.Q);
+    return [-(toC(v.S) + toC(v.v) * made + toC(v.L) * (v.Q - made)), -(toC(v.L) * v.Q)];
+  }
+  if (kind === "suppliers-min") {
+    return [-(toC(v.a) * v.Q + toC(v.s)), -(toC(v.L) * Math.max(v.Q, v.M))];
+  }
   return null;
 }
 
 function genPricing(difficulty, rng) {
   checkDifficulty(difficulty);
   const hard = difficulty === "hard";
-  const kind = rng.pick(hard ? ["price-raise", "make-buy", "suppliers"] : ["price-ab", "make-buy", "suppliers"]);
+  // Medium has its own kinds, each with one twist (same pool length, so easy and hard draw as before):
+  // a fixed cost only one option pays, a capacity limit, a minimum order.
+  const kind = rng.pick(
+    hard ? ["price-raise", "make-buy", "suppliers"] : difficulty === "medium" ? ["price-ab-fixed", "make-buy-cap", "suppliers-min"] : ["price-ab", "make-buy", "suppliers"]
+  );
   // Half multi-part (Calculation + Recommendation), a quarter each "which option" and "by how much".
   const r0 = rng.next();
   const mode = r0 < 0.5 ? "multi" : r0 < 0.75 ? "which" : "diff";
@@ -987,9 +1112,105 @@ function genPricing(difficulty, rng) {
   const tie = mode !== "diff" && kind !== "price-raise" && rng.next() < 0.15;
   const fmt = mode === "which" ? "choice" : difficulty === "easy" ? "int" : "2dp";
   const [labelA, labelB] = LABELS[kind];
-  let prompt, intro, lines, values, rowA, rowB;
+  let prompt, intro, lines, values, rowA, rowB, own;
 
-  if (kind === "price-ab") {
+  if (kind === "price-ab-fixed") {
+    // Medium: the lower price sells more, but only that option needs a part-time helper.
+    const s = rng.pick(SHOPS);
+    const stepC = tie ? 50 : 10;
+    let PA, mA, C, PB, mB, QA, QB;
+    for (let i = 0; i < 50; i++) {
+      PA = priceC(rng, s.price, stepC);
+      mA = stepC * rng.int(Math.max(1, Math.ceil((PA * 0.3) / stepC)), Math.max(1, Math.floor((PA * 0.6) / stepC)));
+      C = PA - mA;
+      const dB = stepC * rng.int(1, Math.max(1, Math.round((PA * 0.3) / stepC)));
+      PB = PA + dB;
+      mB = mA + dB;
+      QA = 10 * rng.int(Math.ceil(s.vol[0] / 10), Math.floor(s.vol[1] / 10));
+      QB = 10 * rng.int(Math.max(1, Math.round((QA * 0.5) / 10)), Math.max(1, Math.round((QA * 0.9) / 10)));
+      if (mA * QA - mB * QB >= 5000) break; // A earns at least $50 more before the helper
+    }
+    while (mA * QA - mB * QB < 5000 && QB > 10) QB -= 10;
+    const D = (mA * QA - mB * QB) / 100; // whole dollars: margins and quantities are multiples of 10
+    let X;
+    if (tie) X = D;
+    else {
+      const f = rng.next() < 0.5 ? rng.int(40, 85) : rng.int(115, 170);
+      X = 10 * Math.max(1, Math.round((D * f) / 1000));
+      if (X === D) X += 10;
+    }
+    values = { C: C / 100, PA: PA / 100, QA, X, PB: PB / 100, QB };
+    own = [mA * QA - 100 * X, mB * QB];
+    prompt =
+      `${s.biz} is choosing a price for its ${s.sells}. Each ${s.unit} costs ${cash(C / 100)} in variable costs. ` +
+      `Option A: charge ${cash(PA / 100)} and expect to sell ${QA} ${s.units} a month, but hire a part-time helper at ${cash(X)} a month. ` +
+      `Option B: charge ${cash(PB / 100)} and expect to sell ${QB} ${s.units} a month. Other fixed costs are the same either way.`;
+    intro = "Other fixed costs cancel out, but only Option A pays the helper: compare contribution, (price - variable cost) × quantity, after that extra cost.";
+    lines = [
+      given("_unit_cost", mv(C / 100)),
+      given("_price_a", mv(PA / 100)),
+      given("_qty_a", QA),
+      given("_helper", mv(X)),
+      given("_price_b", mv(PB / 100)),
+      given("_qty_b", QB),
+    ];
+    rowA = ["_profit_a", "(_price_a - _unit_cost) * _qty_a - _helper"];
+    rowB = ["_profit_b", "(_price_b - _unit_cost) * _qty_b"];
+  } else if (kind === "make-buy-cap") {
+    // Medium: the workshop can only make part of the order; the rest is bought in.
+    const m = rng.pick(MAKE);
+    const Q = 10 * rng.int(Math.ceil(m.vol[0] / 10), Math.floor(m.vol[1] / 10));
+    const K = Math.min(Q - 10, 10 * rng.int(Math.max(1, Math.round((Q * 0.4) / 10)), Math.max(1, Math.round((Q * 0.8) / 10))));
+    const L = priceC(rng, m.buy, 5);
+    const v = 5 * rng.int(Math.max(1, Math.ceil((L * 0.3) / 5)), Math.max(1, Math.floor((L * 0.75) / 5)));
+    const tieS = (L - v) * K; // setup cost that makes both options cost the same
+    let S;
+    if (tie) S = tieS;
+    else {
+      const f = rng.next() < 0.5 ? rng.int(50, 85) : rng.int(115, 160);
+      S = 1000 * Math.max(1, Math.round((tieS * f) / 100000));
+      if (S === tieS) S += 1000;
+    }
+    values = { Q, K, S: S / 100, v: v / 100, L: L / 100 };
+    own = [-(S + v * K + L * (Q - K)), -(L * Q)];
+    prompt =
+      `${m.biz} needs ${Q} ${m.need}. It can make at most ${K} in-house (a one-off setup cost of ${cash(S / 100)}, then ${cash(v / 100)} per ${m.unit}) ` +
+      `and buy the rest from a supplier at ${cash(L / 100)} per ${m.unit}, or buy all ${Q} from the supplier. Revenue is the same either way.`;
+    intro = "Revenue is the same either way, so the cheaper option gives the higher profit. Making up to capacity still means buying the rest.";
+    lines = [given("_qty", Q), given("_capacity", K), given("_setup", mv(S / 100)), given("_var", mv(v / 100)), given("_unit_buy", mv(L / 100))];
+    rowA = ["_make", "_setup + _var * _capacity + _unit_buy * (_qty - _capacity)"];
+    rowB = ["_buy", "_unit_buy * _qty"];
+  } else if (kind === "suppliers-min") {
+    // Medium: Supplier B is cheaper per unit but bills a minimum order larger than the need.
+    const sp = rng.pick(SUPPLY);
+    const Q = 5 * rng.int(Math.ceil(sp.vol[0] / 5), Math.floor(sp.vol[1] / 5));
+    let a, L, M;
+    for (let i = 0; i < 50; i++) {
+      a = priceC(rng, sp.price, 5);
+      L = a - 5 * rng.int(Math.max(1, Math.round((a * 0.04) / 5)), Math.max(1, Math.round((a * 0.15) / 5)));
+      M = Q + 5 * rng.int(Math.max(1, Math.round((Q * 0.1) / 5)), Math.max(2, Math.round((Q * 0.3) / 5)));
+      if (L * M - a * Q >= 1000) break;
+    }
+    while (L * M - a * Q < 1000) M += 5;
+    const tieFee = L * M - a * Q; // delivery fee that makes both cost the same
+    let fee;
+    if (tie) fee = tieFee;
+    else {
+      const f = rng.next() < 0.5 ? rng.int(40, 85) : rng.int(115, 170);
+      fee = 500 * Math.max(1, Math.round((tieFee * f) / 50000));
+      if (fee === tieFee) fee += 500;
+    }
+    values = { Q, a: a / 100, s: fee / 100, L: L / 100, M };
+    own = [-(a * Q + fee), -(L * M)];
+    prompt =
+      `${sp.biz} needs ${Q} ${sp.item} this month. Supplier A charges ${cash(a / 100)} per ${sp.unit} plus a ${cash(fee / 100)} delivery fee. ` +
+      `Supplier B charges ${cash(L / 100)} per ${sp.unit}, delivers for free, but has a minimum order of ${M}; extra ${sp.unit}s can't be used. ` +
+      `Revenue is unchanged.`;
+    intro = "Revenue is the same either way, so compare total costs. Supplier B bills its whole minimum order, even the part that goes unused.";
+    lines = [given("_qty", Q), given("_price_a", mv(a / 100)), given("_fee_a", mv(fee / 100)), given("_price_b", mv(L / 100)), given("_min_order", M)];
+    rowA = ["_cost_a", "_price_a * _qty + _fee_a"];
+    rowB = ["_cost_b", "_price_b * _min_order"];
+  } else if (kind === "price-ab") {
     const s = rng.pick(SHOPS);
     const stepC = difficulty === "easy" ? 100 : tie ? 50 : 10;
     const PA = priceC(rng, s.price, stepC);
@@ -1152,8 +1373,8 @@ function genPricing(difficulty, rng) {
     rowB = ["_cost_b", "_price_b * _qty"];
   }
 
-  const [gA, gB] = optionProfitsC(kind, values);
-  const isCost = kind === "make-buy" || kind === "suppliers";
+  const [gA, gB] = own || optionProfitsC(kind, values);
+  const isCost = COST_KINDS.has(kind);
   lines.push(step(rowA[0], rowA[1], mv(Math.abs(gA) / 100)), step(rowB[0], rowB[1], mv(Math.abs(gB) / 100)));
   const diffC = Math.abs(gA - gB);
   const params = { kind, mode, values, fmt };
@@ -1221,6 +1442,10 @@ function genPricing(difficulty, rng) {
 // Inventory: reorder point, ordering vs holding cost, EOQ.
 
 // True when x is clearly away from a half cent, so exactly one 2-decimal answer is right.
+// Stricter, for the hard investment kinds: the exact value is at least 0.01 cent from a half cent,
+// so the 4-decimal working shown in the explanation never ends in a 5 that looks like a tie.
+const clearOfHalf = (x) => Math.abs(((Math.abs(x) * 100) % 1) - 0.5) > 0.01;
+
 function tieFree(x) {
   const c = Math.abs(x) * 100;
   const f = c - Math.floor(c);
@@ -1536,32 +1761,29 @@ const hireCostOf = (k) => (k.salary * (100 + k.o)) / 1200;
 function genHiring(difficulty, rng) {
   checkDifficulty(difficulty);
   const r = rng.pick(ROLES);
-  const kind = difficulty === "easy" ? "hire-cost" : difficulty === "medium" ? "hire-net" : "hire-payback";
   const wantMulti = rng.next() < 0.6;
-  let salary, o, R, g, F, cost, contrib, net, months, exact, fmt, unit, candidates, ask;
+  if (difficulty === "hard") return genHireRamp(r, wantMulti, rng);
+  const kind = difficulty === "easy" ? "hire-cost" : "hire-net";
+  let salary, o, R, g, cost, contrib, net, exact, fmt, unit, candidates, ask;
 
   for (let t = 0; t < 80; t++) {
     if (kind === "hire-cost") {
       salary = 1200 * rng.int(20, 80);
       o = rng.pick([10, 20, 25, 30, 40]);
     } else {
-      salary = kind === "hire-net" ? 500 * rng.int(50, 180) : rng.int(30000, 95000);
+      salary = 500 * rng.int(50, 180);
       o = rng.int(12, 40);
     }
     cost = hireCostOf({ salary, o });
     if (kind === "hire-cost") break;
-    g = rng.int(kind === "hire-net" ? 25 : 30, kind === "hire-net" ? 70 : 75);
-    // Gross profit the hire brings in: 60-160% of the cost (medium), 110-200% (hard), never near 100%.
-    const ratio = kind === "hire-net" ? rng.int(60, 160) / 100 : rng.int(110, 200) / 100;
-    R = kind === "hire-net" ? 100 * Math.max(1, Math.round((cost * ratio * 100) / g / 100)) : Math.max(100, Math.round((cost * ratio * 100) / g));
+    g = rng.int(25, 70);
+    // Gross profit the hire brings in: 60-160% of the cost, never near 100%.
+    const ratio = rng.int(60, 160) / 100;
+    R = 100 * Math.max(1, Math.round((cost * ratio * 100) / g / 100));
     contrib = (R * g) / 100;
     net = contrib - cost;
     if (!tieFree(cost) || !tieFree(net) || Math.abs(net) < 0.05 * cost) continue;
-    if (kind === "hire-net") break;
-    F = 100 * rng.int(10, 150);
-    const x = F / net;
-    const f = x - Math.floor(x);
-    if (net > 0 && x <= 36 && f >= 0.03 && f <= 0.97) break;
+    break;
   }
   const values = { salary, o };
   const lines = [given("_salary", mv(salary)), given("_overhead", o), step("_cost", "_salary * (1 + _overhead / 100) / 12", kind === "hire-cost" ? mv(cost) : num(cost))];
@@ -1605,72 +1827,109 @@ function genHiring(difficulty, rng) {
       given("_extra_sales", mv(R)),
       given("_margin", g),
       step("_extra_profit", "_extra_sales * _margin / 100", mv(contrib)),
-      step("_net", "_extra_profit - _cost", kind === "hire-net" ? final(net, "2dp", "money") : num(net))
+      step("_net", "_extra_profit - _cost", final(net, "2dp", "money"))
     );
     lines[2] = step("_cost", "_salary * (1 + _overhead / 100) / 12", final(cost, "2dp", "money"));
     const costAsk = `What is the full monthly cost of the hire, in dollars?${DP2}`;
 
-    if (kind === "hire-net") {
-      intro = "Compare the gross profit the hire brings in with their full monthly cost; the difference is the net monthly gain.";
-      exact = net;
-      fmt = "2dp";
-      unit = "money";
-      ask = `What is the net monthly gain from the hire (extra gross profit minus full monthly cost), in dollars? Use a negative number if it loses money.${DP2}`;
-      candidates = [R - cost, contrib - salary / 12, cost - contrib]; // ignored the margin, ignored overheads, sign flipped
-      if (wantMulti) {
-        const hire = net > 0;
-        const tail = `\n\n\`_net\` (${cash(net)}) is ${hire ? "positive" : "negative"}, so the answer is **${hire ? HIRE : NO_HIRE}**.`;
-        const parts = [
-          numPart("cost", "Monthly cost", costAsk, cost, "2dp"),
-          numPart("net", "Net monthly gain", ask, net, "2dp"),
-          recPart("Should it hire?", hire ? HIRE : NO_HIRE, NEW_REC_CHOICES.hire),
-        ];
-        const specs = [{ id: "cost", kind: "hire-cost", fmt: "2dp" }, { id: "net", kind: "hire-net", fmt: "2dp" }, { id: "rec", rec: "hire" }];
-        const prompt = `${scen} The owner hires only if the net monthly gain is positive.`;
-        return multiQuestion(prompt, parts, specs, explain(intro, lines) + tail, { kind, values, fmt });
-      }
-    } else {
-      values.F = F;
-      months = Math.ceil(F / net);
-      scen += ` Recruiting and training cost ${cash(F)} up front.`;
-      intro = "The net monthly gain (extra gross profit minus full monthly cost) pays back the up-front cost. Round up: the cost is only covered at a month end.";
-      lines.push(given("_upfront", mv(F)), step("_payback", "ceil(_upfront / _net)", final(months, "int", "months")));
-      exact = months;
-      fmt = "int";
-      unit = "months";
-      ask = "How many months will the net monthly gain take to pay back the up-front cost? Round up to whole months.";
-      candidates = [
-        Math.ceil(F / contrib), // ignored the salary
-        contrib - salary / 12 > 0 ? Math.ceil(F / (contrib - salary / 12)) : NaN, // ignored overheads
-        months - 1, // rounded down
+    intro = "Compare the gross profit the hire brings in with their full monthly cost; the difference is the net monthly gain.";
+    exact = net;
+    fmt = "2dp";
+    unit = "money";
+    ask = `What is the net monthly gain from the hire (extra gross profit minus full monthly cost), in dollars? Use a negative number if it loses money.${DP2}`;
+    candidates = [R - cost, contrib - salary / 12, cost - contrib]; // ignored the margin, ignored overheads, sign flipped
+    if (wantMulti) {
+      const hire = net > 0;
+      const tail = `\n\n\`_net\` (${cash(net)}) is ${hire ? "positive" : "negative"}, so the answer is **${hire ? HIRE : NO_HIRE}**.`;
+      const parts = [
+        numPart("cost", "Monthly cost", costAsk, cost, "2dp"),
+        numPart("net", "Net monthly gain", ask, net, "2dp"),
+        recPart("Should it hire?", hire ? HIRE : NO_HIRE, NEW_REC_CHOICES.hire),
       ];
-      if (wantMulti) {
-        // A whole-month limit at least 0.3 months away from the exact payback.
-        const x = F / net;
-        let T;
-        for (let t = 0; t < 20; t++) {
-          T = Math.max(1, Math.round(x) + rng.pick([-3, -2, -1, 1, 2, 3]));
-          if (Math.abs(x - T) >= 0.3) break;
-        }
-        if (Math.abs(x - T) < 0.3) T += 2;
-        const hire = x <= T;
-        const v = { ...values, T };
-        const L2 = [...lines, given("_max_months", T)];
-        const tail = `\n\n\`_payback\` (${months} months) is ${hire ? "within" : "over"} \`_max_months\` (${T}), so the answer is **${hire ? HIRE : NO_HIRE}**.`;
-        const parts = [
-          numPart("cost", "Monthly cost", costAsk, cost, "2dp"),
-          numPart("months", "Payback", ask, months, "int"),
-          recPart("Should it hire?", hire ? HIRE : NO_HIRE, NEW_REC_CHOICES.hire),
-        ];
-        const specs = [{ id: "cost", kind: "hire-cost", fmt: "2dp" }, { id: "months", kind: "hire-payback", fmt: "int" }, { id: "rec", rec: "hire" }];
-        const prompt = `${scen} The owner hires only if the up-front cost is paid back within ${T} months.`;
-        return multiQuestion(prompt, parts, specs, explain(intro, L2) + tail, { kind, values: v, fmt });
-      }
+      const specs = [{ id: "cost", kind: "hire-cost", fmt: "2dp" }, { id: "net", kind: "hire-net", fmt: "2dp" }, { id: "rec", rec: "hire" }];
+      const prompt = `${scen} The owner hires only if the net monthly gain is positive.`;
+      return multiQuestion(prompt, parts, specs, explain(intro, lines) + tail, { kind, values, fmt });
     }
   }
 
   const base = { prompt: `${scen} ${ask}`, explanation: explain(intro, lines), params: { kind, values, fmt } };
   return finish(base, exact, fmt, candidates, rng);
+}
+
+// Hard: the hire trains for the first 1-3 months (paid in full, no extra sales), and there is an
+// up-front recruiting cost. Find the month the running total of net gain first reaches zero.
+// Whole-dollar monthly cost and gross profit, so every running total is exact.
+function genHireRamp(r, wantMulti, rng) {
+  const kind = "hire-ramp";
+  let salary, o, R, g, F, tr, cost, contrib, net, x;
+  for (let t = 0; t < 80; t++) {
+    salary = 1200 * rng.int(25, 80);
+    o = rng.int(12, 40);
+    g = rng.int(30, 75);
+    tr = rng.int(1, 3);
+    cost = hireCostOf({ salary, o }); // whole dollars: salary is a multiple of 1200
+    const ratio = rng.int(130, 220) / 100;
+    R = 100 * Math.max(1, Math.round((cost * ratio * 100) / g / 100));
+    contrib = (R * g) / 100;
+    net = contrib - cost;
+    F = 100 * rng.int(10, 120);
+    x = (F + tr * contrib) / net;
+    const f = x - Math.floor(x);
+    if (net > 0 && x <= 36 && f >= 0.03 && f <= 0.97) break;
+  }
+  const toRecover = F + tr * cost;
+  const months = tr + Math.ceil(toRecover / net);
+  const values = { salary, o, R, g, F, tr };
+  const trText = tr === 1 ? "the first month" : `the first ${tr} months`;
+  const scen =
+    `${r.biz} is thinking of hiring ${r.role} on a salary of ${cash(salary)} a year. Taxes, benefits and other overheads add ${o}% on top of the salary. ` +
+    `Recruiting costs ${cash(F)} up front, and for ${trText} the new hire is training: paid in full, but bringing in no extra sales. ` +
+    `After that, the extra work should bring in ${cash(R)} of sales a month at ${an(g)} ${g}% gross margin.`;
+  const ask =
+    "Counting from the first month, after how many whole months does the running total (extra gross profit, minus the hire's full monthly cost, minus the up-front cost) first reach zero or more?";
+  const intro =
+    "During training the hire costs money and earns nothing, so the up-front cost and the training months' pay must both be won back from the net monthly gain after training.";
+  const lines = [
+    given("_salary", mv(salary)),
+    given("_overhead", o),
+    given("_upfront", mv(F)),
+    given("_training", tr),
+    given("_extra_sales", mv(R)),
+    given("_margin", g),
+    step("_cost", "_salary * (1 + _overhead / 100) / 12", final(cost, "int", "money")),
+    step("_extra_profit", "_extra_sales * _margin / 100", mv(contrib)),
+    step("_net", "_extra_profit - _cost", mv(net)),
+    step("_to_recover", "_upfront + _training * _cost", mv(toRecover)),
+    step("_payback", "_training + ceil(_to_recover / _net)", final(months, "int", "months")),
+  ];
+  if (wantMulti) {
+    // A whole-month limit at least 0.3 months away from the exact crossing point.
+    let T;
+    for (let t = 0; t < 20; t++) {
+      T = Math.max(1, Math.round(x) + rng.pick([-3, -2, -1, 1, 2, 3]));
+      if (Math.abs(x - T) >= 0.3) break;
+    }
+    if (Math.abs(x - T) < 0.3) T += 2;
+    const hire = x <= T;
+    const v = { ...values, T };
+    const L2 = [...lines, given("_max_months", T)];
+    const tail = `\n\n\`_payback\` (${months} months) is ${hire ? "within" : "over"} \`_max_months\` (${T}), so the answer is **${hire ? HIRE : NO_HIRE}**.`;
+    const parts = [
+      numPart("cost", "Monthly cost", "What is the full monthly cost of the hire, in dollars?", cost, "int"),
+      numPart("months", "Payback", ask, months, "int"),
+      recPart("Should it hire?", hire ? HIRE : NO_HIRE, NEW_REC_CHOICES.hire),
+    ];
+    const specs = [{ id: "cost", kind: "hire-cost", fmt: "int" }, { id: "months", kind, fmt: "int" }, { id: "rec", rec: "hire" }];
+    const prompt = `${scen} The owner hires only if that point is reached within ${T} months.`;
+    return multiQuestion(prompt, parts, specs, explain(intro, L2) + tail, { kind, values: v, fmt: "int" });
+  }
+  const candidates = [
+    Math.ceil(F / net), // left out the training months
+    tr + Math.ceil(F / net), // forgot the hire is paid while training
+    months - 1, // rounded down
+  ];
+  const base = { prompt: `${scen} ${ask}`, explanation: explain(intro, lines), params: { kind, values, fmt: "int" } };
+  return finish(base, months, "int", candidates, rng);
 }
 
 // Given values for the calculator: the explanation's given rows (`- \`_price = 4.50\``, no "→"),
@@ -1790,7 +2049,7 @@ function recSentence(rec, q, rows, ans) {
       return `Compare ${ans("payback")} with \`_max_years\` (${g("_max_years")}): the cost must be earned back in at most that many years.`;
     case "pricing": {
       const [a, b] = (rows.steps.get("_diff") || "").match(LABEL_TOKEN) || [];
-      const isCost = kind === "make-buy" || kind === "suppliers";
+      const isCost = COST_KINDS.has(kind);
       return isCost
         ? `Revenue is the same either way, so compare the totals \`${a}\` and \`${b}\`: the lower cost gives the higher profit. If the two totals are equal, the options tie.`
         : `Fixed costs cancel out, so compare \`${a}\` and \`${b}\`: the higher contribution is the better option. If the two totals are equal, the options tie.`;
@@ -1808,6 +2067,7 @@ function recSentence(rec, q, rows, ans) {
         return `Compare \`_extra_profit\` (${money(g("_extra_profit"))}) with ${ans("cost")}: the extra profit must be at least the full monthly cost.`;
       }
       if (kind === "hire-net") return `Look at the sign of ${ans("net")}: the owner needs a gain above zero.`;
+      if (kind === "hire-ramp") return `Compare ${ans("months")} with \`_max_months\` (${g("_max_months")}): the running total must reach zero within that many months.`;
       return `Compare ${ans("months")} with \`_max_months\` (${g("_max_months")}): the up-front cost must be paid back within that many months.`;
     default:
       return "";
@@ -1824,7 +2084,7 @@ function withHints(q) {
     const sentences = [...rows.steps.keys()].map((l) => stepSentence(l, rows));
     let compare = "";
     if (p.mode === "which") {
-      const isCost = p.kind === "make-buy" || p.kind === "suppliers";
+      const isCost = COST_KINDS.has(p.kind);
       const [a, b] = [...rows.steps.keys()].slice(-2);
       compare = isCost
         ? `Revenue is the same either way, so compare \`${a}\` and \`${b}\`: the lower total cost gives the higher profit. Equal totals mean neither option wins.`
@@ -3180,9 +3440,10 @@ function recExpected(rec, kind, k) {
     }
     case "invest-npv": {
       const f = 1 + k.r / 100;
-      if (!(f > 0) || !Array.isArray(k.flows)) return null;
+      const flows = investFlows(kind, k);
+      if (!(f > 0) || !flows) return null;
       let v = 0;
-      for (let i = k.flows.length - 1; i >= 0; i--) v = (v + k.flows[i]) / f;
+      for (let i = flows.length - 1; i >= 0; i--) v = (v + flows[i]) / f;
       const npv = v - k.cost;
       if (Math.abs(npv) < 0.5) return null;
       return npv > 0 ? INVEST : PASS;
@@ -3190,11 +3451,21 @@ function recExpected(rec, kind, k) {
     case "invest-roi": {
       const cost = k.costs.reduce((s, c) => s + c, 0);
       if (!(cost > 0) || !Number.isFinite(k.hurdle)) return null;
-      const gainPct = ((k.yearly * k.years + k.resale - cost) * 100) / cost;
+      const gainPct = ((investReturn(kind, k) - cost) * 100) / cost;
       if (Math.abs(gainPct - k.hurdle) < 0.5) return null;
       return gainPct >= k.hurdle ? INVEST : PASS;
     }
     case "invest-payback": {
+      if (kind === "payback-uneven") {
+        // payback ≤ limit ⇔ the net cash earned by the limit (part-years evenly) covers the cost
+        if (!Number.isFinite(k.maxYears) || !Array.isArray(k.flows)) return null;
+        const t = k.maxYears;
+        let got = 0;
+        for (let i = 0; i < k.flows.length; i++) got += (k.flows[i] - k.upkeep) * Math.max(0, Math.min(1, t - i));
+        const slack = got - k.cost;
+        if (Math.abs(slack) < 0.05 * Math.min(...k.flows.map((x) => x - k.upkeep))) return null;
+        return slack > 0 ? INVEST : PASS;
+      }
       const net = (k.monthly ? k.inflow * 12 : k.inflow) - k.upkeep;
       if (!(net > 0) || !Number.isFinite(k.maxYears)) return null;
       // payback ≤ limit ⇔ cost ≤ limit × net
@@ -3255,6 +3526,13 @@ function recExpected(rec, kind, k) {
         if (Math.abs(net) < 0.5) return null;
         return net > 0 ? HIRE : NO_HIRE;
       }
+      if (kind === "hire-ramp") {
+        // the running total crosses zero at x months: tr × cost + F = (x − tr) × net + … ⇔ x = (F + tr × profit) ÷ net
+        if (!(net > 0 && k.T > 0)) return null;
+        const x = (k.F + (k.tr * k.R * k.g) / 100) / net;
+        if (Math.abs(x - k.T) < 0.1) return null;
+        return x <= k.T ? HIRE : NO_HIRE;
+      }
       if (kind === "hire-payback") {
         if (!(net > 0 && k.T > 0)) return null;
         const x = k.F / net;
@@ -3266,6 +3544,34 @@ function recExpected(rec, kind, k) {
     default:
       return null;
   }
+}
+
+// Investment cash flows (end of each year) and total undiscounted return, rebuilt year by year from
+// the stated values for the hard kinds (growth applied one year at a time, the sale value added last).
+function investFlows(kind, k) {
+  if (kind === "npv-build") {
+    if (!(k.first > 0)) return null;
+    const out = [];
+    let cf = k.first;
+    for (let i = 0; i < 3; i++) {
+      out.push(cf + (i === 2 ? k.resale : 0));
+      cf += (cf * k.growth) / 100;
+    }
+    return out;
+  }
+  return Array.isArray(k.flows) ? k.flows : null;
+}
+function investReturn(kind, k) {
+  if (kind === "roi-grow") {
+    let total = k.resale;
+    let y = k.first;
+    for (let i = 0; i < k.years; i++) {
+      total += y;
+      y += k.rise;
+    }
+    return total;
+  }
+  return k.yearly * k.years + k.resale;
 }
 
 function recOk(rec, kind, k, choices, value) {
@@ -3371,12 +3677,25 @@ function verifyValue(kind, fmt, k, answer) {
       residual = x * k.t * k.c - k.fee * k.g;
       sens = k.t * k.c;
       break;
-    case "roi": {
+    case "roi":
+    case "roi-grow": {
       // total cost × (1 + x/100) = total return
       const cost = k.costs.reduce((s, c) => s + c, 0);
       if (!(cost > 0)) return false;
-      residual = cost * (100 + x) - 100 * (k.yearly * k.years + k.resale);
+      residual = cost * (100 + x) - 100 * investReturn(kind, k);
       sens = cost;
+      break;
+    }
+    case "payback-uneven": {
+      // run the years: whole years at their own net, then the part of the next year x reaches
+      if (!Array.isArray(k.flows) || !(x > 0) || x > k.flows.length) return false;
+      const yr = Math.min(Math.floor(x), k.flows.length - 1);
+      let got = 0;
+      for (let i = 0; i < yr; i++) got += k.flows[i] - k.upkeep;
+      const netY = k.flows[yr] - k.upkeep;
+      if (!(netY > 0)) return false;
+      residual = got + (x - yr) * netY - k.cost;
+      sens = netY;
       break;
     }
     case "payback": {
@@ -3387,12 +3706,14 @@ function verifyValue(kind, fmt, k, answer) {
       sens = net;
       break;
     }
-    case "npv": {
+    case "npv":
+    case "npv-build": {
       // Horner: ((cf3 / f + cf2) / f + cf1) / f - cost
       const f = 1 + k.r / 100;
-      if (!(f > 0) || !Array.isArray(k.flows)) return false;
+      const flows = investFlows(kind, k);
+      if (!(f > 0) || !flows) return false;
       let v = 0;
-      for (let i = k.flows.length - 1; i >= 0; i--) v = (v + k.flows[i]) / f;
+      for (let i = flows.length - 1; i >= 0; i--) v = (v + flows[i]) / f;
       residual = x - (v - k.cost);
       sens = 1;
       break;
@@ -3441,6 +3762,18 @@ function verifyValue(kind, fmt, k, answer) {
       residual = (x + (k.salary * (100 + k.o)) / 1200) * 100 - k.R * k.g;
       sens = 100;
       break;
+    case "hire-ramp": {
+      // simulate month by month: the first month the running total reaches zero
+      if (!Number.isInteger(x) || x < 1) return false;
+      const cost = (k.salary * (100 + k.o)) / 1200;
+      const profit = (k.R * k.g) / 100;
+      let total = -k.F;
+      for (let m = 1; m <= 240; m++) {
+        total += (m > k.tr ? profit : 0) - cost;
+        if (total >= -1e-6) return x === m;
+      }
+      return false;
+    }
     case "hire-payback": {
       // whole months: x months of net gain cover the up-front cost, x - 1 do not
       const net = (k.R * k.g) / 100 - (k.salary * (100 + k.o)) / 1200;
@@ -3450,7 +3783,10 @@ function verifyValue(kind, fmt, k, answer) {
     case "price-ab":
     case "price-raise":
     case "make-buy":
-    case "suppliers": {
+    case "suppliers":
+    case "price-ab-fixed":
+    case "make-buy-cap":
+    case "suppliers-min": {
       const g = optionProfitsC(kind, k);
       if (!g || !g.every(Number.isFinite)) return false;
       residual = x * 100 - Math.abs(g[0] - g[1]);

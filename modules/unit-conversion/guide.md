@@ -17,6 +17,8 @@ Example: 3.5 km to m is `3.5 × 1000 = 3500` m.
 
 **Watch out:** check the size of your answer. 2500 mm should become a small number of metres (2.5), not 2 500 000.
 
+**Hard:** a speed in miles per hour needs two factors: miles → km (× 1.609), then km/h → m/s (÷ 3.6). Do one at a time.
+
 ## Mass and volume
 
 1. Use 1 kg = 1000 g, 1 tonne = 1000 kg, 1 L = 1000 mL and 1 m³ = 1000 L.
@@ -26,6 +28,8 @@ Example: 3.5 km to m is `3.5 × 1000 = 3500` m.
 Example: 2 kg 350 g in grams is `2 × 1000 + 350 = 2350` g.
 
 **Watch out:** don't add numbers in different units (2 kg + 350 g is not 352).
+
+**Medium:** two factors in a row, such as tonnes → kg → g or m³ → L → mL.
 
 ## Time and speed
 
@@ -37,6 +41,8 @@ Example: 90 km/h is `90 / 3.6 = 25` m/s.
 
 **Watch out:** 1.5 h is 90 minutes, not 150. And 2 h 35 min is `2 × 60 + 35` minutes.
 
+**Hard:** for m/min to km/h go via m/s (÷ 60, then × 3.6), or multiply by 60 and divide by 1000.
+
 ## Temperature
 
 1. °C to °F: `°F = °C × 9/5 + 32`.
@@ -47,3 +53,7 @@ Example: 90 km/h is `90 / 3.6 = 25` m/s.
 Example: 25 °C is `25 × 9 / 5 + 32 = 77` °F.
 
 **Watch out:** the order matters. For °F to °C, take away 32 before multiplying by 5/9.
+
+**Medium:** a *change* in temperature has no offset. A change of 5 °C is a change of 5 K and of 9 °F (100 °C steps = 180 °F steps). Only a *reading* needs the +32 or +273.15.
+
+**Hard:** readings on different scales must be put on the same scale (°C is easiest) before you compare, subtract or average them. The biggest number is not always the hottest.

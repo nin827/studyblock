@@ -495,7 +495,7 @@ function genMasks(difficulty, rng) {
   checkDifficulty(difficulty);
   const kind = difficulty === "easy" ? rng.pick(["cidr2mask", "mask2cidr", "hosts"])
     : difficulty === "medium" ? rng.pick(["cidr2mask", "mask2cidr", "hosts", "count", "fit"])
-      : rng.pick(["cidr2mask", "wildcard", "hosts", "fit", "borrow", "borrow"]);
+      : rng.pick(["hostmask", "wildcard", "subnetmask", "hostsplit", "borrow", "borrow"]);
 
   const pickN = () => (difficulty === "easy" ? rng.pick([8, 16, 24, 24, 25, 26, 27, 28, 29, 30])
     : difficulty === "medium" ? (() => { let n; do { n = rng.int(9, 30); } while (n % 8 === 0); return n; })()
@@ -561,7 +561,9 @@ function genMasks(difficulty, rng) {
   }
 
   if (kind === "hosts") {
-    const n = difficulty === "easy" ? rng.int(24, 30) : difficulty === "medium" ? rng.int(16, 30) : rng.int(8, 30);
+    let n = difficulty === "easy" ? rng.int(24, 30) : rng.int(16, 30);
+    // Medium never shows the whole-octet cases (/16, /24): those are Easy-level reads.
+    if (difficulty === "medium") while (n % 8 === 0) n = rng.int(16, 30);
     const h = 32 - n;
     const ans = usableHosts(n);
     const base = {
@@ -603,6 +605,69 @@ function genMasks(difficulty, rng) {
       ],
       given: [{ label: "_n", value: n }, { label: "_m", value: m }],
       params: { kind, n, m },
+    };
+  }
+
+  if (kind === "hostmask") {
+    const n = rng.int(9, 29);
+    const lo = usableHosts(n + 1) + 1, hi = usableHosts(n);
+    const H = rng.next() < 0.25 ? hi : rng.int(lo, hi);
+    const ans = dotted(maskOctets(n));
+    return {
+      prompt: `${rng.pick(TEAMS)} needs a subnet for at least **${commas(H)}** hosts, using the smallest block that is big enough. What is its subnet mask? ${IP_NOTE}, like \`255.255.0.0\`.`,
+      answer: ans,
+      answerType: "text",
+      explanation: `Find the fewest host bits *h* with 2^h − 2 ≥ ${commas(H)}: h = ${32 - n}, since 2^${32 - n - 1} − 2 = ${commas(usableHosts(n + 1))} is too small and 2^${32 - n} − 2 = ${commas(hi)} fits.\n\nPrefix: 32 − ${32 - n} = /${n}, and /${n} is **${ans}**.`,
+      hints: [
+        `Add the network and broadcast addresses to ${commas(H)}, then find the smallest power of two that is at least that. Its exponent is the number of host bits.`,
+        `The prefix is 32 minus the host bits. Then write that many 1 bits followed by 0 bits, in four groups of 8.`,
+      ],
+      params: { kind, H },
+    };
+  }
+
+  if (kind === "subnetmask") {
+    const p = rng.pick([8, 16, 16, 20, 22, 24]);
+    const bits = rng.int(2, Math.min(30 - p, 10));
+    const S = rng.next() < 0.25 ? pow2(bits) : rng.int(pow2(bits - 1) + 1, pow2(bits));
+    const np = p + bits;
+    const ans = dotted(maskOctets(np));
+    return {
+      prompt: `A network with the prefix **/${p}** must be split into at least **${S}** equal subnets, borrowing as few bits as possible (subnet zero allowed). What subnet mask does each new subnet use? ${IP_NOTE}, like \`255.255.255.0\`.`,
+      answer: ans,
+      answerType: "text",
+      explanation: `Smallest *s* with 2^s ≥ ${S}: s = ${bits} (2^${bits - 1} = ${pow2(bits - 1)} is too few).\n\nNew prefix: ${p} + ${bits} = /${np}, which is **${ans}**.`,
+      hints: [
+        `Find the smallest number of borrowed bits *s* with 2^s at least ${S}.`,
+        `Add *s* to the original prefix, then write that many 1 bits followed by 0 bits in dotted decimal.`,
+      ],
+      params: { kind, p, S },
+    };
+  }
+
+  if (kind === "hostsplit") {
+    const p = rng.pick([8, 16, 16, 20, 22, 24]);
+    const np = rng.int(p + 2, Math.min(30, p + 8));
+    const lo = usableHosts(np + 1) + 1, hi = usableHosts(np);
+    const H = rng.next() < 0.25 ? hi : rng.int(lo, hi);
+    const ans = pow2(np - p);
+    let netO;
+    if (p === 8) netO = [10, 0, 0, 0];
+    else if (p === 16) netO = rng.pick([[172, rng.int(16, 31), 0, 0], [192, 168, 0, 0]]);
+    else if (p === 20) netO = [172, rng.int(1, 3) * 16, 0, 0];
+    else if (p === 22) netO = [10, rng.int(0, 255), rng.int(0, 63) * 4, 0];
+    else netO = [192, 168, rng.int(0, 255), 0];
+    return {
+      prompt: `The network \`${dotted(netO)}/${p}\` is divided into equal subnets that each hold at least **${commas(H)}** usable hosts, as small as possible. How many such subnets does it make? Type the whole number.`,
+      answer: ans,
+      answerType: "number",
+      tolerance: 0,
+      explanation: `Host bits needed: 2^${32 - np} − 2 = ${commas(hi)} ≥ ${commas(H)}, while 2^${32 - np - 1} − 2 = ${commas(usableHosts(np + 1))} is too small, so each subnet is a /${np}.\n\nSubnets: 2^(${np} − ${p}) = 2^${np - p} = **${commas(ans)}**.`,
+      hints: [
+        `First find the smallest block that holds ${commas(H)} usable hosts: the fewest host bits *h* with 2^h − 2 big enough.`,
+        `That gives each subnet's prefix (the total address bits minus h). Compare it with the network's own prefix: every extra bit doubles the number of subnets.`,
+      ],
+      params: { kind, p, H },
     };
   }
 
@@ -688,6 +753,23 @@ function verifyMasks(q, answer) {
       if (big2(32 - n) - 2n >= BigInt(p.H)) { best = n; break; }
     }
     return best !== null && Number(answer) === best;
+  }
+  if (p.kind === "hostmask") {
+    let h = 1;
+    while ((1 << h) - 2 < p.H) h++;
+    const v = parseDotted(String(answer));
+    return v !== null && v === ((0xffffffff << h) >>> 0);
+  }
+  if (p.kind === "subnetmask") {
+    let s = 0;
+    while ((1 << s) < p.S) s++;
+    const v = parseDotted(String(answer));
+    return v !== null && prefixOfMask(v) === p.p + s;
+  }
+  if (p.kind === "hostsplit") {
+    let h = 1;
+    while ((1 << h) - 2 < p.H) h++;
+    return Number(answer) === Math.pow(2, 32 - p.p) / Math.pow(2, h);
   }
   if (p.kind === "borrow") {
     const a = answer && typeof answer === "object" ? answer : {};
@@ -1171,7 +1253,7 @@ export function verify(question, answer) {
   try {
     if (p.kind.startsWith("x-")) return verifyExpert(p, question, answer);
     if (["oct2bin", "bin2oct", "class", "classbin", "ip2bin", "bin2ip", "classify"].includes(p.kind) || (p.kind === "multi" && p.idx !== undefined)) return verifyIpBinary(question, answer);
-    if (["cidr2mask", "wildcard", "mask2cidr", "hosts", "count", "fit", "borrow"].includes(p.kind)) return verifyMasks(question, answer);
+    if (["cidr2mask", "wildcard", "mask2cidr", "hosts", "count", "fit", "borrow", "hostmask", "subnetmask", "hostsplit"].includes(p.kind)) return verifyMasks(question, answer);
     if (["network", "broadcast", "first", "last", "hostin"].includes(p.kind) || (p.kind === "multi" && p.ip)) return verifyNetBroadcast(question, answer);
     if (["time", "rate", "size", "conv"].includes(p.kind)) return verifyTransfer(question, answer);
   } catch {
@@ -1269,7 +1351,7 @@ function xSameSubnet(rng) {
       explanation: `The mask ${m[k]} = \`${bin8(m[k])}\` keeps the first ${n % 8} bit${n % 8 === 1 ? "" : "s"} of the ${ORD[k]} octet.\n\n- A: \`${bin8(a[k])}\` AND \`${bin8(m[k])}\` = **${bin8(net[k])}** (${net[k]}), so A's network is \`${dotted(net)}\`.\n- B's network is \`${dotted(subnetOctets(b, n).net)}\`.\n\n${same ? "They match: **Yes**, same subnet." : "They differ: **No**, B is in a different subnet."} (Blocks are ${block} wide in the ${ORD[k]} octet; A's runs from \`${dotted(net)}\` to \`${dotted(bc)}\`.)`,
       params: { kind: "x-samesub", a, b, n },
       hints: [
-        `With /${n}, the boundary is inside the ${ORD[k]} octet, where the mask is ${m[k]} = \`${bin8(m[k])}\`.`,
+        `With /${n}, the boundary is inside the ${ORD[k]} octet, where the mask octet is ${m[k]}. Write it in binary.`,
         "AND keeps a bit only when both bits are 1, so the mask keeps the network bits and clears the host bits.",
         "Two hosts are on the same subnet when every octet of their network addresses matches.",
       ],
@@ -1333,7 +1415,7 @@ function xSummary(rng) {
         { id: "net", label: "Summary network", ask: `Summary network address. ${IP_NOTE}.`, answerType: "text", answer: dotted(sumNet),
           hint: "Keep only the bits that all the networks share; set the rest to 0." },
         { id: "prefix", label: "Prefix", ask: "Its prefix length (n in /n)", answerType: "number", answer: p, tolerance: 0,
-          hint: `Write the third octets ${start} and ${start + cnt - 1} in binary and count how many leading bits they share. Add that to 16.` },
+          hint: `Write the third octets ${start} and ${start + cnt - 1} in binary and count how many leading bits they share. Add that to the bits already shared by the first two octets.` },
       ],
       explanation: `Only the third octet changes. In binary:\n\n${nets.map((x) => `- ${x[2]} = \`${bin8(x[2])}\``).join("\n")}\n\nThey share the first ${p - 16} bits, so the summary is /16 + ${p - 16} = **/${p}**, starting at **${dotted(sumNet)}**.${extra ? ` It also covers ${extra} other /24${extra === 1 ? "" : "s"}, which is allowed here.` : ""}`,
       params: { kind: "x-summary", nets },

@@ -405,7 +405,7 @@ function genDecay(d, rng) {
       ],
       hints: [
         rules,
-        steps.length > 1 ? `Count the decays first: ${tally}. Apply each change to A = ${A0} and Z = ${Z0}.` : `Apply that change to A = ${A0} and Z = ${Z0}.`,
+        steps.length > 1 ? `Count the decays first: ${tally}. Apply each change in turn to the starting mass number and atomic number in the nucleus symbol.` : `Apply that change to the starting mass number and atomic number in the nucleus symbol.`,
         ...(kind === "N" ? ["Then neutrons = new A - new Z."] : []),
       ],
       candidates: kind === "A" ? [A0, A0 - 2 * steps.length, A - 4, A + 4, A0 - 4 * steps.length] : kind === "Z" ? [Z0, Z - 2, Z + 2, Z0 - 2 * steps.length, Z0 + steps.length] : [A0 - Z0, A, Z, A - Z + 2, A - Z - 1],

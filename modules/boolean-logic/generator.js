@@ -250,18 +250,37 @@ function genGates(difficulty, rng) {
     name = rng.pick(["XOR", "NAND", "NOR", "XNOR"]);
     n = 2;
   } else {
-    name = rng.pick(["AND", "OR", "XOR", "NAND", "NOR"]);
-    n = 3;
+    return genWiredGates(rng);
   }
   const names = VARS.slice(0, n);
   const vals = names.map(() => rng.int(0, 1));
-  const out = gate(name, vals);
+  // Medium twist: input A passes through a NOT gate before it reaches the gate.
+  const notFirst = difficulty === "medium" && rng.next() < 0.4;
+  const seen = notFirst ? [1 - vals[0], vals[1]] : vals;
+  const out = gate(name, seen);
   const desc = name === "NOT" ? "a NOT gate" : n === 3 ? `a three-input ${name} gate` : `an ${name} gate`.replace(/^an (?=[^AEIOUX])/, "a ");
-  const ones = vals.filter(Boolean).length;
-  const lines = [GATE_RULE[name]];
+  const ones = seen.filter(Boolean).length;
+  const lines = [];
+  if (notFirst) lines.push(`NOT flips A: ${vals[0]} becomes ${seen[0]}, so the ${name} gate receives ${fmtInputs(names, seen)}.`);
+  lines.push(GATE_RULE[name]);
   if (n === 3) lines.push(`Here ${ones} of the 3 inputs ${ones === 1 ? "is" : "are"} 1.`);
   lines.push(`So the output is **${out}**.`);
   const switches = names.length === 1 ? `switch ${names[0]}` : `switches ${listAnd(names)}`;
+  if (notFirst) {
+    return {
+      prompt: `Input A goes through a NOT gate, and the result goes into ${desc} together with B. The inputs are ${fmtInputs(names, vals)}. What is the output of the ${name} gate? Answer 0 or 1.`,
+      answer: out,
+      answerType: "number",
+      tolerance: 0,
+      choices: undefined,
+      explanation: lines.join("\n\n"),
+      params: { kind: "gate", gate: name, inputs: vals, notFirst: true },
+      hints: [
+        `Do the NOT first: it flips A (currently ${vals[0]}).`,
+        `The ${name} gate then gets the flipped A and B = ${vals[1]}. ${GATE_RULE[name]}`,
+      ],
+    };
+  }
   const prompt = device
     ? `A ${device[0]} is wired to ${switches} through ${desc} (1 = on, 0 = off). The switches are set to ${fmtInputs(names, vals)}. Is the ${device[0]} ${device[1]}? Answer 1 (yes) or 0 (no).`
     : `What is the output of ${desc} with input${names.length === 1 ? "" : "s"} ${fmtInputs(names, vals)}? Answer 0 or 1.`;
@@ -274,6 +293,31 @@ function genGates(difficulty, rng) {
     explanation: lines.join("\n\n"),
     params: { kind: "gate", gate: name, inputs: vals },
     hints: gateHints(name, names, vals),
+  };
+}
+
+// Hard: two gates wired in a row, P = A (gate 1) B, then OUT = P (gate 2) C, C sometimes through a NOT.
+function genWiredGates(rng) {
+  const g1 = rng.pick(GATES2);
+  const g2 = rng.pick(GATES2.filter((x) => x !== g1));
+  const notC = rng.next() < 0.5;
+  const vals = [rng.int(0, 1), rng.int(0, 1), rng.int(0, 1)];
+  const p = gate(g1, [vals[0], vals[1]]);
+  const c = notC ? 1 - vals[2] : vals[2];
+  const out = gate(g2, [p, c]);
+  const cText = notC ? "NOT C" : "C";
+  return {
+    prompt: `Two gates are wired in a row.\n\n- P = A ${g1} B\n- OUT = P ${g2} ${cText}\n\nThe inputs are ${fmtInputs(["A", "B", "C"], vals)}. What is OUT? Answer 0 or 1.`,
+    answer: out,
+    answerType: "number",
+    tolerance: 0,
+    choices: undefined,
+    explanation: `- ${GATE_RULE[g1]} For A = ${vals[0]}, B = ${vals[1]}: P = **${p}**.\n- ${notC ? `NOT C flips C = ${vals[2]} to ${c}.\n- ` : ""}${GATE_RULE[g2]} For P = ${p} and ${notC ? "NOT C" : "C"} = ${c}: OUT = **${out}**.`,
+    params: { kind: "gate2", g1, g2, notC, inputs: vals },
+    hints: [
+      `Work out P first, from A = ${vals[0]} and B = ${vals[1]}. ${GATE_RULE[g1]}`,
+      `Then use P together with ${notC ? "the flipped value of C" : "C = " + vals[2]} in the ${g2} gate. ${GATE_RULE[g2]}`,
+    ],
   };
 }
 
@@ -329,7 +373,7 @@ function addNots(rng, tree, count) {
 const SPEC = {
   easy: { vars: 2, ops: ["AND", "OR"], k: 1, nots: [0, 1] },
   medium: { vars: 3, ops: ["AND", "OR", "XOR"], k: 2, nots: [0, 1] },
-  hard: { vars: [3, 4], ops: ["AND", "OR", "XOR", "NAND", "NOR"], k: 3, nots: [0, 1] },
+  hard: { vars: 4, ops: ["AND", "OR", "XOR", "NAND", "NOR"], k: 4, nots: [1, 2] },
 };
 
 function randomExpr(difficulty, rng) {
@@ -656,7 +700,16 @@ export function verify(question, answer) {
 
   if (p.kind === "gate") {
     if (!isBit(answer)) return false;
-    return Number(answer) === gateByCount(p.gate, p.inputs);
+    const ins = p.notFirst ? [gateByCount("NOT", [p.inputs[0]]), p.inputs[1]] : p.inputs;
+    return Number(answer) === gateByCount(p.gate, ins);
+  }
+
+  if (p.kind === "gate2") {
+    if (!isBit(answer)) return false;
+    const [a, b, c] = p.inputs;
+    const first = gateByCount(p.g1, [a, b]);
+    const second = gateByCount(p.g2, [first, p.notC ? gateByCount("NOT", [c]) : c]);
+    return Number(answer) === second;
   }
 
   if (p.kind === "which-gate") {
@@ -1450,7 +1503,7 @@ function genWrite(difficulty, rng) {
     } else {
       // Easy: two of A-D (any pair); otherwise A, B, C.
       names = difficulty === "easy" ? rng.pick([["A", "B"], ["A", "B"], ["A", "C"], ["B", "C"], ["A", "D"], ["B", "D"], ["C", "D"]]) : VARS.slice(0, 3);
-      const k = difficulty === "easy" ? 1 : difficulty === "medium" ? 2 : difficulty === "hard" ? rng.int(2, 3) : 4;
+      const k = difficulty === "easy" ? 1 : difficulty === "medium" ? 2 : difficulty === "hard" ? (rng.int(2, 3), 3) : 4; // Hard is always 3 operators (the draw is kept so k = 3 seeds are unchanged)
       const leaves = names.slice();
       while (leaves.length < k + 1) leaves.push(rng.pick(names));
       tree = buildTree(rng, rng.shuffle(leaves), W_OPS, k);
@@ -1470,6 +1523,10 @@ function genWrite(difficulty, rng) {
       if (src === "table" && wMinOps(names.length).get(maskOf(outs)) !== opCount(tree)) continue;
     }
     const answer = render(tree);
+    // Blocks nest at most 3 brackets deep; a deeper tree cannot be built from blocks, so draw again.
+    let depth = 0, maxDepth = 0;
+    for (const ch of answer) { if (ch === "(") maxDepth = Math.max(maxDepth, ++depth); else if (ch === ")") depth--; }
+    if (maxDepth > 3) continue;
     const accepts = swapForms(tree).filter((s) => s !== answer).slice(0, 20);
     const extra = rng.int(lo, hi);
     const blocks = wBlocks(tree, names, extra, rng);

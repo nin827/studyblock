@@ -13,7 +13,7 @@ Practise the core calculations of school chemistry. Every question tells you the
 
 Useful conversions: 1 dm³ = 1000 cm³ = 1 litre, so divide cm³ by 1000 to get dm³.
 
-**Balancing:** one coefficient is replaced by **?** and every other coefficient is shown, including 1s. Count the atoms of one element on both sides to find it.
+**Balancing:** at Easy one coefficient is replaced by **?** and every other coefficient is shown, including 1s: count the atoms of one element on both sides to find it. Medium hides two (**a** and **b**). Hard shows only the formulas, and asks for one coefficient or the sum of all of them in the smallest whole numbers.
 
 **Empirical formula:** divide each mass (or percentage) by its atomic mass, divide every result by the smallest, then multiply by a small whole number if needed (1.5 → × 2, 1.33 → × 3). The **molecular formula** is the empirical formula multiplied by (molar mass ÷ empirical-formula mass).
 

@@ -14,6 +14,8 @@
 3. For NAND, NOR or XNOR, flip the result of the plain gate.
 4. For "which gate could it be?", test every option on the given rows and rule out the ones that disagree.
 
+5. When gates are wired in a row, work out the first gate's output (P), then use it as an input of the next gate. A NOT in front of an input flips it before the gate sees it.
+
 Example: a three-input XOR with A = 1, B = 1, C = 1 has three 1s. Three is odd, so the output is **1**.
 
 **Watch out:** NOR gives 1 only when **every** input is 0.

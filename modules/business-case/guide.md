@@ -37,6 +37,8 @@ Example: price $4.50, cost $1.20, fixed $3300 → margin 3.30 → 3300 / 3.30 = 
 2. Payback = cost ÷ net cash per year. Turn monthly profit into yearly profit and subtract upkeep first.
 3. NPV: discount each cash flow by `(1 + _rate)^year`, add them up, then subtract the cost paid today.
 
+**Hard:** build the cash flows before using them. A profit that rises by a fixed amount: list each year (`_y2 = _y1 + _rise`, …) and add the sale value at the end. Uneven years: take the upkeep off each year, add whole years until the next would pass the cost, then payback = those years + what is still owed ÷ the next year's net. Growth: `_cf2 = _cf1 * (1 + _growth)`, and the last year also gets the sale value, before discounting.
+
 **Watch out:** the cost paid today is not discounted.
 
 **Expert.** The annuity factor `(1 - (1 + r)^(-n)) / r` turns an equal yearly flow into today's money, so the flow that makes NPV zero is `cost / factor`. Discount a resale value once, at the end of the project's life. For discounted payback, keep a running total of the discounted flows and find the first year it reaches the cost.
@@ -47,6 +49,7 @@ Example: price $4.50, cost $1.20, fixed $3300 → margin 3.30 → 3300 / 3.30 = 
 2. Make or buy, or two suppliers: work out the **total cost** of each option. Revenue is the same, so the cheaper one wins.
 3. Apply any discount first (`_list * (1 - _discount)`), and remember setup, shipping or delivery fees.
 4. "How much more profit" is the difference between the two totals, as a positive number.
+5. Watch for a cost only one option pays: a helper's wage under one price, a capacity limit (make what you can, buy the rest at the supplier's price), or a minimum order (pay for the whole minimum, even the part you can't use).
 
 **Watch out:** a price rise with falling sales needs both the new price **and** the new quantity.
 
@@ -68,7 +71,7 @@ Example: price $4.50, cost $1.20, fixed $3300 → margin 3.30 → 3300 / 3.30 = 
 1. Full monthly cost = `_salary * (1 + _overhead / 100) / 12`.
 2. Extra gross profit = extra sales × margin ÷ 100.
 3. Net monthly gain = extra gross profit − full monthly cost.
-4. Payback months = `ceil(_upfront / _net)`.
+4. **Hard:** during the training months the hire is paid but brings in nothing. Add that pay to the up-front cost (`_to_recover = _upfront + _training * _cost`), then payback = `_training + ceil(_to_recover / _net)`.
 
 **Watch out:** include the overheads. The salary alone understates the cost.
 

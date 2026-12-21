@@ -3,7 +3,7 @@
 
 // Rounding half away from zero (round1 keeps given values like 2.3 + 1.1 from printing as 3.4000000000000004),
 // answer strings (2 dp) and intermediate numbers (up to 4 dp) come from mathutil.
-import { fmtAnswer as fmtAns, fmtNum, round1, round2 } from "../../js/lib/mathutil.js";
+import { fmtAnswer as fmtAns, fmtNum, isHalfStep, round1, round2 } from "../../js/lib/mathutil.js";
 // Chart reading (Expert): the picture's own data is validated and its gridlines used in verify().
 import { sanitizeVisual, visualAxes } from "../../js/lib/visual.js";
 const num = (n) => fmtNum(n);
@@ -108,6 +108,8 @@ const lineGraph = (caption, name, yLabel, points, extra = {}) => ({
 });
 
 function genSpeed(difficulty, rng) {
+  if (difficulty === "medium") return genSpeedMedium(rng);
+  if (difficulty === "hard") return genSpeedHard(rng);
   const rounded = difficulty === "hard";
   const unknown = rng.pick(["v", "d", "t"]);
   const who = rng.pick(WHO);
@@ -193,6 +195,7 @@ function genSpeed(difficulty, rng) {
 }
 
 function genAccel(difficulty, rng) {
+  if (difficulty === "hard") return genAccelHard(rng);
   const rounded = difficulty === "hard";
   const unknown = rng.pick(["a", "v", "u", "t"]);
   const who = rng.pick(WHO);
@@ -307,8 +310,9 @@ function genMotion(difficulty, rng) {
   if (difficulty !== "medium" && difficulty !== "hard") {
     throw new Error(`motion-equations has no "${difficulty}" level`);
   }
-  const rounded = difficulty === "hard";
-  const kind = rng.pick(rounded ? ["s1", "a1", "v2", "s2"] : ["s1", "a1", "u1", "v2", "s2", "a2"]);
+  if (difficulty === "hard") return genMotionHard(rng);
+  const rounded = false;
+  const kind = rng.pick(["s1", "a1", "u1", "v2", "s2", "a2"]);
   const who = rng.pick(WHO);
   let u, a, t, s, v;
   if (!rounded) {
@@ -457,6 +461,313 @@ function genMotion(difficulty, rng) {
     hints,
   };
   return { ...finish(base, exact, rounded, candidates, rng), ...withVisual(visual) };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Ticket 032: Medium and Hard of Speed, Hard of Acceleration and Hard of Equations of motion carry
+// their own ideas (unit twists, multi-stage journeys, two-phase motion) instead of bigger numbers.
+// Easy and Expert never reach this code. Hint code draws no rng.
+
+const tie2 = (x) => isHalfStep(x, 2, 1e-4);
+const kmhStr = (n) => `${num(n)} km/h`;
+
+// Medium speed: one unit conversion on top of d = v × t.
+function genSpeedMedium(rng) {
+  const unknown = rng.pick(["v", "d", "t"]);
+  const who = rng.pick(WHO);
+  let prompt, exact, unit, explanation, candidates, values, hints, mode, speeds;
+  if (unknown === "d") {
+    mode = "kmh-d";
+    const k = rng.int(1, 8);
+    const v = 18 * k; // km/h, a whole number of m/s
+    const t = rng.int(5, 40);
+    exact = 5 * k * t;
+    unit = "m";
+    values = { v, t };
+    speeds = [5 * k];
+    prompt = `${who} moves at a constant ${kmhStr(v)} for ${num(t)} s. How far does it travel, in m?`;
+    explanation = `Change the speed to m/s: divide km/h by 3.6, so \`${num(v)} / 3.6 = ${num(5 * k)}\` m/s.\n\nThen \`d = v × t = ${num(5 * k)} × ${num(t)}\` = **${num(exact)} m**`;
+    candidates = [v * t, (v * t) / 36, (5 * k) / t];
+    hints = [
+      "The speed is in km/h but the time is in seconds. Make the units match first: to turn km/h into m/s, divide by 3.6.",
+      `Then use \`d = v × t\` with your speed in m/s and t = ${num(t)} s.`,
+    ];
+  } else if (unknown === "v") {
+    mode = "min-v";
+    const v = rng.int(2, 30);
+    const m = rng.int(2, 15);
+    const d = v * 60 * m;
+    exact = v;
+    unit = "m/s";
+    values = { d, m };
+    speeds = [v];
+    prompt = `${who} covers ${num(d)} m in ${num(m)} min at a constant speed. What is its speed, in m/s?`;
+    explanation = `Change the time to seconds: \`${num(m)} × 60 = ${num(m * 60)}\` s.\n\nThen \`v = d / t = ${num(d)} / ${num(m * 60)}\` = **${num(exact)} m/s**`;
+    candidates = [d / m, d * m * 60, d / (m * 600)];
+    hints = [
+      "The distance is in metres and the speed must be in m/s, so the time has to be in seconds first. There are 60 seconds in a minute.",
+      `Then use \`v = d / t\` with t in seconds.`,
+    ];
+  } else {
+    mode = "km-t";
+    const v = rng.pick([5, 8, 10, 20, 25, 40, 50]);
+    const d = rng.int(2, 12);
+    exact = (1000 * d) / v;
+    unit = "s";
+    values = { d, v };
+    speeds = [v];
+    prompt = `${who} moves at a constant ${num(v)} m/s. How long does it take to cover ${num(d)} km, in s?`;
+    explanation = `Change the distance to metres: \`${num(d)} × 1000 = ${num(d * 1000)}\` m.\n\nThen \`t = d / v = ${num(d * 1000)} / ${num(v)}\` = **${num(exact)} s**`;
+    candidates = [d / v, d * 1000 * v, (d * 1000) / (v * 60)];
+    hints = [
+      "The distance is in km but the speed is in m/s. Convert the distance to metres first (1 km = 1000 m).",
+      "Then rearrange `v = d / t` to `t = d / v`.",
+    ];
+  }
+  prompt = realistic(prompt, who, speeds, []);
+  const base = {
+    prompt,
+    tolerance: 0,
+    explanation,
+    params: { formula: "speed-conv", mode, unknown, values, rounded: false },
+    given: givenFrom(values),
+    hints,
+  };
+  return finish(base, exact, false, candidates, rng);
+}
+
+// Hard speed: a journey in two legs (average speed, or legs in mixed units).
+function genSpeedHard(rng) {
+  const unknown = rng.pick(["v", "d", "t"]);
+  const who = rng.pick(WHO);
+  let prompt, exact, unit, explanation, candidates, values, hints, mode, speeds;
+  for (let tries = 0; tries < 50; tries++) {
+    if (unknown === "v") {
+      mode = "avg";
+      const v1 = rng.int(20, 120) / 10;
+      let v2 = rng.int(20, 120) / 10;
+      if (v2 === v1) v2 = round1(v2 + 1.5);
+      const d1 = rng.int(2, 20) * 100;
+      const d2 = rng.int(2, 20) * 100;
+      const T = d1 / v1 + d2 / v2;
+      exact = (d1 + d2) / T;
+      unit = "m/s";
+      values = { d1, v1, d2, v2 };
+      speeds = [v1, v2];
+      prompt = `${who} covers the first ${num(d1)} m of a journey at a steady ${num(v1)} m/s and the next ${num(d2)} m at a steady ${num(v2)} m/s. What is its average speed over the whole journey, in m/s? Round to 2 decimal places.`;
+      explanation = `Average speed = total distance ÷ total time (not the mean of the two speeds).\n\n\`t₁ = ${num(d1)} / ${num(v1)} = ${fmtNum(d1 / v1)}\` s and \`t₂ = ${num(d2)} / ${num(v2)} = ${fmtNum(d2 / v2)}\` s.\n\n\`v = ${num(d1 + d2)} / ${fmtNum(T)}\` ${result(exact, true, unit)}`;
+      candidates = [(v1 + v2) / 2, (d1 + d2) / (d1 / v1 + d2 / v2 + 1), Math.sqrt(v1 * v2)];
+      hints = [
+        "Average speed is the total distance divided by the total time. It is not the average of the two speeds.",
+        "Find the time for each leg with `t = d / v`, then add the two times.",
+        "Divide the total distance by the total time. Round only at the end.",
+      ];
+    } else if (unknown === "d") {
+      mode = "mixed-d";
+      const v1 = rng.int(20, 90);
+      const t1 = rng.int(5, 40);
+      const v2 = rng.int(3, 25);
+      const t2 = rng.int(60, 900);
+      exact = (v1 * 1000 * t1 * 60) / 3600 + v2 * t2;
+      unit = "m";
+      values = { v1, t1, v2, t2 };
+      speeds = [v1 / 3.6, v2];
+      prompt = `${who} travels for ${num(t1)} min at a constant ${kmhStr(v1)}, then for ${num(t2)} s at a constant ${num(v2)} m/s. What is the total distance travelled, in m? Round to 2 decimal places.`;
+      explanation = `Put both legs in metres and seconds.\n\nLeg 1: \`${num(v1)} / 3.6 = ${fmtNum(v1 / 3.6)}\` m/s for \`${num(t1)} × 60 = ${num(t1 * 60)}\` s, so \`${fmtNum((v1 / 3.6) * t1 * 60)}\` m.\n\nLeg 2: \`${num(v2)} × ${num(t2)} = ${num(v2 * t2)}\` m.\n\nTotal ${result(exact, true, unit)}`;
+      candidates = [v1 * t1 + v2 * t2, (v1 / 3.6) * t1 + v2 * t2, (v1 * t1 * 60) / 3.6 + v2 * t2];
+      hints = [
+        "The two legs use different units. Work in metres and seconds: km/h ÷ 3.6 gives m/s, and 1 min = 60 s.",
+        "Find the distance of each leg with `d = v × t`, then add them.",
+      ];
+    } else {
+      mode = "mixed-t";
+      const d1 = rng.int(2, 30);
+      const v1 = rng.int(20, 90);
+      const d2 = rng.int(2, 40) * 50;
+      const v2 = rng.int(15, 100) / 10;
+      exact = (d1 / v1) * 60 + d2 / v2 / 60;
+      unit = "min";
+      values = { d1, v1, d2, v2 };
+      speeds = [v1 / 3.6, v2];
+      prompt = `${who} covers ${num(d1)} km at a steady ${kmhStr(v1)}, then a further ${num(d2)} m at a steady ${num(v2)} m/s. What is the total time taken, in minutes? Round to 2 decimal places.`;
+      explanation = `Time for each leg, then add.\n\nLeg 1: \`${num(d1)} / ${num(v1)} × 60 = ${fmtNum((d1 / v1) * 60)}\` min.\n\nLeg 2: \`${num(d2)} / ${num(v2)} = ${fmtNum(d2 / v2)}\` s, which is \`${fmtNum(d2 / v2 / 60)}\` min.\n\nTotal ${result(exact, true, unit)}`;
+      candidates = [(d1 / v1) * 60 + d2 / v2, d1 / v1 + d2 / v2 / 60, (d1 * 1000 + d2) / ((v1 + v2) * 60)];
+      hints = [
+        "The legs are in different units, so find each time separately and give both in minutes before adding.",
+        "Leg 1: `t = d / v` is in hours, so multiply by 60. Leg 2: `t = d / v` is in seconds, so divide by 60.",
+      ];
+    }
+    if (!tie2(exact)) break;
+  }
+  prompt = realistic(prompt, who, speeds, []);
+  const base = {
+    prompt,
+    tolerance: 0.005,
+    explanation,
+    params: { formula: "speed-conv", mode, unknown, values, rounded: true },
+    given: givenFrom(values),
+    hints,
+  };
+  return finish(base, exact, true, candidates, rng);
+}
+
+// Hard acceleration: speeds in km/h (or braking to rest), acceleration in m/s².
+function genAccelHard(rng) {
+  const unknown = rng.pick(["a", "v", "u", "t"]);
+  const who = rng.pick(WHO);
+  let prompt, exact, unit, explanation, candidates, values, hints, speeds, accels;
+  for (let tries = 0; tries < 50; tries++) {
+    if (unknown === "a") {
+      const u = rng.int(10, 120);
+      const v = rng.int(10, 120);
+      const t = rng.int(20, 150) / 10;
+      exact = (v - u) / 3.6 / t;
+      unit = "m/s²";
+      values = { u, v, t };
+      speeds = [u / 3.6, v / 3.6];
+      accels = [exact];
+      const verb = v >= u ? "speeds up" : "slows down";
+      prompt = `${who} ${verb} from ${kmhStr(u)} to ${kmhStr(v)} in ${num(t)} s. What is its acceleration, in m/s²? (Slowing down gives a negative acceleration.) Round to 2 decimal places.`;
+      explanation = `Change both speeds to m/s (÷ 3.6): \`${fmtNum(u / 3.6)}\` and \`${fmtNum(v / 3.6)}\`.\n\n\`a = (${fmtNum(v / 3.6)} - ${fmtNum(u / 3.6)}) / ${num(t)}\` ${result(exact, true, unit)}`;
+      candidates = [(v - u) / t, (v - u) / 3.6 * t, (v - u) / 3.6 / t / 3.6];
+      hints = [
+        "The speeds are in km/h but the acceleration must be in m/s². Convert both speeds to m/s first (divide by 3.6).",
+        "Then use the change in speed divided by the time. Keep the sign.",
+      ];
+    } else if (unknown === "v") {
+      const u = rng.int(10, 100);
+      const a = rng.int(5, 40) / 10;
+      const t = rng.int(20, 120) / 10;
+      exact = u + 3.6 * a * t;
+      unit = "km/h";
+      values = { u, a, t };
+      speeds = [u / 3.6, exact / 3.6];
+      accels = [a];
+      prompt = `${who} is travelling at ${kmhStr(u)} and then has a constant acceleration of ${num(a)} m/s² for ${num(t)} s. What is its final speed, in km/h? Round to 2 decimal places.`;
+      explanation = `Speed gained = \`${num(a)} × ${num(t)} = ${fmtNum(a * t)}\` m/s, which is \`${fmtNum(a * t)} × 3.6 = ${fmtNum(3.6 * a * t)}\` km/h.\n\nFinal speed \`${num(u)} + ${fmtNum(3.6 * a * t)}\` ${result(exact, true, unit)}`;
+      candidates = [u + a * t, u / 3.6 + a * t, u + (a * t) / 3.6];
+      hints = [
+        "Work out how much speed is gained in m/s (acceleration × time).",
+        "Convert that gain to km/h by multiplying by 3.6, then add it to the starting speed. The answer must be in km/h.",
+      ];
+    } else if (unknown === "u") {
+      const a = rng.int(20, 80) / 10;
+      const t = rng.int(20, 120) / 10;
+      exact = 3.6 * a * t;
+      unit = "km/h";
+      values = { a: -a, t, v: 0 };
+      speeds = [exact / 3.6];
+      accels = [a];
+      prompt = `${who} brakes with a constant deceleration of ${num(a)} m/s² and comes to a stop after ${num(t)} s. How fast, in km/h, was it going when the braking began? Round to 2 decimal places.`;
+      explanation = `It ends at rest, so the speed lost is all of its starting speed: \`${num(a)} × ${num(t)} = ${fmtNum(a * t)}\` m/s.\n\nIn km/h: \`${fmtNum(a * t)} × 3.6\` ${result(exact, true, unit)}`;
+      candidates = [a * t, (a * t) / 3.6, a * t * 3.6 * 3.6];
+      hints = [
+        "It stops, so the final speed is 0. Work backwards: the starting speed equals the speed lost during braking.",
+        "Find that in m/s (deceleration × time), then convert to km/h (× 3.6).",
+      ];
+    } else {
+      const u = rng.int(10, 100);
+      const v = rng.int(10, 100);
+      const a = (v >= u ? 1 : -1) * rng.int(5, 40) / 10;
+      exact = (v - u) / 3.6 / a;
+      unit = "s";
+      values = { u, v, a };
+      speeds = [u / 3.6, v / 3.6];
+      accels = [a];
+      prompt = `${who} ${v >= u ? "speeds up" : "slows down"} from ${kmhStr(u)} to ${kmhStr(v)} with a constant acceleration of ${num(a)} m/s². How long does this take, in s? Round to 2 decimal places.`;
+      explanation = `Change the speeds to m/s: \`${fmtNum(u / 3.6)}\` and \`${fmtNum(v / 3.6)}\`.\n\n\`t = (${fmtNum(v / 3.6)} - ${fmtNum(u / 3.6)}) / ${par(a)}\` ${result(exact, true, unit)}`;
+      candidates = [(v - u) / a, ((v - u) / a) * 3.6, (v - u) / 3.6 / a / 3.6];
+      hints = [
+        "Convert both speeds from km/h to m/s (divide by 3.6) so they match the units of the acceleration.",
+        "Then rearrange the change-in-speed equation for time.",
+      ];
+    }
+    if (u0(exact) && !tie2(exact)) break;
+  }
+  prompt = realistic(prompt, who, speeds, accels);
+  const base = {
+    prompt,
+    tolerance: 0.005,
+    explanation,
+    params: { formula: "accel-kmh", unknown, values, rounded: true },
+    given: givenFrom(values, unknown === "u" ? ["v"] : []),
+    hints,
+  };
+  return finish(base, exact, true, candidates, rng);
+}
+const u0 = (x) => Number.isFinite(x) && Math.abs(x) > 0.005;
+
+// Hard equations of motion: two phases of one journey that share a middle speed.
+function genMotionHard(rng) {
+  const kind = rng.pick(["total-s", "brake-a", "total-t", "cruise-s"]);
+  const who = rng.pick(WHO);
+  let prompt, exact, unit, explanation, candidates, values, hints, speeds, accels;
+  for (let tries = 0; tries < 50; tries++) {
+    const a1 = rng.int(10, 60) / 10;
+    const t1 = rng.int(20, 120) / 10;
+    const a2 = rng.int(10, 60) / 10;
+    const vm = a1 * t1;
+    if (kind === "total-s") {
+      exact = (vm * vm) / (2 * a1) + (vm * vm) / (2 * a2);
+      unit = "m";
+      values = { a1, t1, a2 };
+      prompt = `${who} sets off from rest with a constant acceleration of ${num(a1)} m/s² for ${num(t1)} s, then brakes uniformly at ${num(a2)} m/s² until it stops. What is the total distance travelled, in m? Round to 2 decimal places.`;
+      explanation = `Speed at the end of phase 1: \`v = ${num(a1)} × ${num(t1)} = ${fmtNum(vm)}\` m/s.\n\nPhase 1: \`s = v² / 2a = ${fmtNum(vm)}² / (2 × ${num(a1)})\`. Phase 2: \`s = ${fmtNum(vm)}² / (2 × ${num(a2)})\`.\n\nTotal ${result(exact, true, unit)}`;
+      candidates = [(vm * vm) / (2 * a1), (vm * vm) / (2 * a2) * 2, (vm * vm) / a1 + (vm * vm) / a2];
+      hints = [
+        "The two phases share one speed: the speed at the moment the braking starts. Find it from the first phase.",
+        "Find the distance of each phase using an equation with no time in it, then add them.",
+      ];
+    } else if (kind === "total-t") {
+      exact = t1 + vm / a2;
+      unit = "s";
+      values = { a1, t1, a2 };
+      prompt = `${who} sets off from rest with a constant acceleration of ${num(a1)} m/s² for ${num(t1)} s, then brakes uniformly at ${num(a2)} m/s² until it stops. How long does the whole journey take, in s? Round to 2 decimal places.`;
+      explanation = `Speed at the end of phase 1: \`v = ${num(a1)} × ${num(t1)} = ${fmtNum(vm)}\` m/s.\n\nBraking time: \`${fmtNum(vm)} / ${num(a2)} = ${fmtNum(vm / a2)}\` s.\n\nTotal \`${num(t1)} + ${fmtNum(vm / a2)}\` ${result(exact, true, unit)}`;
+      candidates = [vm / a2, t1 + vm / a1, t1 + t1 * a2 / a1];
+      hints = [
+        "Find the speed reached at the end of the first phase. It is the starting speed of the braking.",
+        "Work out how long it takes to brake to rest from that speed, and add the first phase's time.",
+      ];
+    } else if (kind === "brake-a") {
+      const D = rng.int(100, 1500) / 10;
+      exact = (vm * vm) / (2 * D);
+      unit = "m/s²";
+      values = { a1, t1, D };
+      prompt = `${who} sets off from rest with a constant acceleration of ${num(a1)} m/s² for ${num(t1)} s. It must then stop within ${num(D)} m. What constant deceleration, in m/s², is needed to stop in exactly that distance? Round to 2 decimal places.`;
+      explanation = `Speed at the end of phase 1: \`v = ${num(a1)} × ${num(t1)} = ${fmtNum(vm)}\` m/s.\n\nBraking to rest: \`0 = v² - 2 a s\`, so \`a = v² / 2s = ${fmtNum(vm)}² / (2 × ${num(D)})\` ${result(exact, true, unit)}`;
+      candidates = [(vm * vm) / D, vm / D, (vm * vm) / (2 * D) / 2];
+      hints = [
+        "Find the speed reached at the end of the first phase first.",
+        "Braking to rest over a known distance: use the equation with no time in it, with final speed 0, and rearrange for a.",
+      ];
+    } else {
+      const tc = rng.int(50, 400) / 10;
+      exact = (vm * t1) / 2 + vm * tc;
+      unit = "m";
+      values = { a1, t1, tc };
+      prompt = `${who} sets off from rest with a constant acceleration of ${num(a1)} m/s² for ${num(t1)} s, then travels at its top speed for a further ${num(tc)} s. What is the total distance travelled, in m? Round to 2 decimal places.`;
+      explanation = `Top speed: \`v = ${num(a1)} × ${num(t1)} = ${fmtNum(vm)}\` m/s.\n\nPhase 1: \`s = ½ × ${num(a1)} × ${num(t1)}² = ${fmtNum(0.5 * a1 * t1 * t1)}\` m. Phase 2: \`${fmtNum(vm)} × ${num(tc)} = ${fmtNum(vm * tc)}\` m.\n\nTotal ${result(exact, true, unit)}`;
+      candidates = [vm * (t1 + tc), a1 * t1 * t1 + vm * tc, 0.5 * a1 * (t1 + tc) ** 2];
+      hints = [
+        "The speed at the end of the acceleration is the steady speed for the next phase. Find it first.",
+        "Find the distance in each phase (accelerating, then steady), and add them.",
+      ];
+    }
+    speeds = [vm];
+    accels = [a1, kind === "brake-a" ? exact : a2];
+    if (!tie2(exact)) break;
+  }
+  prompt = realistic(prompt, who, speeds, accels);
+  const base = {
+    prompt,
+    tolerance: 0.005,
+    explanation,
+    params: { formula: "twophase", phase: kind, unknown: kind, values, rounded: true },
+    given: givenFrom(values),
+    hints,
+  };
+  return finish(base, exact, true, candidates, rng);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1235,6 +1546,7 @@ export function verify(question, answer) {
   if (!Number.isFinite(x)) return false;
 
   const { formula, unknown, rounded } = p;
+  if (formula === "speed-conv" || formula === "accel-kmh" || formula === "twophase") return verifyTwist(p, x, question);
   const k = { ...p.values, [unknown]: x };
   let residual, sens;
   switch (formula) {
@@ -1264,4 +1576,39 @@ export function verify(question, answer) {
   if (!Number.isFinite(residual) || sens === 0) return false;
   if (rounded) return Math.abs(residual) <= 0.005 * sens + 1e-6;
   return Number.isInteger(x) && Math.abs(residual) <= 1e-9;
+}
+
+// Checks for the unit-twist and multi-stage kinds, each recomputed from the stated values by a
+// different route than generate() (m/s ↔ km/h by substitution, areas under the speed–time graph).
+function verifyTwist(p, x, question) {
+  const v = p.values;
+  const near = (want, tol) => Number.isFinite(want) && Math.abs(x - want) <= tol;
+  if (p.formula === "speed-conv") {
+    if (p.mode === "kmh-d") return near((v.v * 1000 * v.t) / 3600, 1e-6) && Number.isInteger(x);
+    if (p.mode === "min-v") return Number.isInteger(x) && Math.abs(x * v.m * 60 - v.d) < 1e-6;
+    if (p.mode === "km-t") return Number.isInteger(x) && Math.abs(x * v.v - v.d * 1000) < 1e-6;
+    if (p.mode === "avg") return Math.abs(x * (v.d1 / v.v1 + v.d2 / v.v2) - (v.d1 + v.d2)) <= 0.005 * (v.d1 / v.v1 + v.d2 / v.v2) + 1e-6;
+    if (p.mode === "mixed-d") return near(v.v1 * (1000 / 3600) * (v.t1 * 60) + v.v2 * v.t2, 0.005 + 1e-6);
+    if (p.mode === "mixed-t") return near(((v.d1 * 1000) / (v.v1 * 1000) ) * 60 + v.d2 / (v.v2 * 60), 0.005 + 1e-6);
+    return false;
+  }
+  if (p.formula === "accel-kmh") {
+    const k = { ...v, [p.unknown]: x };
+    if (!(k.t > 0)) return false;
+    const res = (xx) => { const kk = { ...v, [p.unknown]: xx }; return kk.u / 3.6 + kk.a * kk.t - kk.v / 3.6; };
+    // stopping questions store v = 0 and a negative a
+    const sens = Math.abs(res(x + 1) - res(x));
+    if (!(sens > 0)) return false;
+    return Math.abs(res(x)) <= 0.005 * sens + 1e-6;
+  }
+  // two-phase journeys: areas under the speed–time graph
+  const top = v.a1 * v.t1;
+  const area1 = 0.5 * top * v.t1;
+  let want;
+  if (p.phase === "total-s") want = area1 + 0.5 * top * (top / v.a2);
+  else if (p.phase === "total-t") want = v.t1 + top / v.a2;
+  else if (p.phase === "brake-a") want = top / (2 * v.D / top); // decel = top / (time to stop), time = 2D / top
+  else if (p.phase === "cruise-s") want = area1 + top * v.tc;
+  else return false;
+  return near(want, 0.005 + 1e-6);
 }

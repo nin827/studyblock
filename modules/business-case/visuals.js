@@ -141,19 +141,32 @@ function investment(q, difficulty) {
     const rows = [["Cost", usd(v.cost)], [v.monthly ? "Extra profit per month" : "Extra profit per year", usd(v.inflow)], ["Upkeep per year", usd(v.upkeep)]];
     return table("Investment", [...rows, ...asked(q, "Payback (years)")]);
   }
-  // NPV: cash flows by year, as a table (medium) or a bar chart with the cost below zero (hard).
-  const flows = v.flows;
-  if (difficulty === "hard") {
-    return {
-      kind: "bar",
-      caption: `Cash flows, discount rate ${pct(v.r)}`,
-      categories: ["Year 0", ...flows.map((_, i) => `Year ${i + 1}`)],
-      series: [{ name: "Cash flow ($)", values: [-v.cost, ...flows] }],
-      xLabel: "Year",
-      yLabel: "Cash flow ($)",
-      showValues: true,
-    };
+  // Hard kinds: a table of the stated facts only (the learner builds the yearly flows).
+  if (k === "roi-grow") {
+    return table("Investment", [
+      ["Purchase price", usd(v.costs[0])],
+      ["Installation", usd(v.costs[1])],
+      ["Extra profit in year 1", usd(v.first)],
+      ["Rise each year after", usd(v.rise)],
+      ["Years", String(v.years)],
+      ["Sale value at the end", usd(v.resale)],
+      ...asked(q, "ROI (%)"),
+    ]);
   }
+  if (k === "payback-uneven") {
+    return table(`Cost ${usd(v.cost)}, upkeep ${usd(v.upkeep)} a year`, v.flows.map((f, i) => [String(i + 1), usd(f)]), ["Year", "Extra profit"]);
+  }
+  if (k === "npv-build") {
+    return table(`Discount rate ${pct(v.r)}`, [
+      ["Cost today", usd(v.cost)],
+      ["Cash at end of year 1", usd(v.first)],
+      ["Growth each year after", pct(v.growth)],
+      ["Sale value, end of year 3", usd(v.resale)],
+      ...asked(q, "NPV"),
+    ]);
+  }
+  // NPV (medium): cash flows by year, as a table.
+  const flows = v.flows;
   return table(`Cash flows, discount rate ${pct(v.r)}`, [
     ["0 (today)", usd(-v.cost)],
     ...flows.map((f, i) => [String(i + 1), usd(f)]),
@@ -179,6 +192,29 @@ function pricing(q) {
       ["Units / month", String(v.Q), `-${v.drop}%`],
       ["Cost per unit", usd(v.C), "same"],
     ], ["", "Now", "Change"]);
+  }
+  if (k === "price-ab-fixed") {
+    return table("The two prices", [
+      ["Price", usd(v.PA), usd(v.PB)],
+      ["Cost per unit", usd(v.C), usd(v.C)],
+      ["Units / month", String(v.QA), String(v.QB)],
+      ["Helper / month", usd(v.X), "none"],
+    ], ["", "Option A", "Option B"]);
+  }
+  if (k === "make-buy-cap") {
+    return table(`Order of ${v.Q} units`, [
+      ["Set-up cost", usd(v.S), null],
+      ["Units made (at most)", String(v.K), null],
+      ["Cost per unit made", usd(v.v), null],
+      ["Supplier price per unit", usd(v.L), usd(v.L)],
+    ], ["", "Make up to capacity", "Buy them all"]);
+  }
+  if (k === "suppliers-min") {
+    return table(`Need: ${v.Q} units`, [
+      ["Unit price", usd(v.a), usd(v.L)],
+      ["Delivery fee", usd(v.s), "free"],
+      ["Minimum order", "none", String(v.M)],
+    ], ["", "Supplier A", "Supplier B"]);
   }
   if (k === "make-buy") {
     const rows = [["Set-up cost", usd(v.S), null], ["Cost per unit", usd(v.v), usd(v.L)]];
@@ -231,6 +267,7 @@ function hiring(q) {
   if (v.G !== undefined) rows.push(["Extra gross profit / month", usd(v.G)]);
   if (v.R !== undefined) rows.push(["Extra sales / month", usd(v.R)], ["Gross margin", pct(v.g)]);
   if (v.F !== undefined) rows.push(["Up-front cost", usd(v.F)]);
+  if (v.tr !== undefined) rows.push(["Training months (no sales)", String(v.tr)]);
   if (v.T !== undefined) rows.push(["Pay back within (months)", String(v.T)]);
   if (k === "hire-cost") rows.push(...asked(q, "Full monthly cost"));
   return table("The hire", rows);

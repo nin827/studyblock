@@ -67,6 +67,8 @@ Example: species Cat, Dog, Cat with `GROUP BY species` gives 2 rows: Cat (2) and
 5. Press **Run** to see what your query returns, and compare it with what the task wants.
 6. Use only the values the task gives. A query that picks rows by name or id, or adds a `LIMIT` the task doesn't ask for, is marked wrong even if its output matches, and so is a condition that only works on this table by chance.
 
+**Hard** tasks combine clauses: a `WHERE` filter (sometimes two conditions joined by `AND`) together with `ORDER BY`, `LIMIT` or an aggregate such as `MAX(age)`. Filter first, then sort or aggregate.
+
 Example: "the name of every pet whose age is at least 5, oldest first" is `SELECT name FROM pets WHERE age >= 5 ORDER BY age DESC`.
 
 | Task words | SQL |

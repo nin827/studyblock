@@ -1977,71 +1977,85 @@ function wqBuild(difficulty, rng) {
   }
 
   if (difficulty === "hard") {
+    // Hard always combines clauses: WHERE + ORDER BY, WHERE + ORDER BY + LIMIT, or an aggregate over a two-part WHERE.
     const kind = rng.pick(["order", "top", "agg", "agg"]);
     const col = rng.pick([N1, N2]);
+    const otherNum = col === N1 ? N2 : N1;
+    const SWAPOP = { ">": "<", "<": ">", ">=": "<=", "<=": ">=" };
+    // Decoy tiles for one comparison (operator flips, the other category, the other number column).
+    const condPool = (c) => (typeof c.v === "number"
+      ? [plain(FLIP[c.op]), plain(SWAPOP[c.op]), plain(c.col === N1 ? N2 : N1)]
+      : [plain(FLIP[c.op]), plain(lit(otherCat(c.v))), plain(String(c.v))]);
+    const condAlts = (s, c) => {
+      const out = [];
+      if (typeof c.v === "number") out.push(s.replace(renderCond(c), `${c.v} ${SIDE[c.op]} ${c.col}`));
+      if (c.op === "<>") out.push(s.replace(renderCond(c), `${c.col} != ${lit(c.v)}`));
+      return out;
+    };
     if (kind === "order" || kind === "top") {
       const dir = rng.pick(["ASC", "DESC"]);
       const other = dir === "ASC" ? "DESC" : "ASC";
       const hiLo = dir === "DESC" ? "highest to lowest" : "lowest to highest";
+      const filt = rng.next() < 0.5 ? catCmp(rng, t, ["="]) : numCmp(rng, t, otherNum);
       if (kind === "order") {
-        const filt = rng.next() < 0.5 ? catCmp(rng, t, ["="]) : null;
-        const q = { select: [{ col: K }, { col }], from: t.name, ...(filt ? { where: filt } : {}), orderBy: [{ col, dir }] };
-        const wrongTrees = [{ ...q, orderBy: [{ col, dir: other }] }];
-        if (filt) wrongTrees.push({ ...q, where: mutateCmp(filt, "<>") });
+        const q = { select: [{ col: K }, { col }], from: t.name, where: filt, orderBy: [{ col, dir }] };
+        const wrongTrees = [{ ...q, orderBy: [{ col, dir: other }] }, { ...q, where: mutateCmp(filt, FLIP[filt.op]) }];
         const s = wqSql(q);
-        const alts = dir === "ASC" ? [s.replace(" ASC", "")] : [];
-        if (filt && runTree(q, T).length < 2) return null;
+        const alts = [...(dir === "ASC" ? [s.replace(" ASC", "")] : []), ...condAlts(s, filt)];
+        const n = runTree(q, T).length;
+        if (n < 3 || n >= t.rows.length) return null;
         return {
           q, T, tables: [t],
-          task: `Write a query that shows ${C(K)} and ${C(col)} of every row in ${tn}${filt ? ` where ${condWords(filt)}` : ""}, sorted by ${C(col)} from ${hiLo}.`,
-          extraRules: ["Write ASC or DESC after the ORDER BY column."],
-          pool: [plain(other), plain(col === N1 ? N2 : N1), plain("GROUP BY"), plain("LIMIT"), plain(K === "name" ? "title" : "name"), plain("HAVING"), ...(filt ? [plain("<>"), plain(lit(otherCat(filt.v)))] : [plain("WHERE")])],
+          task: `Write a query that shows ${C(K)} and ${C(col)} of every row in ${tn} where ${condWords(filt)}, sorted by ${C(col)} from ${hiLo}.`,
+          extraRules: ["Write ASC or DESC after the ORDER BY column.", 'Use <> for "is not".'],
+          pool: [plain(other), plain(otherNum === col ? N1 : otherNum), plain("GROUP BY"), plain("LIMIT"), plain(K === "name" ? "title" : "name"), plain("HAVING"), ...condPool(filt)],
           wrongTrees, alts,
-          hints: [HINT_ORDER, "ORDER BY sorts: ASC is smallest first, DESC is largest first."],
+          hints: [HINT_ORDER, "The filter goes in WHERE, before ORDER BY. ORDER BY sorts: ASC is smallest first, DESC is largest first."],
         };
       }
-      const k = rng.int(2, Math.min(4, t.rows.length - 2));
-      const q = { select: [{ col: K }], from: t.name, orderBy: [{ col, dir }], limit: k };
+      const k = rng.int(2, Math.min(3, t.rows.length - 3));
+      const q = { select: [{ col: K }], from: t.name, where: filt, orderBy: [{ col, dir }], limit: k };
       const s = wqSql(q);
+      if (runTree({ ...q, limit: undefined }, T).length <= k) return null;
       return {
         q, T, tables: [t],
-        task: `Write a query that shows ${C(K)} for the ${k} rows of ${tn} with the ${dir === "DESC" ? "highest" : "lowest"} ${C(col)}, ${dir === "DESC" ? "highest" : "lowest"} first.`,
-        extraRules: ["Write ASC or DESC after the ORDER BY column."],
-        pool: [plain(other), plain(col === N1 ? N2 : N1), plain(k + 1), plain(k - 1 >= 1 ? k - 1 : k + 2), plain("WHERE"), plain("GROUP BY"), fnTile("MAX")],
-        wrongTrees: [{ ...q, orderBy: [{ col, dir: other }] }, { ...q, limit: k + 1 }],
-        alts: dir === "ASC" ? [s.replace(" ASC", "")] : [],
-        hints: [HINT_ORDER, "Sort first with ORDER BY, then LIMIT keeps only the top rows."],
+        task: `Write a query that shows ${C(K)} for the ${k} rows of ${tn} with the ${dir === "DESC" ? "highest" : "lowest"} ${C(col)}, ${dir === "DESC" ? "highest" : "lowest"} first, counting only rows where ${condWords(filt)}.`,
+        extraRules: ["Write ASC or DESC after the ORDER BY column.", 'Use <> for "is not".'],
+        pool: [plain(other), plain(col === N1 ? N2 : N1), plain(k + 1), plain(k - 1 >= 1 ? k - 1 : k + 2), plain("GROUP BY"), fnTile("MAX"), ...condPool(filt)],
+        wrongTrees: [{ ...q, orderBy: [{ col, dir: other }] }, { ...q, limit: k + 1 }, { ...q, where: mutateCmp(filt, FLIP[filt.op]) }],
+        alts: [...(dir === "ASC" ? [s.replace(" ASC", "")] : []), ...condAlts(s, filt)],
+        hints: [HINT_ORDER, "Filter with WHERE first, sort the remaining rows with ORDER BY, then LIMIT keeps only the top rows."],
       };
     }
-    // aggregate
+    // aggregate over two conditions joined by AND
     const agg = rng.pick(["COUNT", "SUM", "AVG", "MAX", "MIN"]);
-    const where = agg === "COUNT" || rng.next() < 0.6 ? (rng.next() < 0.5 ? numCmp(rng, t, rng.pick([N1, N2])) : catCmp(rng, t)) : null;
-    if (where && where.col === col && agg !== "COUNT") return null;
+    const wNum = agg === "COUNT" ? rng.pick([N1, N2]) : (col === N1 ? N2 : N1);
+    const a = numCmp(rng, t, wNum);
+    const b = catCmp(rng, t, ["=", "<>"]);
+    const where = { t: "and", a, b };
     const it = agg === "COUNT" ? { agg, star: true } : { agg, col };
-    const q = { select: [it], from: t.name, ...(where ? { where } : {}) };
-    const rows = where ? t.rows.filter((r) => genCond(r, where, T)) : t.rows;
-    if (!rows.length || (where && rows.length === t.rows.length)) return null;
+    const q = { select: [it], from: t.name, where };
+    const rows = t.rows.filter((r) => genCond(r, where, T));
+    if (!rows.length || rows.length === t.rows.length) return null;
     if (agg !== "COUNT" && rows.length < 2) return null;
-    const others = ["SUM", "AVG", "MAX", "MIN", "COUNT"].filter((a) => a !== agg);
+    const others = ["SUM", "AVG", "MAX", "MIN", "COUNT"].filter((x) => x !== agg);
     const wrongTrees = [];
-    if (agg !== "COUNT") for (const a of ["SUM", "AVG", "MAX", "MIN"].filter((x) => x !== agg)) wrongTrees.push({ ...q, select: [{ agg: a, col }] });
-    if (where) wrongTrees.push({ ...q, where: mutateCmp(where, FLIP[where.op]) });
+    if (agg !== "COUNT") for (const x of ["SUM", "AVG", "MAX", "MIN"].filter((y) => y !== agg)) wrongTrees.push({ ...q, select: [{ agg: x, col }] });
+    wrongTrees.push({ ...q, where: { ...where, a: mutateCmp(a, FLIP[a.op]) } }, { ...q, where: { ...where, b: mutateCmp(b, FLIP[b.op]) } });
     if (agg !== "COUNT") wrongTrees.push({ ...q, select: [{ agg, col: col === N1 ? N2 : N1 }] });
     const s = wqSql(q);
-    const alts = [];
-    if (where && typeof where.v === "number") alts.push(s.replace(renderCond(where), `${where.v} ${SIDE[where.op]} ${where.col}`));
-    if (where && where.op === "<>") alts.push(s.replace(renderCond(where), `${where.col} != ${lit(where.v)}`));
+    const alts = [...condAlts(s, a), ...condAlts(s, b), s.replace(renderCond(where), `${renderCond(b)} AND ${renderCond(a)}`)];
     const what = agg === "COUNT" ? "the number of rows" : `the ${AGG_WORDS[agg]} ${C(col)}`;
     return {
       q, T, tables: [t],
-      task: `Write a query that returns ${what} in ${tn}${where ? ` where ${condWords(where)}` : ""}, as a single number.${agg === "COUNT" ? " Count rows with `*`." : ""}`,
-      extraRules: where ? ['Use <> for "is not".'] : [],
-      pool: [...others.slice(0, 3).map(fnTile), plain("*"), plain(col === N1 ? N2 : N1), plain(col), plain("GROUP BY"), plain("HAVING"), ...(where ? [plain(FLIP[where.op])] : [plain("WHERE")])],
+      task: `Write a query that returns ${what} in ${tn} where ${condWords(where)}, as a single number.${agg === "COUNT" ? " Count rows with `*`." : ""}`,
+      extraRules: ['Use <> for "is not". Join the two conditions with AND, in the order given.'],
+      pool: [...others.slice(0, 3).map(fnTile), plain("*"), plain(col === N1 ? N2 : N1), plain(col), plain("GROUP BY"), plain("HAVING"), plain("OR"), ...condPool(a), ...condPool(b)],
       wrongTrees, alts,
       hints: [
         "An aggregate function goes in the SELECT list and turns many rows into one value.",
         "COUNT counts rows, SUM adds, AVG takes the mean, MAX and MIN pick the largest and smallest.",
-        where ? "The WHERE filter runs before the aggregate." : "There is no filter: every row is used.",
+        "Both conditions must hold, so join them with AND in WHERE: the filter runs before the aggregate.",
       ],
       notes: agg === "AVG" ? NOTE_AVG : "",
     };

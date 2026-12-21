@@ -44,6 +44,10 @@ Example: in ? H₂ + 1 O₂ → 2 H₂O there are 4 H on the right, so `? × 2 =
 
 **Watch out:** count atoms, not molecules, and remember the coefficient multiplies every atom in the formula.
 
+**Medium (two blanks, a and b):** choose an element that is in only one of the blank formulas, count it on both sides to find that blank, then use the answer to find the other.
+
+**Hard (no coefficients shown):** balance the whole equation in the smallest whole numbers, then give the coefficient asked for, or the sum of all of them. Start with an element in one formula on each side, leave lone elements (O₂, H₂, metals) until last, and double everything if you get a half.
+
 **Expert:** to balance a whole equation, start with an element found in one formula on each side and leave lone elements (O₂, H₂, metals) until last. If you need half an O₂, double everything. Finish by checking that every element balances and the numbers share no common factor.
 
 ## Percent composition and formulae
