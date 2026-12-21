@@ -1036,10 +1036,6 @@ export function getCodeLang() {
   return getCodeLangs()[0];
 }
 
-export function setCodeLang(id) {
-  return setCodeLangs([id]);
-}
-
 // ---- export / import / clear ----
 
 function today() {

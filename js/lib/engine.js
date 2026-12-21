@@ -131,12 +131,6 @@ export async function loadDomains() {
   return domains;
 }
 
-// Map(old domain id -> current domain id) from modules/index.json "domainAliases".
-export async function loadDomainAliases() {
-  await loadDomains();
-  return new Map(registryAliases);
-}
-
 /*
  * Archived modules (modules/index.json top-level "archived": [{ id, title }]): never loaded, shown
  * or sampled. Only their titles are kept, so stored attempts can still show a name instead of the
@@ -333,7 +327,6 @@ const segCountWarned = new Set();
 
 // Every difficulty, easiest first. Modules list the ones each subtopic offers.
 export const DIFFICULTY_ORDER = ['easy', 'medium', 'hard', 'expert'];
-export const isDifficulty = d => DIFFICULTY_ORDER.includes(d);
 // Role-only questions (modules with "roleOnly": true). Valid only inside those modules.
 export const EXPERT_PLUS = 'expert-plus';
 // Scenario tiers a role-only subtopic may offer: medium (2 parts), hard (3), expert (3-4) and

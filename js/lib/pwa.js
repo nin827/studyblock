@@ -161,7 +161,3 @@ export function requestPersistentStorage() {
   return persistPromise;
 }
 
-/** Whether PWA features are available at all (http/https + service worker support). */
-export function pwaSupported() {
-  return HAS_SW;
-}

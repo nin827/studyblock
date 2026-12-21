@@ -14,10 +14,6 @@ function bundle() {
   return b && typeof b === 'object' && b.files && typeof b.files === 'object' ? b : null;
 }
 
-export function isBundle() {
-  return bundle() !== null;
-}
-
 // Relative, slash-separated, no scheme, no leading "/", no "." / ".." segments.
 export function checkPath(path) {
   if (typeof path !== 'string' || !path || path.length > 300) throw new Error('Invalid file path.');

@@ -381,7 +381,6 @@ svg.icon, .icon svg { stroke-width: 2; }
 .btn-primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 650; }
 .btn-soft { background: var(--accent-soft); color: var(--accent-ink); border-color: transparent; font-weight: 650; }
 .btn-ghost { background: transparent; border-color: transparent; color: var(--text-2); text-decoration: underline; text-underline-offset: 3px; font-weight: 500; }
-.btn-lg { min-height: 52px; padding: 0 22px; font-size: 16px; border-radius: 14px; }
 .btn-danger { color: var(--wrong-fg); }
 .btn-small { min-height: 36px; padding: 0 12px; font-size: 14px; border-radius: 10px; }
 @media (hover: hover) {
@@ -2418,3 +2417,6 @@ details.solution > summary .icon { width: 16px; height: 16px; }
 .improve-part { font-weight: 600; }
 .attempt details.solution > summary { display: inline-flex; padding: 0; min-height: 44px; gap: 6px; }
 .review .improve { background: var(--sunken); }
+
+/* Review summaries ("Your working", "Your graph", Explanation) reach 44px touch targets on phones (ticket 032). */
+@media (max-width: 639px) { .review details summary { min-height: 44px; } }
