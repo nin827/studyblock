@@ -17,6 +17,7 @@ Example: 31 BC to AD 14 is `31 + 14 - 1 = 44` years.
 2. Both BC: bigger BC number − smaller BC number.
 3. BC to AD: BC number + AD number − 1.
 4. An age works the same way, from the birth year to the year of the birthday.
+5. "N years later" or "N years before" across the BC/AD boundary: count to AD 1 (or 1 BC) first, then use the rest of N.
 
 Example: 1066 to 1492 is `1492 - 1066 = 426` years.
 
@@ -49,7 +50,7 @@ Example: 490 BC, 44 BC, AD 79, 1066 are already earliest to latest.
 1. Years ago = current year − event year (use the current year the question gives).
 2. For a BC event, years ago = BC number + current year − 1.
 3. "N years later" means add N; crossing from BC into AD, add 1 more to skip year 0.
-4. An anniversary is that many years after the event.
+4. An anniversary is that many years after the event; to compare it with another year, find the anniversary year first, then subtract.
 
 Example: 30 years after 30 BC is AD 1, so 50 years after 30 BC is 20 more: AD 21.
 

@@ -197,40 +197,68 @@ function genBetween(d, rng) {
     }, rng);
   }
 
-  // hard: two spans (multi) or a person's age across BC/AD
-  if (rng.next() < 0.5) {
-    const a = rng.pick(BC);
-    const [b, c] = pick2(rng, AD, (x, y) => y.year - x.year >= 20 || x.year - y.year >= 20);
-    const s1 = span(a.year, b.year), s2 = span(b.year, c.year);
+  // hard: three kinds, each needing more than one BC/AD step (never a plain AD - AD gap)
+  const hk = rng.pick(["chain", "age", "reverse"]);
+  if (hk === "chain") {
+    // A (BC) is given; X is "n years later" and lands in AD; C is an earlier BC event.
+    const a = rng.pick(BC.filter((e) => e.year > BC[0].year));
+    const c = rng.pick(BC.filter((e) => e.year < a.year));
+    const xYear = rng.int(20, 400);
+    const n = xYear - a.year - 1; // shift(a, n) = xYear
+    const s2 = span(c.year, xYear);
     return {
-      prompt: `Three events: ${a.name} (${yr(a.year)}), ${b.name} (${yr(b.year)}) and ${c.name} (${yr(c.year)}). ${NO_ZERO}`,
+      prompt: `${cap(a.name)} was in ${yr(a.year)}. A treaty (event X) was signed exactly ${n} years later. ${cap(c.name)} was in ${yr(c.year)}. ${NO_ZERO}`,
       answerType: "multi",
-      hints: ["Work out each gap separately; only a gap that crosses from BC into AD needs the no-year-0 correction."],
+      hints: ["Work out the year of event X first, then use it for the second gap. Both steps cross from BC into AD."],
       parts: [
-        { id: "first", label: "First gap", ask: `Years from ${yr(a.year)} to ${yr(b.year)}.`, answerType: "number", answer: s1, tolerance: 0,
-          hint: `This gap crosses from BC to AD: add ${-a.year} and ${b.year}, then take away 1.` },
-        { id: "second", label: "Second gap", ask: `Years from ${yr(b.year)} to ${yr(c.year)}.`, answerType: "number", answer: s2, tolerance: 0,
-          hint: `Both years are AD, so subtract: \`${c.year} - ${b.year}\`.` },
+        { id: "year", label: "Year of X", ask: "In which AD year was the treaty signed? Type the AD year as a number.", answerType: "number", answer: xYear, tolerance: 0,
+          hint: `It takes ${-a.year} years to get from ${yr(a.year)} to AD 1, so the rest of the ${n} years go on after AD 1.` },
+        { id: "gap", label: "Gap to X", ask: `How many years passed from ${yr(c.year)} to the treaty?`, answerType: "number", answer: s2, tolerance: 0,
+          hint: `Use the year you found for X: add ${-c.year} and that AD year, then take away 1 (no year 0).` },
       ],
-      explanation: `- ${yr(a.year)} to ${yr(b.year)} crosses into AD: \`${-a.year} + ${b.year} - 1\` = **${s1}** years.\n- ${yr(b.year)} to ${yr(c.year)}: \`${c.year} - ${b.year}\` = **${s2}** years.`,
-      params: { multi: true, parts: [{ id: "first", kind: "between", a: a.year, b: b.year }, { id: "second", kind: "between", a: b.year, b: c.year }] },
-      given: [G("_bc", -a.year), G("_ad1", b.year), G("_ad2", c.year)],
+      explanation: `1. ${yr(a.year)} to AD 1 is ${-a.year} years, so the treaty is ${n} - ${-a.year} = ${n + a.year} years after AD 1.\n2. AD 1 + ${n + a.year} = AD **${xYear}**.\n3. From ${yr(c.year)} to AD ${xYear} crosses the BC/AD boundary: \`${-c.year} + ${xYear} - 1\` = **${s2}** years.`,
+      params: { multi: true, parts: [{ id: "year", kind: "shift", y: a.year, n }, { id: "gap", kind: "between", a: c.year, b: xYear }] },
+      given: [G("_bc_a", -a.year), G("_later", n), G("_bc_c", -c.year)],
     };
   }
-  const NAMES = ["A Roman senator", "A Greek scholar", "A merchant from Alexandria", "A soldier", "A poet", "A farmer in Gaul", "A scribe", "A potter"];
-  const bornBC = rng.int(10, 80);
-  const died = rng.int(1, 60);
-  const age = span(-bornBC, died);
-  if (age < 15 || age > 99) return genBetween("hard", rng);
-  const who = rng.pick(NAMES);
+  if (hk === "age") {
+    const NAMES = ["A Roman senator", "A Greek scholar", "A merchant from Alexandria", "A soldier", "A poet", "A farmer in Gaul", "A scribe", "A potter"];
+    const bornBC = rng.int(10, 80);
+    const evYear = rng.int(5, 60);
+    const age = span(-bornBC, evYear);
+    const nth = rng.int(bornBC + 5, 95);
+    if (age < 15 || age > 99 || nth === age) return genBetween("hard", rng);
+    const turned = shift(-bornBC, nth);
+    const who = rng.pick(NAMES);
+    return {
+      prompt: `${who} was born in ${bornBC} BC. A harvest festival was held on their birthday in AD ${evYear}. ${NO_ZERO}`,
+      answerType: "multi",
+      hints: ["Each part crosses from BC into AD, so each needs the no-year-0 correction (one year fewer than adding the two numbers)."],
+      parts: [
+        { id: "age", label: "Age at festival", ask: `How old were they on their birthday in AD ${evYear}?`, answerType: "number", answer: age, tolerance: 0,
+          hint: `Add ${bornBC} and ${evYear}, then take away 1 because there is no year 0.` },
+        { id: "turned", label: "Year turning " + nth, ask: `In which AD year did they turn ${nth}? Type the AD year as a number.`, answerType: "number", answer: turned, tolerance: 0,
+          hint: `${bornBC} years take them to AD 1; the other ${nth - bornBC} years count on from AD 1.` },
+      ],
+      explanation: `1. Age in AD ${evYear}: \`${bornBC} + ${evYear} - 1\` = **${age}** (adding counts a year 0 that never happened).\n2. They turn ${nth} after ${nth} years. ${bornBC} years take them from ${bornBC} BC to AD 1, so ${nth - bornBC} years remain after AD 1.\n3. AD 1 + ${nth - bornBC} = AD **${turned}**.`,
+      params: { multi: true, parts: [{ id: "age", kind: "between", a: -bornBC, b: evYear }, { id: "turned", kind: "shift", y: -bornBC, n: nth }] },
+      given: [G("_born_bc", bornBC), G("_festival_ad", evYear), G("_nth", nth)],
+    };
+  }
+  // reverse: how many years back from an AD year lands in BC?
+  const y = rng.pick(AD.filter((e) => e.year < 500)).year;
+  const k = rng.int(20, 400);
+  const n = y + k;
+  const exact = k + 1;
   return numQ({
-    prompt: `${who} was born in ${bornBC} BC and died in AD ${died}, on their birthday. How old were they when they died? ${NO_ZERO}`,
-    exact: age,
-    explanation: `From ${bornBC} BC to AD 1 is ${bornBC} years (counting down to 1 BC, then one more step to AD 1). From AD 1 to AD ${died} is ${died - 1} more.\n\n\`${bornBC} + ${died} - 1\` = **${age}** years old.`,
-    hints: ["Count the years from the birth year, through the change from BC to AD, to the death year.", `Adding ${bornBC} and ${died} counts a year 0 that never happened, so take 1 away.`],
-    cands: [bornBC + died, Math.abs(died - bornBC) || age + 2, age - 1],
-    params: { kind: "between", a: -bornBC, b: died },
-    given: [G("_born_bc", bornBC), G("_died_ad", died)],
+    prompt: `A coin was minted in AD ${y}. A tomb was sealed exactly ${n} years before the coin. In which BC year was the tomb sealed? Type the BC year as a number (for example, 44 for 44 BC). ${NO_ZERO}`,
+    exact,
+    typeNote: " Type the BC year as a number (for example, 44 for 44 BC).",
+    explanation: `1. AD ${y} is ${y - 1} years after AD 1.\n2. Going back ${y - 1} years reaches AD 1, and one more step reaches 1 BC: that is ${y} years.\n3. The remaining ${n} - ${y} = ${k} years go back from 1 BC, to ${k + 1} BC: **${exact}**.`,
+    hints: [`Count back from AD ${y} to 1 BC first: that is ${y} years (there is no year 0).`, `Then go back the remaining years from 1 BC.`],
+    cands: [k, k + 2, exact + 10],
+    params: { kind: "shift-bc", y, n },
+    given: [G("_ad", y), G("_before", n)],
   }, rng);
 }
 
@@ -488,14 +516,16 @@ function genSpans(d, rng) {
     if (kind === "anniv") {
       const e = rng.pick(AD);
       const n = rng.pick([10, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 1000].filter((k) => e.year + k <= 2100));
-      const exact = e.year + n;
+      const anniv = e.year + n;
+      const other = rng.pick(AD.filter((x) => x.name !== e.name && Math.abs(x.year - anniv) >= 5));
+      const exact = Math.abs(other.year - anniv);
       return numQ({
-        prompt: `${cap(e.name)} was in ${yr(e.year)}. In which year was (or will be) its ${ord(n)} anniversary?`,
+        prompt: `${cap(e.name)} was in ${yr(e.year)}. Its ${ord(n)} anniversary falls ${n} years after the event. ${cap(other.name)} was in ${yr(other.year)}. How many years apart are that anniversary and ${other.name}?`,
         exact,
-        explanation: `The ${ord(n)} anniversary is ${n} years after the event: \`${e.year} + ${n}\` = **${exact}**.`,
-        hints: [`An anniversary falls a whole number of years after the event; the ${ord(n)} is ${n} years later.`, `Add ${n} to ${e.year}.`],
-        cands: [exact - 1, exact + 1, e.year + n * 10],
-        params: { kind: "shift", y: e.year, n },
+        explanation: `1. The ${ord(n)} anniversary is in \`${e.year} + ${n}\` = ${anniv}.\n2. ${cap(other.name)} was in ${other.year}.\n3. The gap is the bigger year minus the smaller: \`${Math.max(anniv, other.year)} - ${Math.min(anniv, other.year)}\` = **${exact}** years.`,
+        hints: [`First find the year of the ${ord(n)} anniversary: add ${n} to ${e.year}.`, "Then subtract the smaller year from the bigger one."],
+        cands: [exact + n, Math.abs(other.year - e.year), exact + 1],
+        params: { kind: "anniv-gap", y: e.year, n, z: other.year },
       }, rng);
     }
     const [a, b] = pick2(rng, AD, (x, y) => Math.abs(x.year - y.year) >= 3);
@@ -706,6 +736,8 @@ function checkNum(p, a) {
     case "between": return intOk(a, countYears(p.a, p.b));
     case "ago": return intOk(a, countYears(p.y, p.now));
     case "shift": return intOk(a, walk(p.y, p.n));
+    case "shift-bc": return intOk(a, -walk(p.y, -p.n));
+    case "anniv-gap": { const t = p.y + p.n; return intOk(a, t > p.z ? countYears(p.z, t) : countYears(t, p.z)); }
     case "century": return intOk(a, centuryScan(p.y));
     case "decade": { const x = Number(a); return intOk(a, x) && x % 10 === 0 && p.y >= x && p.y < x + 10; }
     case "into": { const c = centuryScan(p.y); return intOk(a, countYears((c - 1) * 100 + 1, p.y) + 1); }

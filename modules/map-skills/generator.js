@@ -159,41 +159,46 @@ function genScale(d, rng) {
   }
 
   if (d === "medium") {
-    const kind = rng.pick(["map-m", "real-cm", "walk"]);
+    const kind = rng.pick(["mm-m", "legs-mixed", "walk"]);
     const [A, B] = twoPlaces(rng);
     const n = rng.pick([10000, 25000, 50000, 100000, 250000]);
-    if (kind === "map-m") {
-      const cm = rng.int(11, 199) / 10;
-      const m = round((cm * n) / 100, 6);
+    if (kind === "mm-m") {
+      const nn = rng.pick([10000, 25000, 50000]);
+      const mm = rng.int(15, 240);
+      const m = (mm * nn) / 1000;
       return single({
-        prompt: `${SCALE_NOTE(n)} On the map, ${A} and ${B} are ${fix(cm, 1)} cm apart. How far apart are they on the ground, in metres? Give the exact value.`,
+        prompt: `${SCALE_NOTE(nn)} (1 cm = 10 mm.) On the map, ${A} and ${B} are ${mm} mm apart. How far apart are they on the ground, in metres?`,
         exact: m, dp: 0, rounded: false, unit: "m",
-        steps: [`Ground distance in cm: \`${fix(cm, 1)} × ${n}\` = ${big(cm * n)} cm.`, "Divide by 100 for metres:"],
-        hints: [`Multiply the map distance by ${big(n)} to get centimetres on the ground.`, "Change cm into metres by dividing by 100 (in the calculator: `_cm * _n / 100`)."],
-        candidates: [m / 10, m * 10, m / 1000],
-        params: { kind, cm, n, unitCm: 100 },
-        given: [G("_cm", cm), G("_n", n)],
+        steps: [`Change the map distance into cm: \`${mm} / 10\` = ${num(mm / 10)} cm.`, `Ground distance in cm: \`${num(mm / 10)} × ${nn}\` = ${big(round((mm / 10) * nn, 6))} cm. Divide by 100 for metres:`],
+        hints: ["The scale uses cm, so change the millimetres into centimetres first (÷ 10).", `Multiply by ${big(nn)}, then divide by 100 to change cm into metres (in the calculator: \`_mm / 10 * _n / 100\`).`],
+        candidates: [m * 10, m / 10, (mm * nn) / 100],
+        params: { kind: "map-m", cm: mm / 10, n: nn, unitCm: 100 },
+        given: [G("_mm", mm), G("_n", nn)],
       }, rng);
     }
-    if (kind === "real-cm") {
-      const km = rng.int(5, 300) / 10;
-      const exact = (km * 1e5) / n;
-      if (exact < 0.5 || exact > 60) return genScale("medium", rng); // keep map distances sensible
+    if (kind === "legs-mixed") {
+      const nn = rng.pick([10000, 25000, 50000, 100000]);
+      const c1 = rng.int(21, 120) / 10;
+      const mm2 = rng.int(15, 95);
+      const [A2, B2] = [A, B];
+      const C = PLACES.filter((x) => x !== A && x !== B)[rng.int(0, PLACES.length - 3)];
+      const totalCm = round(c1 + mm2 / 10, 6);
+      const km = round((totalCm * nn) / 1e5, 6);
       return single({
-        prompt: `${SCALE_NOTE(n)} ${cap(A)} is ${fix(km, 1)} km from ${B}. How far apart are they on the map, in cm?${DP(1)}`,
-        exact, dp: 1, rounded: true, unit: "cm",
-        steps: [`Real distance in cm: \`${fix(km, 1)} × 100000\` = ${big(km * 1e5)} cm.`, `Divide by ${big(n)}:`],
-        hints: ["Change km into cm first (× 100 000).", `Then divide by ${big(n)} (in the calculator: \`_km * 100000 / _n\`).${THEN(1)}`],
-        candidates: [exact * 10, exact / 10, exact * 100],
-        params: { kind, km, n },
-        given: [G("_km", km), G("_n", n)],
+        prompt: `${SCALE_NOTE(nn)} (1 cm = 10 mm.) A path runs from ${A2} to ${C}, measuring ${fix(c1, 1)} cm on the map, and then on to ${B2}, measuring ${mm2} mm. How long is the whole path on the ground, in km? Give the exact value.`,
+        exact: km, dp: 0, rounded: false, unit: "km",
+        steps: [`Second leg in cm: \`${mm2} / 10\` = ${num(mm2 / 10)} cm. Total on the map: \`${fix(c1, 1)} + ${num(mm2 / 10)}\` = ${num(totalCm)} cm.`, `Ground distance in cm: \`${num(totalCm)} × ${nn}\` = ${big(round(totalCm * nn, 6))} cm. Divide by 100 000 for km:`],
+        hints: ["Put both legs into the same unit first: millimetres ÷ 10 gives centimetres.", `Add the legs, multiply by ${big(nn)}, then divide by 100 000 (in the calculator: \`(_c1 + _mm / 10) * _n / 100000\`).`],
+        candidates: [km * 10, km / 10, round(((c1 + mm2) * nn) / 1e5, 6)],
+        params: { kind: "map-km", cm: totalCm, n: nn, unitCm: 1e5 },
+        given: [G("_c1", c1), G("_mm", mm2), G("_n", nn)],
       }, rng);
     }
     const cm = rng.int(20, 250) / 10;
     const s = rng.pick([3, 4, 5]);
     const km = (cm * n) / 1e5;
     const exact = (km / s) * 60;
-    if (exact < 5 || exact > 600) return genScale("medium", rng);
+    if (exact < 5 || exact > 600 || Math.abs(exact - Math.floor(exact) - 0.5) < 1e-6) return genScale("medium", rng); // no rounding ties
     return single({
       prompt: `${SCALE_NOTE(n)} A walking route from ${A} to ${B} measures ${fix(cm, 1)} cm on the map. Walking at a steady ${s} km/h, how many minutes does the walk take?${DP(0)}`,
       exact, dp: 0, rounded: true, unit: "minutes",
@@ -368,17 +373,20 @@ function genGrid(d, rng) {
   if (d === "medium") {
     const kind = rng.pick(["six-fig", "six-fig", "six-to-four"]);
     if (kind === "six-to-four") {
-      const e = rng.int(12, 88), n = rng.int(10, 89), tx = rng.int(0, 9), ty = rng.int(0, 9);
-      const ref = six(e * 10 + tx, n * 10 + ty);
-      const what = rng.pick(FEATURES);
-      return single({
-        prompt: `${GRID_NOTE} A ${what} is at 6-figure grid reference ${ref}. What is the 4-figure reference of the grid square it is in? Type the 4 digits with no spaces.`,
-        exact: four(e, n), dp: 0, rounded: false, unit: "",
-        steps: [`Split the 6 figures in half: easting ${e * 10 + tx}, northing ${n * 10 + ty}.`, `The third digit of each half is tenths of a square, so drop it: easting ${e}, northing ${n}.`, "Together:"],
-        hints: ["Split the 6-figure reference into two halves of 3 digits: easting, then northing.", "In each half, the last digit is tenths of a square. Which digits are left when you drop it?"],
-        candidates: [four(e * 10 + tx > 99 ? e : e, n + 1), four(n, e), four(e + 1, n)],
-        params: { kind: "four-fig", x: e * 1000 + tx * 100 + 50, y: n * 1000 + ty * 100 + 50 },
-      }, rng);
+      const g = makeGrid(rng);
+      const f = rng.pick(g.feats);
+      const tx = rng.int(1, 9), ty = rng.int(1, 9);
+      const ref = six(f.e * 10 + tx, f.n * 10 + ty);
+      const others = rng.shuffle(g.feats.filter((x) => x !== f)).slice(0, 3);
+      return {
+        prompt: `${GRID_NOTE}\n\n${gridTable(g)}\n\nWhich feature is at 6-figure grid reference ${ref}?`,
+        answer: f.name,
+        answerType: "choice",
+        choices: rng.shuffle([f.name, ...others.map((x) => x.name)]),
+        explanation: `1. Split the reference into easting ${f.e * 10 + tx} and northing ${f.n * 10 + ty}.\n2. The last digit of each half is tenths of a square, so the square is easting ${f.e}, northing ${f.n}.\n3. In the table, that column and row meet at the **${f.name}**.`,
+        hints: ["Split the 6 digits into two halves: easting, then northing.", "The last digit of each half is tenths inside the square. Which two-digit easting and northing are left?"],
+        params: { kind: "which-feature", e: f.e, n: f.n, feats: g.feats },
+      };
     }
     const g = makeGrid(rng);
     const f = rng.pick(g.feats);
@@ -892,7 +900,7 @@ function genTimes(d, rng) {
     hints: [`Change the ${leave ? "landing" : "take-off"} time to UTC first, then ${leave ? "take away" : "add"} the flight time, and finally change to ${to[0]} time.`],
     parts: [
       { id: "time", label: "Local time", ask: `Time in ${to[0]} (24-hour clock, HH:MM).`, answerType: "text", answer: ansT,
-        hint: `In UTC the ${leave ? "landing" : "take-off"} is at ${hm(utc)}. ${leave ? "Take away" : "Add"} ${durStr(dur)}, then add ${offStr(to[1])}.` },
+        hint: `${hm(utc) === ansT ? `Change the ${leave ? "landing" : "take-off"} time to UTC first.` : `In UTC the ${leave ? "landing" : "take-off"} is at ${hm(utc)}.`} ${leave ? "Take away" : "Add"} ${durStr(dur)}, then add ${offStr(to[1])}.` },
       { id: "day", label: "Day", ask: `Which day is it in ${to[0]} then?`, answerType: "choice", answer: ansD, choices: dayOpts,
         hint: `Start from ${DAYS[day]} in ${from[0]}; each time you pass midnight forwards add a day, and backwards take one away.` },
     ],

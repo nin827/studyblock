@@ -46,11 +46,55 @@ function ruleText(f) {
     case "geom": return { rule: `multiply by ${f.r} each time`, hint: "The terms grow faster and faster: try dividing each term by the one before." };
     case "quad": return { rule: `the differences ${f.c > 0 ? "go up" : "go down"} by ${Math.abs(f.c)} each time`, hint: "Write down the differences between neighbouring terms, then the differences of those." };
     case "square": return { rule: `square numbers${f.c ? ` ${f.c > 0 ? "plus" : "minus"} ${Math.abs(f.c)}` : ""}: ${f.s}², ${f.s + 1}², ${f.s + 2}², …`, hint: "Compare the terms with the square numbers 1, 4, 9, 16, 25, 36, …" };
-    case "cube": return { rule: `cube numbers${f.c ? ` ${f.c > 0 ? "plus" : "minus"} ${Math.abs(f.c)}` : ""}: ${f.s}³, ${f.s + 1}³, ${f.s + 2}³, …`, hint: "Compare the terms with the cube numbers 1, 8, 27, 64, 125, 216, …" };
+    case "cube": return { rule: `cube numbers${f.c ? ` ${f.c > 0 ? "plus" : "minus"} ${Math.abs(f.c)}` : ""}: ${f.s}³, ${f.s + 1}³, ${f.s + 2}³, …`, hint: "Compare the terms with the cube numbers (1³, 2³, 3³, …)" };
     case "fib": return { rule: "each term is the sum of the two before it", hint: "Compare each term with the two terms just before it." };
     case "linrec": return { rule: `multiply by ${f.r}, then ${f.c > 0 ? `add ${f.c}` : `subtract ${-f.c}`}`, hint: `The terms grow by roughly a factor of ${f.r}. Multiply a term by ${f.r} and compare with the next one.` };
     case "inter": return { rule: `two sequences take turns: one ${f.d > 0 ? `goes up by ${f.d}` : `goes down by ${-f.d}`}, the other ${f.e > 0 ? `goes up by ${f.e}` : `goes down by ${-f.e}`}`, hint: "Look at every other term: the 1st, 3rd, 5th, … and the 2nd, 4th, 6th, …" };
     case "altop": return { rule: `the steps alternate: ${f.ph === 0 ? `add ${f.p}, multiply by ${f.q}` : `multiply by ${f.q}, add ${f.p}`}`, hint: "The steps between terms are not all the same kind: check whether some are additions and some multiplications." };
+    default: throw new Error(f.k);
+  }
+}
+
+// ---------- worked steps (explanations only: built from the drawn values, no rng) ----------
+const steps = (list) => list.map((t, i) => `${i + 1}. ${t}`).join("\n");
+const dif = (a) => a.slice(1).map((v, i) => v - a[i]);
+const addT = (a, b) => (b < 0 ? `${a} − ${-b}` : `${a} + ${b}`);
+const showT = (ts) => ts.join(", ");
+
+// How the shown terms reveal the rule (uses only terms already in the prompt).
+function evidence(f, a) {
+  const d1 = dif(a);
+  switch (f.k) {
+    case "arith": return `Look at the differences between neighbouring terms: ${showT(d1)}. They are all the same.`;
+    case "geom": return `Divide each term by the one before: ${showT(a.slice(1).map((v, i) => v / a[i]))}. The ratio is always the same.`;
+    case "quad": return `Differences: ${showT(d1)}. Differences of those: ${showT(dif(d1))}. The second differences are constant.`;
+    case "square": return `Compare with square numbers: ${showT(a.slice(0, 3).map((v, i) => `${v} = ${f.s + i}²${f.c ? (f.c > 0 ? ` + ${f.c}` : ` − ${-f.c}`) : ""}`))}.`;
+    case "cube": return `Compare with cube numbers: ${showT(a.slice(0, 3).map((v, i) => `${v} = ${f.s + i}³${f.c ? (f.c > 0 ? ` + ${f.c}` : ` − ${-f.c}`) : ""}`))}.`;
+    case "fib": return `Try adding neighbours: ${showT([2, 3].map((i) => `${a[i - 2]} + ${a[i - 1]} = ${a[i]}`))}. Each term is the sum of the two before it.`;
+    case "linrec": return `Look for a multiply-then-add step: ${showT([1, 2].map((i) => `${a[i - 1]} × ${f.r} ${f.c > 0 ? "+" : "−"} ${Math.abs(f.c)} = ${a[i]}`))}.`;
+    case "inter": {
+      const o = a.filter((_, i) => i % 2 === 0);
+      const e = a.filter((_, i) => i % 2 === 1);
+      return `Split the terms into two sequences. 1st, 3rd, 5th, …: ${showT(o)} (differences ${showT(dif(o))}). 2nd, 4th, 6th, …: ${showT(e)} (differences ${showT(dif(e))}).`;
+    }
+    case "altop": return `The steps are not all alike: ${showT([0, 1, 2].map((i) => (i % 2 === f.ph ? `${a[i]} → ${a[i + 1]} adds ${f.p}` : `${a[i]} → ${a[i + 1]} multiplies by ${f.q}`)))}.`;
+    default: throw new Error(f.k);
+  }
+}
+// Working for term number idx + 1 (0-based idx) from the terms before it.
+function applyLine(f, all, idx) {
+  const v = all[idx];
+  const prev = all[idx - 1];
+  switch (f.k) {
+    case "arith": return `${addT(prev, f.d)} = ${v}`;
+    case "geom": return `${prev} × ${f.r} = ${v}`;
+    case "quad": { const pd = prev - all[idx - 2]; return `the last difference was ${pd}, so the next is ${addT(pd, f.c)} = ${pd + f.c}; ${addT(prev, pd + f.c)} = ${v}`; }
+    case "square": return `${f.s + idx}²${f.c ? (f.c > 0 ? ` + ${f.c}` : ` − ${-f.c}`) : ""} = ${v}`;
+    case "cube": return `${f.s + idx}³${f.c ? (f.c > 0 ? ` + ${f.c}` : ` − ${-f.c}`) : ""} = ${v}`;
+    case "fib": return `${all[idx - 2]} + ${prev} = ${v}`;
+    case "linrec": return `${prev} × ${f.r} ${f.c > 0 ? "+" : "−"} ${Math.abs(f.c)} = ${v}`;
+    case "inter": return `${addT(all[idx - 2], idx % 2 === 0 ? f.d : f.e)} = ${v}`;
+    case "altop": return (idx - 1) % 2 === f.ph ? `${prev} + ${f.p} = ${v}` : `${prev} × ${f.q} = ${v}`;
     default: throw new Error(f.k);
   }
 }
@@ -107,7 +151,7 @@ function genNumbers(difficulty, rng) {
       const ans = all[L];
       const base = {
         prompt: `What is the next term?\n\n**${fmtSeq(shown)}, ?**`,
-        explanation: `The rule: ${r.rule}. So the next term is **${ans}**.`,
+        explanation: steps([evidence(f, shown), `The rule: ${r.rule}.`, `Apply it once more: ${applyLine(f, all, L)}.`, `So the next term is **${ans}**.`]),
         hints: numHints(f, "Apply the rule once more to the last term (or the last few terms)."),
         params: { kind: "next", shown },
       };
@@ -135,7 +179,7 @@ function genNumbers(difficulty, rng) {
         answerType: "text",
         answer,
         blocks: { tiles: rng.shuffle([String(n1), String(n2), ...decoys.slice(0, nd).map(String)]), joiner: ", ", useAll: false },
-        explanation: `The rule: ${r.rule}. So the next two terms are **${n1}** and **${n2}**.`,
+        explanation: steps([evidence(f, shown), `The rule: ${r.rule}.`, `First new term: ${applyLine(f, all, L)}.`, `Second new term: ${applyLine(f, all, L + 1)}.`, `So the next two terms are **${n1}** and **${n2}**.`]),
         hints: numHints(f, "Apply the rule to get the next term, then apply it again to that one."),
         params: { kind: "next2", shown },
       };
@@ -156,7 +200,7 @@ function genNumbers(difficulty, rng) {
           { id: "missing", label: "Missing", ask: `The missing ${ORDN(gap + 1)} term`, answerType: "number", answer: all[gap], hint: "Work out the rule from a stretch of terms with no gap, then check it across the gap." },
           { id: "next", label: "Next", ask: `The ${ORDN(L + 1)} term (after ${all[L - 1]})`, answerType: "number", answer: all[L], hint: "Apply the rule once more to the end of the sequence." },
         ],
-        explanation: `The rule: ${r.rule}. The missing term is **${all[gap]}** and the next term is **${all[L]}**.\n\nFull sequence: ${fmtSeq(all)}.`,
+        explanation: steps([`Use the terms either side of the gap: the rule has to work across it. Full sequence: ${fmtSeq(all)}.`, evidence(f, all.slice(0, 6)), `The rule: ${r.rule}.`, `The missing ${ORDN(gap + 1)} term: ${applyLine(f, all, gap)}.`, `The ${ORDN(L + 1)} term: ${applyLine(f, all, L)}.`, `So the missing term is **${all[gap]}** and the next term is **${all[L]}**.`]),
         hints: [r.hint, "Use the terms on either side of the gap: the rule has to work across it in both directions.", `The rule: ${r.rule}.`],
         params: { kind: "missing", shown },
       };
@@ -175,7 +219,12 @@ function genNumbers(difficulty, rng) {
         prompt: `The first term of this sequence is term 1. What is **term ${n}**?\n\n**${fmtSeq(shown)}, …**`,
         answerType: "number",
         answer: ans,
-        explanation: `The differences are ${g.d}, ${g.d + g.c}, ${g.d + 2 * g.c}, …: they go up by ${g.c}. From term 1 to term ${n} there are ${n - 1} differences, ${g.d} + ${g.d + g.c} + … + ${g.d + (n - 2) * g.c}, which add up to ${n - 1} × (${g.d} + ${g.d + (n - 2) * g.c}) ÷ 2 = ${ans - g.a}. So term ${n} = ${g.a} + ${ans - g.a} = **${ans}**.`,
+        explanation: steps([
+          `The differences are ${shown.slice(1).map((v, k) => v - shown[k]).join(", ")}, …: they go up by ${g.c} each time.`,
+          `The k-th difference is ${g.d} + ${g.c}(k − 1). The first is ${g.d} and the ${ORDN(n - 1)} (the last needed) is ${g.d + (n - 2) * g.c}.`,
+          `From term 1 to term ${n} there are ${n - 1} differences: ${g.d} + ${g.d + g.c} + … + ${g.d + (n - 2) * g.c}. Their sum is ${n - 1} × (${g.d} + ${g.d + (n - 2) * g.c}) ÷ 2 = ${ans - g.a}.`,
+          `Term ${n} = ${g.a} + ${ans - g.a} = **${ans}**.`,
+        ]),
         hints: [
           gr.hint,
           `The differences go up by ${g.c}, so the k-th difference is ${g.d} + ${g.c}(k − 1).`,
@@ -203,7 +252,7 @@ function genNumbers(difficulty, rng) {
       prompt: `The first term of this sequence is term 1. Which term is the **first one greater than ${limit}**? Give its term number.\n\n**${fmtSeq(shown)}, …**`,
       answerType: "number",
       answer: n,
-      explanation: `The rule: ${gr.rule}. Continuing: ${fmtSeq(build(g, n).slice(4))}. Term ${n - 1} is ${build(g, n)[n - 2]} (not above ${limit}) and term ${n} is ${val}, so the answer is **term ${n}**.`,
+      explanation: steps([evidence(g, shown), `The rule: ${gr.rule}.`, `Keep going from term 5: ${fmtSeq(build(g, n).slice(4))}.`, `Term ${n - 1} is ${build(g, n)[n - 2]}, not above ${limit}.`, `Term ${n} is ${val}, the first above ${limit}, so the answer is **term ${n}**.`]),
       hints: [gr.hint, `The rule: ${gr.rule}.`, "Keep a count of the term numbers as you extend the sequence, and stop at the first term above the limit."],
       params: { kind: "over", shown, limit },
     };
@@ -237,6 +286,8 @@ function letterChoices(rng, answer, cands) {
   return rng.shuffle(out);
 }
 
+const pos = (cs) => cs.map((c) => `${c} = ${P(c) + 1}`).join(", ");
+
 function genLetters(difficulty, rng) {
   for (let tries = 0; tries < 60; tries++) {
     if (difficulty === "easy") {
@@ -249,7 +300,7 @@ function genLetters(difficulty, rng) {
         prompt: `Which letter comes next?\n\n**${seq.slice(0, len).join(", ")}, ?**`,
         answerType: rng.next() < 0.5 ? "choice" : "text",
         answer: ans,
-        explanation: `Each letter is ${Math.abs(step)} place${Math.abs(step) === 1 ? "" : "s"} ${step > 0 ? "later" : "earlier"} in the alphabet than the one before, so the next letter is **${ans}**.`,
+        explanation: steps([`Write each letter's place in the alphabet: ${pos(seq.slice(0, len))}.`, `The gaps between neighbours are ${dif(seq.slice(0, len).map((c) => P(c))).join(", ")}: each letter is ${Math.abs(step)} place${Math.abs(step) === 1 ? "" : "s"} ${step > 0 ? "later" : "earlier"} than the one before.`, `Move the same distance from the last letter: ${P(seq[len - 1]) + 1} ${step > 0 ? "+" : "−"} ${Math.abs(step)} = ${P(ans) + 1}, which is ${ans}.`, `So the next letter is **${ans}**.`]),
         hints: ["Write each letter's place in the alphabet (A = 1, B = 2, …).", "Find how far apart neighbouring letters are.", "Move the same distance once more from the last letter."],
         params: { kind: "lseq", shown: seq.slice(0, len), wrap: false },
       };
@@ -258,7 +309,7 @@ function genLetters(difficulty, rng) {
       continue;
     }
     if (difficulty === "medium") {
-      const kind = rng.pick(["grow", "pair", "wrap"]);
+      const kind = rng.pick(["grow", "shrink", "wrap"]);
       if (kind === "grow") {
         // Gaps 1, 2, 3, ... (or a larger start).
         const g0 = rng.int(1, 3);
@@ -273,28 +324,30 @@ function genLetters(difficulty, rng) {
           answerType: "choice",
           answer: ans,
           choices: letterChoices(rng, ans, [L(seq[5] - 1), L(seq[5] + 1), L(seq[4] + g0 + 3), L(seq[5] - 2)]),
-          explanation: `The gaps between letters grow by one each time: ${seq.slice(1, 6).map((v, i) => v - seq[i]).join(", ")}. So the next letter is **${ans}**.`,
+          explanation: steps([`Write each letter's place in the alphabet: ${pos(shown)}.`, `The gaps between neighbours are ${seq.slice(1, 5).map((v, i) => v - seq[i]).join(", ")}: they grow by one each time.`, `So the next gap is ${seq[5] - seq[4]}.`, `${seq[4] + 1} + ${seq[5] - seq[4]} = ${seq[5] + 1}, which is ${ans}.`, `So the next letter is **${ans}**.`]),
           hints: ["Write each letter's place in the alphabet (A = 1, B = 2, …).", "Look at the gaps between neighbouring letters: are they all the same?", "The gaps follow their own pattern: continue it once more."],
           params: { kind: "lseq", shown, wrap: false },
         };
         if (verify(q, ans)) return q;
         continue;
       }
-      if (kind === "pair") {
-        // Letter + number codes: B2, D4, F6, ... (the number is the letter's place).
-        const step = rng.int(1, 4);
-        const start = rng.int(0, 10);
-        const items = [...Array(5)].map((_, i) => start + step * i);
-        if (items[4] > 25) continue;
-        const code = (p) => `${L(p)}${p + 1}`;
-        const ans = code(items[4]);
+      if (kind === "shrink") {
+        // Gaps fall by one each time: 6, 5, 4, 3, 2 (or from 5).
+        const g0 = rng.int(5, 6);
+        const total = 5 * g0 - 10;
+        const start = rng.int(0, 25 - total);
+        const seq = [start];
+        for (let i = 0; i < 5; i++) seq.push(seq[i] + g0 - i);
+        const shown = seq.slice(0, 5).map(L);
+        const ans = L(seq[5]);
         const q = {
-          prompt: `What comes next? (Type it the same way: a letter and a number.)\n\n**${items.slice(0, 4).map(code).join(", ")}, ?**`,
-          answerType: "text",
+          prompt: `Which letter comes next?\n\n**${shown.join(", ")}, ?**`,
+          answerType: "choice",
           answer: ans,
-          explanation: `Each letter moves ${step} place${step === 1 ? "" : "s"} on, and the number is that letter's place in the alphabet. Next: **${ans}**.`,
-          hints: ["How far apart are the letters?", "Compare each number with its letter's place in the alphabet (A = 1, B = 2, …)."],
-          params: { kind: "lcode", shown: items.slice(0, 4).map(code) },
+          choices: letterChoices(rng, ans, [L(seq[5] - 1), L(seq[5] + 1), L(seq[4] + g0 - 3), L(seq[5] + 2)]),
+          explanation: steps([`Write each letter's place in the alphabet: ${pos(shown)}.`, `The gaps between neighbours are ${seq.slice(1, 5).map((v, i) => v - seq[i]).join(", ")}: they shrink by one each time.`, `So the next gap is ${seq[5] - seq[4]}.`, `${seq[4] + 1} + ${seq[5] - seq[4]} = ${seq[5] + 1}, which is ${ans}.`, `So the next letter is **${ans}**.`]),
+          hints: ["Write each letter's place in the alphabet (A = 1, B = 2, …).", "Look at the gaps between neighbouring letters: are they all the same?", "The gaps follow their own pattern: continue it once more."],
+          params: { kind: "lseq", shown, wrap: false },
         };
         if (verify(q, ans)) return q;
         continue;
@@ -309,7 +362,7 @@ function genLetters(difficulty, rng) {
         answerType: "choice",
         answer: ans,
         choices: letterChoices(rng, ans, [L(P(ans) + 1), L(P(ans) - 1), L(P(seq[4]) + step + 1), L(P(ans) + 2)]),
-        explanation: `Each letter is ${Math.abs(step)} places ${step > 0 ? "after" : "before"} the one before it, going round ${step > 0 ? "from Z back to A" : "from A back to Z"}. So the next letter is **${ans}**.`,
+        explanation: steps([`Write each letter's place in the alphabet: ${pos(seq.slice(0, 5))}.`, `Each letter is ${Math.abs(step)} places ${step > 0 ? "after" : "before"} the one before it, going round ${step > 0 ? "from Z back to A" : "from A back to Z"} (the alphabet has 26 letters).`, `From the last letter: ${P(seq[4]) + 1} ${step > 0 ? "+" : "−"} ${Math.abs(step)} = ${P(seq[4]) + 1 + step}${P(seq[4]) + 1 + step > 26 ? `, which is over 26, so take away 26: ${P(ans) + 1}` : P(seq[4]) + 1 + step < 1 ? `, which is below 1, so add 26: ${P(ans) + 1}` : ""}, which is ${ans}.`, `So the next letter is **${ans}**.`]),
         hints: ["Write each letter's place in the alphabet.", "Count from one letter to the next, carrying on round the alphabet (Z to A, or A back to Z) when you pass the end."],
         params: { kind: "lseq", shown: seq.slice(0, 5), wrap: true },
       };
@@ -328,7 +381,7 @@ function genLetters(difficulty, rng) {
           prompt: `What comes next? (Type the two letters.)\n\n**${pairs.slice(0, 4).join(", ")}, ?**`,
           answerType: "text",
           answer: ans,
-          explanation: `The first letters go ${pairs.slice(0, 4).map((p) => p[0]).join(", ")} (${k} on each time) and each second letter is the first one's mirror in the alphabet (A↔Z, B↔Y, …). Next: **${ans}**.`,
+          explanation: steps([`Look at the first letters on their own: ${pairs.slice(0, 4).map((p) => p[0]).join(", ")}. They move ${k} place${k === 1 ? "" : "s"} on each time.`, `Each second letter is the mirror of the first (A↔Z, B↔Y, …): their places add up to 27, e.g. ${pairs[0][0]} = ${P(pairs[0][0]) + 1} and ${pairs[0][1]} = ${P(pairs[0][1]) + 1}.`, `The next first letter is ${pairs[3][0]} + ${k} = ${ans[0]}.`, `Its mirror is ${ans[1]} (${P(ans[0]) + 1} + ${P(ans[1]) + 1} = 27).`, `So the next pair is **${ans}**.`]),
           hints: ["Look at the first letters on their own, then the second letters on their own.", "Compare each pair: where is the second letter, counting from the end of the alphabet?"],
           params: { kind: "lpairs", shown: pairs.slice(0, 4) },
         };
@@ -348,7 +401,7 @@ function genLetters(difficulty, rng) {
           answerType: "choice",
           answer: ans,
           choices: letterChoices(rng, ans, [seq[5] === ans ? L(P(ans) + 1) : L(P(seq[5]) + k2), L(P(ans) + 1), L(P(ans) - 1), L(P(ans) + 2)]),
-          explanation: `Two sequences take turns. The 1st, 3rd, 5th letters go ${seq[0]}, ${seq[2]}, ${seq[4]} (${k1} on each time); the 2nd, 4th, 6th go ${seq[1]}, ${seq[3]}, ${seq[5]} (${-k2} back each time). The 7th letter continues the first sequence: **${ans}**.`,
+          explanation: steps([`Split the list into two sequences that take turns.`, `The 1st, 3rd, 5th letters go ${seq[0]}, ${seq[2]}, ${seq[4]}: ${k1} place${k1 === 1 ? "" : "s"} on each time.`, `The 2nd, 4th, 6th go ${seq[1]}, ${seq[3]}, ${seq[5]}: ${-k2} place${k2 === -1 ? "" : "s"} back each time.`, `The 7th letter belongs to the first sequence: ${seq[4]} + ${k1} = ${ans}.`, `So the next letter is **${ans}**.`]),
           hints: ["Split the list into every other letter: the 1st, 3rd, 5th, … and the 2nd, 4th, 6th, …", "The missing letter is the 7th, so it belongs to the first sequence."],
           params: { kind: "lseq", shown: seq.slice(0, 6), wrap: false },
         };
@@ -359,20 +412,21 @@ function genLetters(difficulty, rng) {
       const ga = rng.int(1, 3);
       let gb = rng.int(1, 3);
       if (gb === ga) gb = ga === 3 ? 1 : ga + 1;
-      const start = rng.int(0, 3);
+      // The run goes past Z and wraps round to A.
+      const sum6 = 3 * (ga + gb);
+      const start = 25 - rng.int(Math.max(2, Math.floor(sum6 / 3)), Math.max(3, sum6 - 3));
       const seq = [start];
       for (let i = 0; i < 6; i++) seq.push(seq[i] + (i % 2 === 0 ? ga : gb));
-      if (seq[6] > 25) continue;
       const shown = seq.slice(0, 6).map(L);
       const ans = L(seq[6]);
       const q = {
-        prompt: `Which letter comes next?\n\n**${shown.join(", ")}, ?**`,
+        prompt: `Which letter comes next? ${WRAP}\n\n**${shown.join(", ")}, ?**`,
         answerType: "choice",
         answer: ans,
         choices: letterChoices(rng, ans, [L(seq[5] + gb), L(seq[6] - 1), L(seq[6] + 1), L(seq[5] + ga + gb)]),
-        explanation: `The gaps between letters alternate: ${ga}, ${gb}, ${ga}, ${gb}, ${ga}. The next gap is ${gb}, so the next letter is **${ans}**.`,
-        hints: ["Write each letter's place in the alphabet.", "Look at the gaps between neighbouring letters: they are not all the same, but they repeat."],
-        params: { kind: "lseq", shown, wrap: false },
+        explanation: steps([`Write each letter's place in the alphabet: ${pos(shown)}.`, `Counting round the alphabet (after Z comes A), the gaps between neighbours are ${ga}, ${gb}, ${ga}, ${gb}, ${ga}: they alternate.`, `The next gap is ${gb}.`, `${P(shown[5]) + 1} + ${gb} = ${P(shown[5]) + 1 + gb}${P(shown[5]) + 1 + gb > 26 ? `, over 26, so take away 26: ${P(ans) + 1}` : ""}, which is ${ans}.`, `So the next letter is **${ans}**.`]),
+        hints: ["Write each letter's place in the alphabet.", "Look at the gaps between neighbouring letters, carrying on round the alphabet (Z to A): they are not all the same, but they repeat."],
+        params: { kind: "lseq", shown, wrap: true },
       };
       if (verify(q, ans)) return q;
       continue;
@@ -396,7 +450,7 @@ function genLetters(difficulty, rng) {
       answerType: "text",
       answer: ans,
       blocks: { tiles: rng.shuffle([...ans, ...decoys]), joiner: "", useAll: false },
-      explanation: `Compare ${w1} with ${enc(w1)} letter by letter: ${how}. ${decode ? `Undo that for ${asked}: **${ans}**.` : `Do the same to ${w2}: **${ans}**.`}`,
+      explanation: steps([`Line up ${w1} with ${enc(w1)}, letter by letter: ${[...w1].map((c, i) => `${c}→${enc(w1)[i]}`).join(", ")}.`, `The rule: ${how}.`, decode ? `Undo it for ${asked}: ${[...asked].map((c, i) => `${c}→${ans[i]}`).join(", ")}.` : `Do the same to ${w2}: ${[...w2].map((c, i) => `${c}→${ans[i]}`).join(", ")}.`, `So the answer is **${ans}**.`]),
       hints: [
         `Line up ${w1} and ${enc(w1)} and count how far each letter moves (A = 1, B = 2, …).`,
         "Check whether every letter moves the same distance, or the distance depends on the letter's position, or the code mirrors the alphabet.",
@@ -449,7 +503,7 @@ function genShapes(difficulty, rng) {
         answerType: "choice",
         answer: ans,
         choices: shapeChoices(rng, ans, syms.concat(syms.map((c) => SHAPES[shapeOf(c)][1 - fillOf(c)]))),
-        explanation: `The pattern repeats every ${p} items: ${syms.join(" ")}. Item ${n + 1} is **${ans}**.`,
+        explanation: steps([`Find the block that repeats: ${syms.join(" ")} (${p} items).`, `${n} items are shown: ${n} ÷ ${p} leaves ${n % p}, so ${n % p === 0 ? "a whole repeat has just finished" : `${n % p} item${n % p === 1 ? "" : "s"} of the block have been used`}.`, `The next item is item ${(n % p) + 1} of the block: ${ans}.`, `So the next item is **${ans}**.`]),
         hints: ["Find where the pattern starts to repeat.", "Count how many items are in one repeat, then carry on from the last item."],
         params: { kind: "cycle", shown: items.slice(0, n), at: n + 1 },
       };
@@ -468,7 +522,7 @@ function genShapes(difficulty, rng) {
           answerType: "choice",
           answer: ans,
           choices: shapeChoices(rng, ans, [ARROWS[(((start + step * 4) % 8) + 8) % 8], ARROWS[(((start + step * 6 + 4) % 8) + 8) % 8], ARROWS[(((start + step * 6 + 1) % 8) + 8) % 8], ARROWS[(((start + step * 6 - 1) % 8) + 8) % 8]]),
-          explanation: `Each arrow is turned ${Math.abs(step) * 45}° ${step > 0 ? "clockwise" : "anticlockwise"} from the one before. Next: **${ans}**.`,
+          explanation: steps([`Compare each arrow with the one before: ${items[0]} → ${items[1]} → ${items[2]} …`, `Each is turned ${Math.abs(step) * 45}° ${step > 0 ? "clockwise" : "anticlockwise"} from the one before.`, `Turn the last arrow ${items[5]} by the same amount: ${items[6]}.`, `So the next arrow is **${ans}**.`]),
           hints: ["Compare each arrow with the one before: which way does it turn, and by how much?", "A quarter turn is 90°; halfway between two quarter turns is 45°."],
           params: { kind: "arrow", shown: items.slice(0, 6), at: 7 },
         };
@@ -493,7 +547,7 @@ function genShapes(difficulty, rng) {
           joiner: " ",
           useAll: false,
           answer: ans3.join(" "),
-          explanation: `The pattern repeats every ${p} items: ${cyc.map((s) => SHAPES[s][0]).join(" ")}. The next three are **${ans3.join(" ")}**.`,
+          explanation: steps([`Find the block that repeats: ${cyc.map((s) => SHAPES[s][0]).join(" ")} (${p} items; one shape appears twice).`, `${n} items are shown: ${n} ÷ ${p} leaves ${n % p}, so the next item is item ${(n % p) + 1} of the block.`, `Carry on the block from there for three items: ${ans3.join(" ")}.`, `So the next three are **${ans3.join(" ")}**.`]),
           hints: ["Find the block of items that repeats (one shape appears twice in it).", "Carry on the repeat from the last item shown."],
           params: { kind: "cycle", shown: items.slice(0, n), at: n + 1, count: 3 },
         };
@@ -507,7 +561,7 @@ function genShapes(difficulty, rng) {
         answerType: "choice",
         answer: ans,
         choices: shapeChoices(rng, ans, cyc.map((s) => SHAPES[s][0]).concat(SHAPES.map((s) => s[0]))),
-        explanation: `The pattern repeats every ${p} items: ${cyc.map((s) => SHAPES[s][0]).join(" ")}. ${at} ÷ ${p} leaves remainder ${at % p}${at % p === 0 ? `, so item ${at} is the last in a repeat` : `, so item ${at} is item ${at % p} of a repeat`}: **${ans}**.`,
+        explanation: steps([`Find the block that repeats: ${cyc.map((s) => SHAPES[s][0]).join(" ")} (${p} items).`, `${at} ÷ ${p} leaves remainder ${at % p}.`, at % p === 0 ? `Remainder 0 means item ${at} is the last in a repeat (item ${p} of the block).` : `So item ${at} is item ${at % p} of the block.`, `So the ${ORDN(at)} item is **${ans}**.`]),
         hints: [`Find how many items are in one repeat.`, "Divide the position by the length of the repeat: the remainder tells you where in the repeat you land (remainder 0 means the last item)."],
         params: { kind: "cycle", shown: items.slice(0, n), at },
       };
@@ -522,7 +576,6 @@ function genShapes(difficulty, rng) {
     if (qf === 4 && fillCyc.join("") === "0101") fillCyc = [0, 0, 1, 1];
     const n = 2 * Math.max(p, qf) + rng.int(0, 2);
     const items = [...Array(n)].map((_, i) => itemAt(shapeCyc, fillCyc, i));
-    const both = `The shapes repeat every ${p} items (${shapeCyc.map((s) => SHAPES[s][0]).join(" ")}), and filled/hollow repeats every ${qf} items (${fillCyc.map((f) => (f ? "hollow" : "filled")).join(", ")}).`;
     const pickMode = difficulty === "hard" ? rng.pick(["next", "far"]) : rng.pick(["far", "far", "count", "countShape"]);
     if (pickMode === "next" || pickMode === "far") {
       const at = pickMode === "next" ? n + 1 : difficulty === "hard" ? rng.int(13, 24) : rng.int(40, 99);
@@ -534,7 +587,7 @@ function genShapes(difficulty, rng) {
         answerType: "choice",
         answer: ans,
         choices: shapeChoices(rng, ans, [SHAPES[si][1 - fi], SHAPES[shapeCyc[at % p]][fi], SHAPES[shapeCyc[at % p]][1 - fi], SHAPES[shapeCyc[(at + 1) % p]][fi]]),
-        explanation: `${both} For item ${at}: ${at} ÷ ${p} leaves ${at % p}, so the shape is the ${SHAPE_NAMES[si]}; ${at} ÷ ${qf} leaves ${at % qf}, so it is ${fi ? "hollow" : "filled"}. (Remainder 0 means the last in the repeat.) Answer: **${ans}**.`,
+        explanation: steps([`The shapes repeat every ${p} items: ${shapeCyc.map((s) => SHAPES[s][0]).join(" ")}.`, `Filled/hollow repeats every ${qf} items: ${fillCyc.map((f) => (f ? "hollow" : "filled")).join(", ")}.`, `Shape of item ${at}: ${at} ÷ ${p} leaves ${at % p}${at % p === 0 ? " (the last in the repeat)" : ""}, so it is the ${SHAPE_NAMES[si]}.`, `Filling of item ${at}: ${at} ÷ ${qf} leaves ${at % qf}${at % qf === 0 ? " (the last in the repeat)" : ""}, so it is ${fi ? "hollow" : "filled"}.`, `So item ${at} is **${ans}**.`]),
         hints: [
           "Look at the shapes only (ignore filled or hollow) and find their repeat.",
           "Now look at filled/hollow only and find that repeat. It has a different length.",
@@ -555,7 +608,7 @@ function genShapes(difficulty, rng) {
         prompt: `${LEGEND} The shape and the filling each follow their own repeating pattern. How many of the **first ${N} items** are **filled**?\n\n${show(items)}${SEP}**…**`,
         answerType: "number",
         answer: cnt,
-        explanation: `${both} Filling depends only on the filled/hollow repeat: ${fillCyc.filter((f) => !f).length} of every ${qf} items are filled. ${N} = ${Math.floor(N / qf)} × ${qf} + ${N % qf}, so the count is ${Math.floor(N / qf)} × ${fillCyc.filter((f) => !f).length} + ${fillCyc.slice(0, N % qf).filter((f) => !f).length} = **${cnt}**.`,
+        explanation: steps([`Filling depends only on the filled/hollow repeat (${qf} items: ${fillCyc.map((f) => (f ? "hollow" : "filled")).join(", ")}).`, `${fillCyc.filter((f) => !f).length} of every ${qf} items are filled.`, `${N} = ${Math.floor(N / qf)} × ${qf} + ${N % qf}: ${Math.floor(N / qf)} whole repeats, plus ${N % qf} left over with ${fillCyc.slice(0, N % qf).filter((f) => !f).length} filled.`, `${Math.floor(N / qf)} × ${fillCyc.filter((f) => !f).length} + ${fillCyc.slice(0, N % qf).filter((f) => !f).length} = **${cnt}**.`]),
         hints: [
           "The shapes don't matter here: look only at filled or hollow.",
           `Find the filled/hollow repeat and count the filled items in one repeat.`,
@@ -576,7 +629,7 @@ function genShapes(difficulty, rng) {
       prompt: `${LEGEND} The shape and the filling each follow their own repeating pattern. How many of the **first ${N} items** are exactly **${sym}** (a ${tf ? "hollow" : "filled"} ${SHAPE_NAMES[target]})?\n\n${show(items)}${SEP}**…**`,
       answerType: "number",
       answer: cnt,
-      explanation: `${both} Together they repeat every ${per} items (the lowest common multiple of ${p} and ${qf}), and ${sym} appears ${perCnt} time${perCnt === 1 ? "" : "s"} in each block of ${per}. ${N} = ${Math.floor(N / per)} × ${per} + ${N % per}, so the count is ${Math.floor(N / per)} × ${perCnt} + ${all.slice(0, N % per).filter((c) => c === sym).length} = **${cnt}**.`,
+      explanation: steps([`The shapes repeat every ${p} items and the filling every ${qf}.`, `Together they repeat every ${per} items (the lowest common multiple of ${p} and ${qf}).`, `Listing one block of ${per}, ${sym} appears ${perCnt} time${perCnt === 1 ? "" : "s"}.`, `${N} = ${Math.floor(N / per)} × ${per} + ${N % per}: ${Math.floor(N / per)} whole blocks, and the ${N % per} left over hold ${all.slice(0, N % per).filter((c) => c === sym).length}.`, `${Math.floor(N / per)} × ${perCnt} + ${all.slice(0, N % per).filter((c) => c === sym).length} = **${cnt}**.`]),
       hints: [
         "Find the shape repeat and the filled/hollow repeat separately.",
         `The whole pattern repeats when both line up again: after the lowest common multiple of the two lengths.`,

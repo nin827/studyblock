@@ -14,7 +14,7 @@ Example: 4 cm on a 1 : 50 000 map is `4 × 50000 = 200000` cm = 2 km.
 ## Scale & distance
 
 1. Map to ground: multiply the map distance by n (from 1 : n) to get centimetres on the ground.
-2. Change units: ÷ 100 for metres, ÷ 100 000 for km. Ground to map: do the reverse.
+2. Change units: ÷ 100 for metres, ÷ 100 000 for km. Ground to map: do the reverse. A map length in mm: ÷ 10 first to get cm, and add legs only once they are in the same unit.
 3. Time = distance ÷ speed; × 60 for minutes.
 4. Gradient 1 : n: n = horizontal distance ÷ height difference, both in metres. Areas scale by (km per cm)².
 
@@ -26,7 +26,7 @@ Example: 6 cm on 1 : 25 000 is `6 × 25000 / 100 = 1500` m.
 
 1. Find the feature's column: its label (the easting line on the west edge) gives the first two digits.
 2. Find its row: its label (the northing line on the south edge) gives the next two digits.
-3. For 6 figures, put the tenths east after the easting and the tenths north after the northing.
+3. For 6 figures, put the tenths east after the easting and the tenths north after the northing. Going the other way, the first two digits of each half give the square, which you look up in the table.
 4. Each unit of a 6-figure reference's third digit is 100 m; use Pythagoras for straight-line distances.
 
 Example: column 34, row 17, 3 tenths east and 6 tenths north gives `343176`.

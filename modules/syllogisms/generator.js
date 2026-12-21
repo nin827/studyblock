@@ -103,16 +103,61 @@ function counterText(M, T, terms) {
   return `Counter-example: imagine the only things are ${rs.length > 1 ? `${rs.slice(0, -1).join("; ")}; and ${rs[rs.length - 1]}` : rs[0]}. Every premise is true there, but the conclusion is false.`;
 }
 
-// Why a valid conclusion holds, in words (from the parts the premises empty).
-function validText(premises, concl, terms) {
+const numbered = (steps) => steps.map((t, k) => `${k + 1}. ${t}`).join("\n");
+const bare = (s, terms) => stText(s, terms).slice(0, -1);
+const lc = (t) => t.charAt(0).toLowerCase() + t.slice(1);
+
+// What one premise means, in words.
+function premMeaning(p, terms) {
   const P = (t) => terms[t][1];
-  const lines = premises.map((p) => {
-    if (p.f === "A") return `${quoted(p, terms)} means no ${terms[p.x][0]} is outside the ${P(p.y)}.`;
-    if (p.f === "E") return `${quoted(p, terms)} means the ${P(p.x)} and the ${P(p.y)} don't overlap at all.`;
-    if (p.f === "I") return `${quoted(p, terms)} means at least one thing is both.`;
-    return `${quoted(p, terms)} means at least one ${terms[p.x][0]} is outside the ${P(p.y)}.`;
-  });
-  return `${lines.join(" ")} Put together, every diagram that fits the premises also makes ${quoted(concl, terms)} true (and every group has at least one member), so it must follow.`;
+  if (p.f === "A") return `${quoted(p, terms)} means no ${terms[p.x][0]} is outside the ${P(p.y)}.`;
+  if (p.f === "E") return `${quoted(p, terms)} means the ${P(p.x)} and the ${P(p.y)} don't overlap at all.`;
+  if (p.f === "I") return `${quoted(p, terms)} means at least one thing is both.`;
+  return `${quoted(p, terms)} means at least one ${terms[p.x][0]} is outside the ${P(p.y)}.`;
+}
+
+// Classic valid two-premise forms over S, M (middle) and P: [premise, premise, conclusion].
+// "No" and "Some ... are" statements read either way round.
+const PATTERNS = [
+  [["A", "S", "M"], ["A", "M", "P"], ["A", "S", "P"]],
+  [["E", "M", "P"], ["A", "S", "M"], ["E", "S", "P"]],
+  [["A", "M", "P"], ["I", "S", "M"], ["I", "S", "P"]],
+  [["E", "M", "P"], ["I", "S", "M"], ["O", "S", "P"]],
+  [["A", "M", "P"], ["A", "M", "S"], ["I", "S", "P"]],
+  [["A", "P", "M"], ["E", "S", "M"], ["E", "S", "P"]],
+  [["A", "P", "M"], ["O", "S", "M"], ["O", "S", "P"]],
+  [["I", "M", "P"], ["A", "M", "S"], ["I", "S", "P"]],
+  [["O", "M", "P"], ["A", "M", "S"], ["O", "S", "P"]],
+  [["E", "M", "P"], ["A", "M", "S"], ["O", "S", "P"]],
+];
+// A one-line "X and Y, so Z" argument when the premises and conclusion fit a classic form.
+function patternText(premises, concl, terms) {
+  if (premises.length !== 2 || terms.length !== 3) return null;
+  const perms = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+  const have = new Set(premises.map(stKey));
+  for (const [S, M, P] of perms) {
+    const at = { S, M, P };
+    for (const pat of PATTERNS) {
+      const sts = pat.map(([f, a, b]) => ({ f, x: at[a], y: at[b] }));
+      if (stKey(sts[2]) !== stKey(concl)) continue;
+      if (!sts.slice(0, 2).every((st) => have.has(stKey(st)))) continue;
+      const [a, b] = sts;
+      return `${cap(bare(a, terms))} and ${lc(bare(b, terms))}, so ${lc(bare(sts[2], terms))}.`;
+    }
+  }
+  return null;
+}
+
+// Why a valid conclusion holds: a short argument.
+function validWhy(premises, concl, terms) {
+  const pat = patternText(premises, concl, terms);
+  if (pat) return `${pat} Every group has a member, so ${quoted(concl, terms)} must follow.`;
+  return `Every diagram that fits the premises also makes ${quoted(concl, terms)} true (and every group has at least one member), so it must follow.`;
+}
+
+// Numbered steps for one valid conclusion.
+function validSteps(premises, concl, terms) {
+  return [...premises.map((p) => premMeaning(p, terms)), validWhy(premises, concl, terms)];
 }
 
 const CAT_NOTE = "Assume every group mentioned has at least one member. Judge only whether the conclusion **must** follow from the premises.";
@@ -153,7 +198,9 @@ function catValidity(difficulty, rng) {
     answerType: "choice",
     choices: ["Valid", "Invalid"],
     answer: valid ? "Valid" : "Invalid",
-    explanation: valid ? `**Valid.** ${validText(premises, concl, terms)}` : `**Invalid.** ${counterText(counterExample(models, concl, 3), 3, terms)}`,
+    explanation: valid
+      ? `**Valid.**\n\n${numbered(validSteps(premises, concl, terms))}`
+      : `**Invalid.**\n\n${numbered([...premises.map((p) => premMeaning(p, terms)), `Try to draw a diagram where both premises hold but ${quoted(concl, terms)} fails.`, counterText(counterExample(models, concl, 3), 3, terms)])}`,
     hints: CAT_HINTS,
     params: { kind: "cat-valid", T: 3, premises, concl },
   };
@@ -213,12 +260,16 @@ function catWhich(difficulty, rng) {
   const answer = answerSt ? texts[0] : NONE;
   const choices = rng.shuffle(texts).concat([NONE]);
   const lines = premises.map((p, i) => `${i + 1}. ${stText(p, terms)}`);
-  const why = answerSt
-    ? `**${answer}.** ${validText(premises, answerSt, terms)}`
-    : `**${NONE}.** None of the conclusions about the ${terms[0][1]} and the ${terms[T === 3 ? 1 : 3][1]} is forced by the premises.`;
-  const others = options
+  const premSteps = premises.map((p) => premMeaning(p, terms));
+  const pat = answerSt ? patternText(premises, answerSt, terms) : null;
+  const winStep = answerSt
+    ? (pat ? `${pat} So **${answer}** follows.` : `Every diagram that fits the premises also makes ${quoted(answerSt, terms)} true, so **${answer}** follows.`)
+    : `Try each conclusion about the ${terms[0][1]} and the ${terms[T === 3 ? 1 : 3][1]}: none is forced by the premises, so **${NONE}**.`;
+  const failSteps = options
     .filter((s) => s !== answerSt)
-    .map((s) => `- ${quoted(s, terms)} does not follow. ${counterText(counterExample(models, s, T), T, terms)}`);
+    .map((s) => `${quoted(s, terms)} does not follow. ${counterText(counterExample(models, s, T), T, terms)}`);
+  const steps = [...premSteps, winStep, ...failSteps].slice(0, 6);
+  const explanation = `**${answer}.**\n\n${numbered(steps)}`;
   const hints = T === 4
     ? [
       CAT_HINTS[0],
@@ -231,7 +282,7 @@ function catWhich(difficulty, rng) {
     answerType: "choice",
     choices,
     answer,
-    explanation: `${why}\n\n${others.join("\n")}`,
+    explanation,
     hints,
     params: { kind: "cat-which", T, premises, options, answerIdx: answerSt ? 0 : -1, terms: terms.map((t) => t[1]) },
   };
@@ -259,9 +310,10 @@ function catMulti(rng) {
   if (!picked) throw new Error("no hard syllogism");
   const lines = premises.map((p, i) => `${i + 1}. ${stText(p, terms)}`);
   const verdict = picked.map((c) => follows(models, c, 3));
-  const exp = picked.map((c, i) => (verdict[i]
-    ? `- **${stText(c, terms)}** Follows. ${validText(premises, c, terms)}`
-    : `- **${stText(c, terms)}** Does not follow. ${counterText(counterExample(models, c, 3), 3, terms)}`));
+  const concSteps = picked.map((c, i) => (verdict[i]
+    ? `**${stText(c, terms)}** Follows. ${validWhy(premises, c, terms)}`
+    : `**${stText(c, terms)}** Does not follow. ${counterText(counterExample(models, c, 3), 3, terms)}`));
+  const exp = [numbered([...premises.map((p) => premMeaning(p, terms)), ...concSteps])];
   return {
     prompt: `${CAT_NOTE}\n\n${lines.join("\n")}\n\nDoes each conclusion follow?`,
     answerType: "multi",
@@ -368,9 +420,11 @@ function condEasy(rng) {
     `"If ${atoms[0].pos}, then ${atoms[1].pos}" only promises something when ${atoms[0].pos}.`,
     `Ask: could the two statements both be true while the conclusion is false? Try all four combinations of ${atoms[0].label.toLowerCase()} and ${atoms[1].label.toLowerCase()}.`,
   ];
+  const ruleStep = `The rule is "if ${atoms[0].pos}, then ${atoms[1].pos}". It only promises something when ${atoms[0].pos}.`;
+  const factStep = { mp: `The fact says ${atoms[0].pos}: it matches the if-part.`, mt: `The fact says ${atoms[1].neg}: it denies the then-part.`, ac: `The fact says ${atoms[1].pos}: it confirms the then-part.`, da: `The fact says ${atoms[0].neg}: it denies the if-part.` }[form.id];
   const why = valid
-    ? `**Valid**: this is ${form.name}. In every case where both statements are true, the conclusion is true too.`
-    : `**Invalid**: this is ${form.name}. The rule says nothing about what happens when ${atoms[0].neg}: ${form.id === "ac" ? `"${atoms[1].pos}" could have another cause` : `"${atoms[1].pos}" could still be true`}. Counter-example: ${atoms[0].neg}, and ${atoms[1].pos}. Both statements hold, but the conclusion is false.`;
+    ? `**Valid.**\n\n${numbered([ruleStep, factStep, `This is ${form.name}.`, form.id === "mp" ? `The if-part is true, so the rule gives the then-part: ${atoms[1].pos}.` : `If ${atoms[0].pos} were true, the rule would force ${atoms[1].pos}, which the fact denies. So ${atoms[0].neg}.`, "In every case where both statements are true, the conclusion is true too."])}`
+    : `**Invalid.**\n\n${numbered([ruleStep, factStep, `This is ${form.name}.`, `The rule says nothing about what happens when ${form.id === "ac" ? atoms[1].pos : atoms[0].neg}: ${form.id === "ac" ? `"${atoms[1].pos}" could have another cause` : `"${atoms[1].pos}" could still be true`}.`, `Counter-example: ${atoms[0].neg}, and ${atoms[1].pos}. Both statements hold, but the conclusion is false.`])}`;
   return {
     prompt: `${premText(rule, atoms)}\n\n${premText(fact, atoms)}\n\n**So:** ${cap(litText(concl, atoms))}.\n\nIs this argument valid?`,
     answerType: "choice",
@@ -409,9 +463,14 @@ function condMedium(rng) {
       answerType: "choice",
       choices: rng.shuffle(opts.map((o) => o.t)),
       answer,
-      explanation: opts[2].ok
-        ? `**Can't tell.** Both "${litText(yes, atoms)}" and "${litText(no, atoms)}" fit the two statements, so neither is forced.`
-        : `**${answer}.** ${style === "onlyif" ? "\"Only if\" puts the condition after it: the" : "The"} rule is "if ${litText(a, atoms)}, then ${litText(b, atoms)}". In every case where both statements are true, ${answer.charAt(0).toLowerCase() + answer.slice(1)}.`,
+      explanation: (() => {
+        const ifThen = `"if ${litText(a, atoms)}, then ${litText(b, atoms)}"`;
+        const factStep = { mp: `The fact "${litText(fact.f, atoms)}" matches the if-part.`, mt: `The fact "${litText(fact.f, atoms)}" denies the then-part.`, ac: `The fact "${litText(fact.f, atoms)}" confirms the then-part.`, da: `The fact "${litText(fact.f, atoms)}" denies the if-part.` }[form.id];
+        const last = opts[2].ok
+          ? `Both "${litText(yes, atoms)}" and "${litText(no, atoms)}" fit the two statements, so neither is forced: **Can't tell either way.**`
+          : form.id === "mp" ? `A true if-part forces the then-part: **${answer}.**` : `If the if-part were true, the rule would force the then-part, which the fact denies. So the if-part is false: **${answer}.**`;
+        return numbered([`${style === "onlyif" ? `"Only if" puts the condition after it, so the rule is ${ifThen}.` : `The rule is ${ifThen}.`}`, factStep, form.id === "ac" || form.id === "da" ? "A rule only works one way: it says nothing about a then-part that is true or an if-part that is false." : "A rule works forwards from its if-part, and backwards from a false then-part.", last]);
+      })(),
       hints: [
         style === "onlyif"
           ? `Rewrite "${premText(rule, atoms).slice(0, -1)}" as an if-then: the part after "only if" goes after "then".`
@@ -446,7 +505,12 @@ function condMedium(rng) {
     answerType: "choice",
     choices: rng.shuffle(texts.slice()),
     answer: texts[0],
-    explanation: `**${texts[0]}** ${good.style === "onlyif" ? `"A only if B" is another way to say "if A, then B".` : `This is the contrapositive: if the then-part is false, the if-part can't be true.`} The others swap or negate the parts (the converse "if ${atoms[1].pos}, then ${atoms[0].pos}" and the inverse "if ${atoms[0].neg}, then ${atoms[1].neg}" are different claims).`,
+    explanation: `**${texts[0]}**\n\n${numbered([
+      `The rule is "if ${litText(a, atoms)}, then ${litText(b, atoms)}".`,
+      `The contrapositive swaps and negates: "if ${litText(nB, atoms)}, then ${litText(nA, atoms)}". It always means the same as the rule.`,
+      good.style === "onlyif" ? `"${cap(litText(a, atoms))} only if ${litText(b, atoms)}" is another way to write "if A, then B". It matches the option.` : "This option says that, so it matches the rule.",
+      `The converse "if ${atoms[1].pos}, then ${atoms[0].pos}" and the inverse "if ${atoms[0].neg}, then ${atoms[1].neg}" are different claims, and so are the other options.`,
+    ])}`,
     hints: [
       "Rewrite every option as \"if …, then …\" (\"A only if B\" is \"if A, then B\").",
       "\"If A, then B\" is the same as \"if not B, then not A\". Swapping A and B, or negating both without swapping, changes the meaning.",
@@ -485,7 +549,7 @@ function chainSteps(prems, atoms) {
       const l = open[0];
       known.set("v" in l ? l.v : l.not.v, "v" in l);
       const because = cl.filter((x) => x !== l).map((x) => litText(negLit(x), atoms));
-      lines.push(`- ${cap(because.join(" and "))}, and "${premText(p, atoms).slice(0, -1)}", so **${litText(l, atoms)}**.`);
+      lines.push(`${cap(because.join(" and "))}, and "${premText(p, atoms).slice(0, -1)}", so **${litText(l, atoms)}**.`);
       changed = true;
     }
   }
@@ -528,7 +592,7 @@ function condHard(rng) {
       answerType: "choice",
       choices: rng.shuffle(texts.slice()).concat([NONEC]),
       answer,
-      explanation: `As if-then rules: "${asIf[0]}" and "${asIf[1]}".\n\n${ans ? `Start from the fact and apply the rules (forwards from an if-part, or backwards from a false then-part):\n${chainSteps([r1, r2, fact], atoms).join("\n")}` : "From the fact, neither rule can be applied (the fact matches no if-part and denies no then-part), so none of the options is forced."}\n\n${wrong.map((l) => `"${litText(l, atoms)}" can be false while every statement holds.`).join(" ")}`,
+      explanation: `**${answer}.**\n\n${numbered([`As if-then rules: "${asIf[0]}" and "${asIf[1]}".`, ans ? `Start from the fact "${litText(fact.f, atoms)}" and apply the rules, forwards from an if-part or backwards from a false then-part:` : "From the fact, neither rule can be applied (the fact matches no if-part and denies no then-part), so none of the options is forced.", ...(ans ? chainSteps([r1, r2, fact], atoms) : []), ...wrong.map((l) => `"${litText(l, atoms)}" can be false while every statement holds.`)].slice(0, 6))}`,
       hints: [
         "Rewrite each rule as \"if …, then …\". \"A only if B\" is \"if A, then B\"; \"A unless B\" is \"if not B, then A\".",
         "Start from the fact. A rule fires forwards when the fact matches its if-part, and backwards (the if-part is false) when the fact denies its then-part.",
@@ -579,7 +643,7 @@ function condExpert(rng) {
       prompt: `${COND_NOTE} "Either A or B (or both)" means at least one is true.\n\n${lines.join("\n\n")}\n\nFor each statement below, is it true, false, or can't you tell?`,
       answerType: "multi",
       parts,
-      explanation: `Start from the fact (${litText(fact.f, atoms)}) and work along the statements one link at a time:\n${steps.join("\n")}\n\n${exp.join("\n")}`,
+      explanation: `Start from the fact (${litText(fact.f, atoms)}) and work along the statements one link at a time:\n\n${numbered(steps)}\n\n${exp.join("\n")}`,
       hints: [
         "Rewrite the rules as \"if …, then …\". \"Either A or B\" is \"if not A, then B\"; \"not both A and B\" is \"if A, then not B\".",
         "Start from the fact and follow the links one at a time. Each link either forces the next fact or tells you nothing.",
@@ -597,7 +661,7 @@ export function generate({ subtopic, difficulty, rng }) {
   if (subtopic === "categorical") {
     if (difficulty === "easy") return catValidity("easy", rng);
     if (difficulty === "medium") return catWhich("medium", rng);
-    if (difficulty === "hard") return rng.next() < 0.5 ? catMulti(rng) : catValidity("hard", rng);
+    if (difficulty === "hard") { rng.next(); return catMulti(rng); } // always judge three conclusions (the draw keeps multi seeds unchanged)
     if (difficulty === "expert") return catWhich("expert", rng);
   }
   if (subtopic === "conditionals") {
