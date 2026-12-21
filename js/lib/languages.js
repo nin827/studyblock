@@ -2,7 +2,8 @@
 // shown in. Pure data, no DOM. A module opts in with `"languages": [ids…]` in module.json; the user's
 // choice is the `sb_codeLangs` cookie (one or more ids, default python; see storage.js getCodeLangs and
 // engine.js runLangs/langForSeed). `fence` is the markdown code-fence tag.
-// `industry`: an industry-standard language (roles only use these; GDScript is the one that isn't).
+// `industry`: an industry-standard language (roles only use these; GDScript and Lua are not,
+// so a role uses them only through its `roleLangs`, e.g. Game Developer).
 
 export const LANGUAGES = Object.freeze([
   Object.freeze({ id: 'python', title: 'Python', fence: 'python', industry: true }),
@@ -14,6 +15,7 @@ export const LANGUAGES = Object.freeze([
   Object.freeze({ id: 'typescript', title: 'TypeScript', fence: 'typescript', industry: true }),
   Object.freeze({ id: 'java', title: 'Java', fence: 'java', industry: true }),
   Object.freeze({ id: 'go', title: 'Go', fence: 'go', industry: true }),
+  Object.freeze({ id: 'lua', title: 'Lua', fence: 'lua', industry: false }),
 ]);
 
 export const DEFAULT_LANG = 'python';

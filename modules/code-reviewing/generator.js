@@ -72,12 +72,16 @@ const OPWORD = { '>': 'greater than', '<': 'less than', '>=': 'greater than or e
 const cmpJS = (op, a, b) => (op === '>' ? a > b : op === '<' ? a < b : op === '>=' ? a >= b : a <= b);
 const randList = (rng, lo, hi, a, b) => Array.from({ length: rng.int(lo, hi) }, () => rng.int(a, b));
 const code = (n, L, kind) => '`' + ident(n, L, kind) + '`';
+const tk1 = s => '`' + s + '`';
 
 // ---- newer languages (JavaScript, TypeScript, Java, Go) ----
 const LEGACY_LANGS = ['python', 'csharp', 'cpp', 'gdscript', 'rust'];
 const isNewLang = L => isLang(L) && !LEGACY_LANGS.includes(L);
 const langsFor = L => (isNewLang(L) ? [...LEGACY_LANGS, L] : LEGACY_LANGS);
 const isJsLang = L => L === 'javascript' || L === 'typescript';
+// Lua (1-based, inclusive for-loop limits): the programs are rendered faithfully (`xs[i + 1]`, `for i = 0, #xs - 1`),
+// so only the wording that names positions or loop ends changes.
+const isLua = L => L === 'lua';
 const ASSIGN_OPS = '(?:=(?!=)|\\+=|-=|\\*=|/=|%=)';
 const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const codeOnly = lines => lines.map(l => l.replace(/^\s*\d+ \| ?/, ''));
@@ -917,8 +921,10 @@ function predictHints(m, L) {
   const c = m.c;
   if (m.form === 'loop') {
     const i = code(c.i, L);
-    const range = c.down ? `${i} starts at ${c.b} and counts down by ${c.s}, stopping before it reaches ${c.a}.`
-      : `${i} starts at ${c.a} and counts up by ${c.s}, stopping before ${c.b}. Remember: ${rangeText(L)}.`;
+    const range = isLua(L) ? (c.down ? `${i} starts at ${c.b} and counts down by ${c.s} while it is at least ${c.a + 1}. Remember: ${rangeText(L)}.`
+      : `${i} starts at ${c.a} and counts up by ${c.s} while it is at most ${c.b - 1}. Remember: ${rangeText(L)}.`)
+      : c.down ? `${i} starts at ${c.b} and counts down by ${c.s}, stopping before it reaches ${c.a}.`
+        : `${i} starts at ${c.a} and counts up by ${c.s}, stopping before ${c.b}. Remember: ${rangeText(L)}.`;
     const each = `Each pass prints ${i}${c.m === 1 ? '' : ` × ${c.m}`}${c.add ? ` + ${c.add}` : ''}.`;
     if (m.ask === 'count-last') {
       return { part: {
@@ -947,7 +953,7 @@ function predictHints(m, L) {
   }
   // nested
   const i = code(c.i, L), j = code(c.j, L);
-  const pairs = `${i} takes the values 1 to ${c.a}; for each ${i}, ${j} takes ${i} up to ${c.b} (the loop ends are one past these, because ${rangeText(L)}). List every pair (${i}, ${j}).`;
+  const pairs = `${i} takes the values 1 to ${c.a}; for each ${i}, ${j} takes ${i} up to ${c.b} (${isLua(L) ? 'the loop limits are included, because ' : 'the loop ends are one past these, because '}${rangeText(L)}). List every pair (${i}, ${j}).`;
   return { part: {
     first: `${pairs} Count the pairs where (${i} + ${j}) % ${c.k} is 0.`,
     second: `Use the same pairs and add up ${i} × ${j} for every one of them.`,
@@ -1323,8 +1329,14 @@ function presentPredictX(m, L) {
   } else if (m.form === 'bubble') {
     const r = P.bubble.ref(c), X = code(c.xs, L);
     expl = `Each pass walks along the list and swaps neighbours that are in the wrong order (left bigger than right). ${X} starts as ${listText(c.items)}. ` +
-      r.after.map((a, k) => `After pass ${k + 1}: ${listText(a)}.`).join(' ') + ` There were **${lines[0]}** swaps; ${X}[${c.k1}] is **${lines[1]}** and ${X}[${c.k2}] is **${lines[2]}**.`;
-    hint = {
+      r.after.map((a, k) => `After pass ${k + 1}: ${listText(a)}.`).join(' ') + (isLua(L)
+      ? ` There were **${lines[0]}** swaps; ${tk1(`${ident(c.xs, L)}[${c.k1 + 1}]`)} is **${lines[1]}** and ${tk1(`${ident(c.xs, L)}[${c.k2 + 1}]`)} is **${lines[2]}** (Lua counts from 1).`
+      : ` There were **${lines[0]}** swaps; ${X}[${c.k1}] is **${lines[1]}** and ${X}[${c.k2}] is **${lines[2]}**.`);
+    hint = isLua(L) ? {
+      first: `The outer loop runs ${c.passes} time${c.passes === 1 ? '' : 's'}. In each pass ${code(c.j, L)} goes from 0 up to ${code(c.n, L)} − 2 − ${code(c.i, L)}, comparing the items at ${code(c.j, L)} + 1 and ${code(c.j, L)} + 2, and swaps them when the left one is bigger. Write the list out again after every swap, and count the swaps.`,
+      second: `The swaps change the list itself. Use your list after the last pass, counting positions from 1 (as Lua does): read position ${c.k1 + 1}.`,
+      third: `Same final list: read position ${c.k2 + 1}, counting from 1.`,
+    } : {
       first: `The outer loop runs ${c.passes} time${c.passes === 1 ? '' : 's'}. In each pass ${code(c.j, L)} goes from 0 up to ${code(c.n, L)} − 2 − ${code(c.i, L)}, comparing positions ${code(c.j, L)} and ${code(c.j, L)} + 1, and swaps them when the left one is bigger. Write the list out again after every swap, and count the swaps.`,
       second: `The swaps change the list itself. Use your list after the last pass, counting positions from 0: read position ${c.k1}.`,
       third: `Same final list: read position ${c.k2}, counting from 0.`,
@@ -1594,7 +1606,8 @@ function verifyBugX(q, m, answer) {
 // Blocks come from the same line; extra blocks are the buggy line's blocks first, then the blocks of
 // the other wrong fixes for that line.
 const RW_EXTRA = { easy: [0, 1], medium: [2, 3], hard: [4, 6], expert: [6, 10] };
-const trailOf = line => (line.match(/(?: \{|:|;)$/) || [''])[0];
+// (Lua's ` then` / ` do` count as the trail too, like Python's `:`; no other language ends a line that way.)
+const trailOf = line => (line.match(/(?: \{|:|;| then| do)$/) || [''])[0];
 const stripTrail = line => line.slice(0, line.length - trailOf(line).length);
 
 function replaceStmt(stmts, id, s) {

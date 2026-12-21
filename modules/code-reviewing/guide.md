@@ -5,12 +5,12 @@
 - Read the spec and the example first, so you know what the function **should** return.
 - Trace by hand: write each variable down every time it changes, line by line. Don't guess from the function's name.
 - Line numbers are the ones on the left of the `|`. Brace-only lines count, so the same line can have a different number in C# than in Python.
-- Loops stop before their end: `range(a, b)` in Python and GDScript, `i < b` in C#, C++, Java, JavaScript, TypeScript and Go, and `a..b` in Rust all stop before `b`.
-- Whole-number division drops the remainder: `//` in Python, `Math.floor(a / b)` in JavaScript and TypeScript, `/` in the other languages. `%` gives the remainder.
+- Loops stop before their end: `range(a, b)` in Python and GDScript, `i < b` in C#, C++, Java, JavaScript, TypeScript and Go, and `a..b` in Rust all stop before `b`. Lua is the exception: `for i = a, b do` **includes** `b`, and lists start at index 1 (`xs[1]` to `xs[#xs]`).
+- Whole-number division drops the remainder: `//` in Python and Lua, `Math.floor(a / b)` in JavaScript and TypeScript, `/` in the other languages. `%` gives the remainder.
 
 ## Predict the output
 
-1. Find where the program starts: the top-level lines in Python, C#, JavaScript and TypeScript, `main` in C++, Rust, Java and Go, and `_ready` in GDScript.
+1. Find where the program starts: the top-level lines in Python, C#, JavaScript, TypeScript and Lua, `main` in C++, Rust, Java and Go, and `_ready` in GDScript.
 2. Make a small table with one column per variable.
 3. Go through the program line by line. Each time a value changes, add a row to the table.
 4. For a loop, write down the loop variable on every pass. Stop as soon as the condition is false.
@@ -75,7 +75,7 @@ Example: a loop that starts `i` at 1, adds 2 each pass and stops before 7 runs w
 
 Example: the spec is "1 + 2 + … + n" and the loop line is `for i in range(1, n):`. It stops before `n`, so the fix is `for i in range(1, n + 1)`.
 
-**Watch out:** keep the rest of the line exactly as it was: the same names and the same order. In C#, C++, Java, JavaScript, TypeScript and Go a loop that should include `n` can end with `i < n + 1` or `i <= n`; in Rust, `1..n + 1` or `1..=n`. In JavaScript and TypeScript, `==` is accepted for `===` here because both sides are numbers.
+**Watch out:** keep the rest of the line exactly as it was: the same names and the same order. In C#, C++, Java, JavaScript, TypeScript and Go a loop that should include `n` can end with `i < n + 1` or `i <= n`; in Rust, `1..n + 1` or `1..=n`; in Lua the limit is included already, so `for i = 1, n do`. In JavaScript and TypeScript, `==` is accepted for `===` here because both sides are numbers.
 
 **Blocks:** the blocks include pieces of the buggy line, so don't just rebuild what is already there.
 
@@ -151,3 +151,12 @@ Example: the spec is "1 + 2 + … + n" and the loop line is `for i in range(1, n
 - Every variable starts at its zero value (0, `""`, `false`, `nil`); a missing map key reads as the zero value.
 - `:=` inside a block declares a **new** variable that shadows the outer one until the `}`; `=` assigns to the existing one. With several names, `:=` reuses a name only if it was declared in the same block.
 - `for _, p := range xs` gives `p` a copy of each element; write through `xs[i]` or a pointer to change the slice. Since Go 1.22 each pass of a `for` loop has its own loop variable.
+
+**Lua**
+
+- Lists start at index **1**: `xs[1]` is the first item and `xs[#xs]` the last. `xs[0]` (or any missing key) reads as `nil`, not an error, but doing arithmetic with `nil` raises one. A numeric `for i = a, b do` includes `b`.
+- `/` always gives a float (`6 / 2` prints `3.0`); `//` rounds **down** (`-7 // 2` is -4); `%` takes the sign of the divisor (`-7 % 2` is 1).
+- `..` joins text and turns numbers into text. `+` is only arithmetic: it converts a string that reads as a number (`"5" + 1` is 6) and raises an error otherwise. `==` never converts, so `5 == "5"` is false. "Not equal" is `~=`.
+- A name assigned without `local` is a **global**, still there after the function or block ends; reading a global that was never set gives `nil`. `local` lasts until the `end` of its block, and a numeric `for` variable is local to the loop.
+- Only `false` and `nil` are false: `0` and `""` are true. `ipairs` stops at the first `nil`.
+- `#xs` on a table with a hole (a `nil` between items) may return any border, so it is **not guaranteed**. `table.remove` and `table.insert` shift the items, so the list stays without holes.

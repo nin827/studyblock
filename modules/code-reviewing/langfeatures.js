@@ -1,5 +1,5 @@
 // Code Reviewing, "Language features": questions that exist only in the current language.
-// Languages: Python, C#, C++, GDScript, Rust, JavaScript, TypeScript, Java and Go.
+// Languages: Python, C#, C++, GDScript, Rust, JavaScript, TypeScript, Java, Go and Lua.
 //
 // Unlike the other subtopics, these snippets are NOT codelang programs: each family below is a
 // hand-written template for ONE language (Python integer division, C# struct copies, C++ references,
@@ -2138,6 +2138,7 @@ const NOTE = {
   typescript: 'Assume `tsc` with `"strict": true`, and that the compiled JavaScript runs in Node.js 20.',
   java: 'Assume Java 25: a compact source file with `void main()` and no class around it. `int` is 32 bits.',
   go: 'Assume Go 1.22 or later. `package main` and the imports are not shown.',
+  lua: 'Assume Lua 5.4 (the standard `lua` interpreter).',
 };
 const askPrint = L => `What does this program print? ${NOTE[L]}`;
 const REF_ERR = 'It throws a `ReferenceError`', TYPE_ERR = 'It throws a `TypeError`', NO_COMPILE = 'It does not compile';
@@ -3591,10 +3592,597 @@ F['go-copy-line'] = {
 };
 
 // =============================================================================================
+// Lua (5.4)
+// =============================================================================================
+const luaList = xs => `{${xs.join(', ')}}`;
+const LUA_ERR = 'It raises an error', LUA_NG = 'Not guaranteed';
+const luaFloat = x => (Number.isInteger(x) ? `${x}.0` : String(x)); // how print shows a float
+const luaDistinct = (rng, n, lo, hi) => rng.shuffle(Array.from({ length: hi - lo + 1 }, (_, i) => lo + i)).slice(0, n);
+// A small Lua table model: positive integer keys only, nil = absent.
+const luaTable = xs => { const t = new Map(); xs.forEach((v, i) => { if (v !== null) t.set(i + 1, v); }); return t; };
+// Every border of the table (Lua 5.4 manual §3.4.7): b where (b == 0 or t[b] ~= nil) and t[b + 1] == nil.
+function luaBorders(t) {
+  const top = Math.max(0, ...t.keys()), out = [];
+  for (let b = 0; b <= top; b++) if ((b === 0 || t.has(b)) && !t.has(b + 1)) out.push(b);
+  return out;
+}
+// #t: the border when there is exactly one; otherwise the length is not guaranteed.
+const luaLen = t => { const bs = luaBorders(t); return bs.length === 1 ? bs[0] : LUA_NG; };
+
+// 1-based indexing and the # operator.
+const LUA_IDX = { medium: ['at', 'at', 'last', 'zero', 'first'], hard: ['from2', 'toLess', 'backStep', 'oddStep'] };
+F['lua-index'] = {
+  lang: 'lua', diffs: ['medium', 'hard'],
+  make(rng, diff) {
+    const [xs, total] = names(rng, [['scores', 'items', 'levels', 'prices', 'stock'], ['total', 'sum', 'acc']]);
+    const n = rng.int(4, 6);
+    return { variant: rng.pick(LUA_IDX[diff]), xs, total, vals: luaDistinct(rng, n, 10, 60), k: rng.int(2, n - 1), ord: rng.shuffle([0, 1, 2, 3]) };
+  },
+  expr(c) { return { at: String(c.k), last: `#${c.xs}`, zero: '0', first: '1' }[c.variant]; },
+  loop(c) {
+    const L = `#${c.xs}`;
+    return { from2: ['2', L], toLess: ['1', `${L} - 1`], backStep: [L, '1', '-2'], oddStep: ['1', L, '2'] }[c.variant];
+  },
+  view(c, diff) {
+    const { variant: w, xs, total, vals, k } = c, n = vals.length;
+    if (diff === 'medium') {
+      const ex = this.expr(c);
+      const answer = { at: String(vals[k - 1]), last: String(vals[n - 1]), zero: 'nil', first: String(vals[0]) }[w];
+      const wrongs = { at: [vals[k], vals[k - 2], 'nil', LUA_ERR], last: ['nil', vals[n - 2], LUA_ERR, vals[0]], zero: [vals[0], LUA_ERR, vals[1]], first: [vals[1], 'nil', LUA_ERR] }[w].map(String);
+      const choices = arrange(answer, wrongs, c.ord);
+      if (!choices) return null;
+      const why = {
+        at: `Lua tables used as lists start at index **1**, so \`${xs}[${k}]\` is item number ${k}: ${vals[k - 1]}. (Counting from 0 would give ${vals[k]}.)`,
+        last: `\`#${xs}\` is the length, ${n}, and because lists start at 1 the last item sits at index ${n}: \`${xs}[#${xs}]\` is ${vals[n - 1]}.`,
+        zero: `Lists start at index 1, so nothing is stored at index 0. Reading a missing key is not an error in Lua: it gives \`nil\`.`,
+        first: `Lua lists start at index **1**, so \`${xs}[1]\` is the first item, ${vals[0]}.`,
+      }[w];
+      return {
+        code: [`local ${xs} = ${luaList(vals)}`, `print(${xs}[${ex}])`], ask: askPrint('lua'), type: 'choice', answer: fmtAns(answer), choices: choices.map(fmtAns),
+        explanation: `It prints ${fmtAns(answer)}. ${why}`,
+        hints: ['At which index does a Lua list start?', 'What does Lua give when you read a key that holds nothing?'],
+      };
+    }
+    const [a, b, s] = this.loop(c);
+    const idx = { from2: vals.map((_, i) => i).slice(1), toLess: vals.map((_, i) => i).slice(0, n - 1), backStep: vals.map((_, i) => n - 1 - i).filter((_, j) => j % 2 === 0), oddStep: vals.map((_, i) => i).filter(i => i % 2 === 0) }[w];
+    const answer = sum(idx.map(i => vals[i]));
+    return {
+      code: [`local ${xs} = ${luaList(vals)}`, `local ${total} = 0`, `for i = ${a}, ${b}${s ? ', ' + s : ''} do`, `    ${total} = ${total} + ${xs}[i]`, 'end', `print(${total})`],
+      ask: askPrint('lua'), type: 'number', answer,
+      explanation: `It prints **${answer}**. Lua lists start at index 1 and \`#${xs}\` is ${n}, so the loop visits index${idx.length > 1 ? 'es' : ''} ${idx.map(i => i + 1).join(', ')} (a numeric \`for\` includes its limit): ${idx.map(i => vals[i]).join(' + ')} = ${answer}.`,
+      hints: [`Write down the values \`i\` takes: a numeric \`for\` starts at the first number and stops once it would pass the limit, which is included. \`#${xs}\` is the number of items.`, 'Then look each index up counting from 1, not 0.'],
+    };
+  },
+  sim(c, diff) {
+    const t = luaTable(c.vals);
+    const num = e => { const m = e.match(/^#\w+(?: - (\d+))?$/); return m ? luaLen(t) - Number(m[1] || 0) : Number(e); };
+    if (diff === 'medium') { const v = t.get(num(this.expr(c))); return fmtAns(v === undefined ? 'nil' : String(v)); }
+    const [a, b, s] = this.loop(c).map(num);
+    const step = Number.isNaN(s) || s === undefined ? 1 : s;
+    let acc = 0;
+    for (let i = a; step > 0 ? i <= b : i >= b; i += step) { if (!t.has(i)) return null; acc += t.get(i); }
+    return acc;
+  },
+};
+
+// .. concatenation, string ↔ number coercion, == never converts.
+const LUA_COERCE = ['catNums', 'addStr', 'mulStr', 'eqMixed', 'errArith', 'catStr', 'addStr', 'catNums'];
+F['lua-concat'] = {
+  lang: 'lua', diffs: ['medium'],
+  make(rng) {
+    const [a, b] = names(rng, [['count', 'input', 'left', 'first'], ['extra', 'step', 'right', 'second']]);
+    return { variant: rng.pick(LUA_COERCE), a, b, A: rng.int(2, 19), B: rng.int(2, 9), word: rng.pick(['box', 'red', 'cat', 'sun', 'key']), ord: rng.shuffle([0, 1, 2, 3]) };
+  },
+  // the two literals and the operator
+  plan(c) {
+    const { variant: w, A, B, word } = c;
+    return {
+      catNums: [[A, 'n'], [B, 'n'], '..'], addStr: [[String(A), 's'], [B, 'n'], '+'], mulStr: [[String(A), 's'], [String(B), 's'], '*'],
+      eqMixed: [[A, 'n'], [String(A), 's'], '=='], errArith: [[word, 's'], [B, 'n'], '+'], catStr: [[word, 's'], [B, 'n'], '..'],
+    }[w];
+  },
+  view(c) {
+    const { variant: w, a, b, A, B, word } = c;
+    const [[x, tx], [y, ty], op] = this.plan(c);
+    const lit = (v, t) => (t === 's' ? `"${v}"` : String(v));
+    const answer = { catNums: `${A}${B}`, addStr: String(A + B), mulStr: String(A * B), eqMixed: 'false', errArith: LUA_ERR, catStr: `${word}${B}` }[w];
+    const wrongs = {
+      catNums: [String(A + B), LUA_ERR, `${A} ${B}`], addStr: [`${A}${B}`, LUA_ERR, `${A}.0`], mulStr: [LUA_ERR, `${A}${B}`, String(A + B)],
+      eqMixed: ['true', LUA_ERR, 'nil'], errArith: [`${word}${B}`, String(B), 'nil'], catStr: [LUA_ERR, `${word} ${B}`, word],
+    }[w];
+    const choices = arrange(answer, wrongs, c.ord);
+    if (!choices) return null;
+    const why = {
+      catNums: `\`..\` is Lua's concatenation operator. It turns numbers into text, so ${A} .. ${B} joins the digits. (\`+\` is only ever arithmetic.)`,
+      addStr: `\`+\` is only ever arithmetic in Lua. A string that reads as a number is converted, so "${A}" + ${B} = ${A + B}. (Joining text uses \`..\`.)`,
+      mulStr: `Arithmetic converts both strings to numbers, because each reads as a number: ${A} × ${B} = ${A * B}.`,
+      eqMixed: `\`==\` never converts: a number and a string are different types, so they are never equal.`,
+      errArith: `\`+\` is only arithmetic. "${word}" doesn't read as a number, so Lua raises \`attempt to perform arithmetic on a string value\`. Joining text uses \`..\`.`,
+      catStr: `\`..\` joins text and turns the number into text first, with nothing in between.`,
+    }[w];
+    return {
+      code: [`local ${a} = ${lit(x, tx)}`, `local ${b} = ${lit(y, ty)}`, `print(${a} ${op} ${b})`], ask: askPrint('lua'), type: 'choice', answer: fmtAns(answer), choices: choices.map(fmtAns),
+      explanation: `${fmtAns(answer)}. ${why}`,
+      hints: ['In Lua, `+` and `..` are different operators: which one joins text, and which one only adds numbers?', 'Arithmetic converts a string that reads as a number; `==` never converts anything.'],
+    };
+  },
+  sim(c) {
+    // values: { t: 'n' | 's', v }; Lua 5.4 rules for these integer cases
+    const [[x, tx], [y, ty], op] = this.plan(c);
+    const X = { t: tx, v: x }, Y = { t: ty, v: y };
+    const toNum = o => { if (o.t === 'n') return o.v; if (/^-?\d+$/.test(o.v)) return parseInt(o.v, 10); throw new Error('arith'); };
+    try {
+      if (op === '..') return fmtAns(String(X.v) + String(Y.v));
+      if (op === '==') return fmtAns(String(X.t === Y.t && String(X.v) === String(Y.v)));
+      const p = toNum(X), q = toNum(Y);
+      let r = 0;
+      if (op === '+') r = p + q; else for (let i = 0; i < q; i++) r += p; // multiply by repeated addition
+      return fmtAns(String(r));
+    } catch { return LUA_ERR; }
+  },
+};
+
+// # on a table with holes: identify, never predict.
+const LUA_HOLES = { hard: ['midNil', 'lastNil', 'remove', 'append', 'skip', 'ctorNil', 'insert'], expert: [['midNil', 'refill'], ['lastNil', 'append'], ['skip', 'fill'], ['remove', 'lastNil'], ['ctorNil', 'refill'], ['insert', 'remove']] };
+F['lua-holes'] = {
+  lang: 'lua', diffs: ['hard', 'expert'],
+  make(rng, diff) {
+    const [xs] = names(rng, [['slots', 'items', 'queue', 'cells', 'list']]);
+    const n = rng.int(4, 6);
+    return { ops: diff === 'expert' ? rng.pick(LUA_HOLES.expert) : [rng.pick(LUA_HOLES.hard)], xs, vals: randList(rng, n, n, 1, 9), k: rng.int(2, n - 1), v: rng.int(10, 30), ord: rng.shuffle([0, 1, 2, 3]), ord2: rng.shuffle([0, 1, 2, 3]) };
+  },
+  lines(c) {
+    const { xs, vals, k, v } = c, n = vals.length;
+    const start = c.ops[0] === 'ctorNil' ? luaList(vals.map((x, i) => (i === k - 1 ? 'nil' : x))) : luaList(vals);
+    const op = o => ({
+      midNil: `${xs}[${k}] = nil`, lastNil: `${xs}[#${xs}] = nil`, remove: `table.remove(${xs}, ${k})`, append: `${xs}[#${xs} + 1] = ${v}`,
+      skip: `${xs}[${n + 2}] = ${v}`, insert: `table.insert(${xs}, ${k}, ${v})`, refill: `${xs}[${k}] = ${v}`, fill: `${xs}[${n + 1}] = ${v}`,
+    }[o]);
+    const out = [`local ${xs} = ${start}`];
+    for (const o of c.ops) { if (o !== 'ctorNil') out.push(op(o)); out.push(`print(#${xs})`); }
+    return out;
+  },
+  // closed form per step
+  lens(c) {
+    const n = c.vals.length;
+    const one = { midNil: LUA_NG, lastNil: n - 1, remove: n - 1, append: n + 1, skip: LUA_NG, ctorNil: LUA_NG, insert: n + 1 };
+    if (c.ops.length === 1) return [one[c.ops[0]]];
+    const second = { 'midNil,refill': n, 'lastNil,append': n, 'skip,fill': n + 2, 'remove,lastNil': n - 2, 'ctorNil,refill': n, 'insert,remove': n }[c.ops.join(',')];
+    return [one[c.ops[0]], second];
+  },
+  opts(c, ans, ord) {
+    const n = c.vals.length;
+    const pool = ans === LUA_NG ? [n, n - 1, n + 1, n + 2, c.k - 1] : [LUA_NG, ans - 1, ans + 1, n, ans + 2];
+    const ch = arrange(String(ans), pool.map(String), ord);
+    return ch && ch.map(fmtAns);
+  },
+  why(c, o) {
+    const { xs, k } = c, n = c.vals.length;
+    return {
+      midNil: `\`${xs}[${k}] = nil\` leaves a **hole** in the middle. \`#\` returns *a border* (an index whose value is non-nil and whose next value is nil), and now both ${k - 1} and ${n} are borders, so \`#${xs}\` may give either.`,
+      ctorNil: `The table is built with a \`nil\` in it, so it has a hole at index ${k}: both ${k - 1} and ${n} are borders, and \`#${xs}\` may give either.`,
+      skip: `Setting index ${n + 2} skips index ${n + 1}, so the table has a hole: ${n} and ${n + 2} are both borders and \`#${xs}\` may give either.`,
+      lastNil: `Removing the **last** item leaves no hole, so the length is simply one less.`,
+      remove: `\`table.remove(${xs}, ${k})\` shifts the later items down to close the gap, so the list stays a proper sequence, one shorter.`,
+      append: `\`${xs}[#${xs} + 1]\` writes just past the end, which is how you append: one longer, no hole.`,
+      insert: `\`table.insert(${xs}, ${k}, …)\` shifts the later items up to make room: one longer, no hole.`,
+      refill: `Writing index ${k} again fills the hole, so the table is a proper sequence again of length ${n}.`,
+      fill: `Filling index ${n + 1} closes the hole, so all of 1 to ${n + 2} hold values: the length is ${n + 2}.`,
+    }[o];
+  },
+  view(c, diff) {
+    const code = this.lines(c), lens = this.lens(c);
+    const rule = 'For a table with holes Lua only promises that `#` returns *some* border, so a program must never rely on which one. Remove items with `table.remove` (or set the last one to `nil`) to keep a list a proper sequence.';
+    const hints = ['Is the table still a proper sequence (no `nil` between index 1 and the last item)?', 'If there is a hole, Lua 5.4 only promises that `#` returns a "border": any index whose value is non-nil and the next one is nil.'];
+    if (diff === 'expert') {
+      const o1 = this.opts(c, lens[0], c.ord), o2 = this.opts(c, lens[1], c.ord2);
+      if (!o1 || !o2) return null;
+      return {
+        code, ask: `What do the two prints show? ${NOTE.lua}`, type: 'multi',
+        parts: [
+          { id: 'first', label: 'First print', ask: `What does the first \`print(#${c.xs})\` show?`, answerType: 'choice', answer: fmtAns(String(lens[0])), choices: o1, hint: hints[0] },
+          { id: 'second', label: 'Second print', ask: `What does the second \`print(#${c.xs})\` show?`, answerType: 'choice', answer: fmtAns(String(lens[1])), choices: o2, hint: hints[1] },
+        ],
+        explanation: `First: ${fmtAns(String(lens[0]))}. ${this.why(c, c.ops[0])}\n\nSecond: ${fmtAns(String(lens[1]))}. ${this.why(c, c.ops[1])}\n\n${rule}`,
+      };
+    }
+    const choices = this.opts(c, lens[0], c.ord);
+    if (!choices) return null;
+    return {
+      code, ask: askPrint('lua'), type: 'choice', answer: fmtAns(String(lens[0])), choices,
+      explanation: `${fmtAns(String(lens[0]))}. ${this.why(c, c.ops[0])}\n\n${rule}`, hints,
+    };
+  },
+  sim(c, diff) {
+    const { k, v } = c, n = c.vals.length;
+    const t = luaTable(c.ops[0] === 'ctorNil' ? c.vals.map((x, i) => (i === k - 1 ? null : x)) : c.vals);
+    const len = () => { const L = luaLen(t); if (L === LUA_NG) throw new Error('# of a table with holes'); return L; };
+    const outs = [];
+    for (const o of c.ops) {
+      if (o === 'midNil') t.delete(k);
+      else if (o === 'lastNil') t.delete(len());
+      else if (o === 'append') t.set(len() + 1, v);
+      else if (o === 'skip') t.set(n + 2, v);
+      else if (o === 'refill') t.set(k, v);
+      else if (o === 'fill') t.set(n + 1, v);
+      else if (o === 'remove') { const e = len(); for (let i = k; i < e; i++) t.set(i, t.get(i + 1)); t.delete(e); }
+      else if (o === 'insert') { const e = len(); for (let i = e; i >= k; i--) t.set(i + 1, t.get(i)); t.set(k, v); }
+      outs.push(fmtAns(String(luaLen(t))));
+    }
+    return diff === 'expert' ? { first: outs[0], second: outs[1] } : outs[0];
+  },
+};
+
+// local vs global: a name without `local` is global; `local` is visible to the end of its block.
+const LUA_SCOPE = { medium: ['localIf', 'assignIf', 'globalFn', 'localFn', 'loopVar'], hard: ['doBlock', 'shadowLoop', 'assignLoop', 'localFn', 'upvalue', 'loopVar'], expert: ['fnMix', 'shadowLoop2', 'assignLoop2', 'nestedDo'] };
+F['lua-scope'] = {
+  lang: 'lua', diffs: ['medium', 'hard', 'expert'],
+  make(rng, diff) {
+    const [x, f, flag] = names(rng, [['level', 'score', 'total', 'count'], ['setup', 'reset', 'refresh', 'load'], ['ready', 'active', 'enabled']]);
+    return { variant: rng.pick(LUA_SCOPE[diff]), x, f, flag, A: rng.int(1, 9), B: rng.int(10, 20), K: rng.int(2, 5), xs: randList(rng, 3, 4, 1, 9), ord: rng.shuffle([0, 1, 2, 3]), ord2: rng.shuffle([0, 1, 2, 3]) };
+  },
+  prog(c) {
+    const { variant: w, x, f, flag, A, B, K, xs } = c;
+    const N = n => ({ n }), V = v => ({ v }), ADD = (p, q) => ({ add: [p, q] }), MUL = (p, q) => ({ mul: [p, q] });
+    const ifReady = body => [{ k: 'local', name: flag, e: { b: true } }, { k: 'if', name: flag, body }];
+    return {
+      localIf: [{ k: 'local', name: x, e: N(A) }, ...ifReady([{ k: 'local', name: x, e: N(B) }]), { k: 'print', e: V(x) }],
+      assignIf: [{ k: 'local', name: x, e: N(A) }, ...ifReady([{ k: 'set', name: x, e: N(B) }]), { k: 'print', e: V(x) }],
+      globalFn: [{ k: 'fn', name: f, body: [{ k: 'set', name: x, e: N(B) }] }, { k: 'call', name: f }, { k: 'print', e: V(x) }],
+      localFn: [{ k: 'fn', name: f, body: [{ k: 'local', name: x, e: N(B) }] }, { k: 'call', name: f }, { k: 'print', e: V(x) }],
+      loopVar: [{ k: 'local', name: x, e: N(0) }, { k: 'fori', name: 'i', from: 1, to: K + 1, body: [{ k: 'set', name: x, e: ADD(V(x), V('i')) }] }, { k: 'print', e: V('i') }],
+      doBlock: [{ k: 'local', name: x, e: N(A) }, { k: 'do', body: [{ k: 'local', name: x, e: ADD(V(x), N(B)) }, { k: 'set', name: x, e: MUL(V(x), N(K)) }] }, { k: 'print', e: V(x) }],
+      shadowLoop: [{ k: 'local', name: x, e: N(0) }, { k: 'for', list: xs, body: [{ k: 'local', name: x, e: ADD(V(x), V('v')) }] }, { k: 'print', e: V(x) }],
+      assignLoop: [{ k: 'local', name: x, e: N(0) }, { k: 'for', list: xs, body: [{ k: 'set', name: x, e: ADD(V(x), V('v')) }] }, { k: 'print', e: V(x) }],
+      upvalue: [{ k: 'local', name: x, e: N(A) }, { k: 'fn', name: f, body: [{ k: 'set', name: x, e: ADD(V(x), N(K)) }] }, { k: 'call', name: f }, { k: 'call', name: f }, { k: 'print', e: V(x) }],
+      fnMix: [{ k: 'fn', name: f, body: [{ k: 'local', name: x, e: N(A) }, { k: 'set', name: 'bonus', e: N(B) }] }, { k: 'call', name: f }, { k: 'print', e: V(x) }, { k: 'print', e: V('bonus') }],
+      shadowLoop2: [{ k: 'local', name: x, e: N(A) }, { k: 'for', list: xs, body: [{ k: 'local', name: x, e: ADD(V(x), V('v')) }, { k: 'print', e: V(x) }] }, { k: 'print', e: V(x) }],
+      assignLoop2: [{ k: 'local', name: x, e: N(A) }, { k: 'for', list: xs, body: [{ k: 'set', name: x, e: ADD(V(x), V('v')) }, { k: 'print', e: V(x) }] }, { k: 'print', e: V(x) }],
+      nestedDo: [{ k: 'local', name: x, e: N(A) }, { k: 'do', body: [{ k: 'local', name: x, e: ADD(V(x), N(K)) }, { k: 'set', name: x, e: MUL(V(x), N(2)) }, { k: 'print', e: V(x) }] }, { k: 'print', e: V(x) }],
+    }[w];
+  },
+  lines(stmts) {
+    const ex = e => (e.v !== undefined ? e.v : e.n !== undefined ? String(e.n) : e.b !== undefined ? String(e.b) : e.add ? `${ex(e.add[0])} + ${ex(e.add[1])}` : `(${ex(e.mul[0])}) * ${ex(e.mul[1])}`);
+    const out = [];
+    const emit = (s, pad) => {
+      const body = (head, b) => { out.push(pad + head); b.forEach(t => emit(t, pad + '    ')); out.push(pad + 'end'); };
+      if (s.k === 'local') out.push(`${pad}local ${s.name} = ${ex(s.e)}`);
+      else if (s.k === 'set') out.push(`${pad}${s.name} = ${ex(s.e)}`);
+      else if (s.k === 'print') out.push(`${pad}print(${ex(s.e)})`);
+      else if (s.k === 'call') out.push(`${pad}${s.name}()`);
+      else if (s.k === 'if') body(`if ${s.name} then`, s.body);
+      else if (s.k === 'do') body('do', s.body);
+      else if (s.k === 'fn') body(`local function ${s.name}()`, s.body);
+      else if (s.k === 'fori') body(`for ${s.name} = ${s.from}, ${s.to} do`, s.body);
+      else if (s.k === 'for') body(`for _, v in ipairs(${luaList(s.list)}) do`, s.body);
+    };
+    stmts.forEach(s => emit(s, ''));
+    // a multiplication of a single name needs no brackets
+    return out.map(l => l.replace(/\((\w+)\) \*/g, '$1 *'));
+  },
+  view(c, diff) {
+    const { variant: w, x, f, A, B, K, xs } = c;
+    const code = this.lines(this.prog(c));
+    const hints = ['A name assigned without `local` is a **global**; `local` creates a new variable that lives until the `end` of its block.', 'For each `print`, find which variable that name means at that point: the nearest `local` still in view, else the global. What does reading a global that was never set give?'];
+    if (diff === 'expert') {
+      const S = sum(xs);
+      const res = { fnMix: ['nil', String(B)], shadowLoop2: [String(A + xs[0]), String(A)], assignLoop2: [String(A + xs[0]), String(A + S)], nestedDo: [String((A + K) * 2), String(A)] }[w];
+      const pool = [String(A), String(B), 'nil', String(A + S), String(A + xs[0]), String((A + K) * 2), String(A + K), String(S)];
+      const o1 = arrange(res[0], pool, c.ord), o2 = arrange(res[1], pool, c.ord2);
+      if (!o1 || !o2) return null;
+      const why = {
+        fnMix: `Inside \`${f}\`, \`local ${x}\` disappears at the function's \`end\`, so outside it \`${x}\` is an unset global: \`nil\`. \`bonus = ${B}\` has no \`local\`, so it creates a **global** that is still there after the call.`,
+        shadowLoop2: `\`local ${x} = ${x} + v\` makes a **new** ${tk(x)} on every pass; its right-hand side still reads the outer one (${A}), so the first pass prints ${A} + ${xs[0]}. The outer ${tk(x)} never changes, so the last line prints ${A}.`,
+        assignLoop2: `Without \`local\`, \`${x} = ${x} + v\` updates the outer ${tk(x)}: the first pass prints ${A} + ${xs[0]}, and after the loop it holds ${A} + ${xs.join(' + ')} = ${A + S}.`,
+        nestedDo: `Inside \`do … end\`, \`local ${x} = ${x} + ${K}\` makes a new ${tk(x)} (${A + K}) and the next line doubles that one, so the inner print shows ${(A + K) * 2}. After \`end\` the outer ${tk(x)} is back: ${A}.`,
+      }[w];
+      return {
+        code, ask: `What are the first and the last lines printed? ${NOTE.lua}`, type: 'multi',
+        parts: [
+          { id: 'first', label: 'First line', ask: 'What is the first line printed?', answerType: 'choice', answer: tk(res[0]), choices: o1.map(tk), hint: hints[0] },
+          { id: 'last', label: 'Last line', ask: 'What is the last line printed?', answerType: 'choice', answer: tk(res[1]), choices: o2.map(tk), hint: hints[1] },
+        ],
+        explanation: `It prints ${tk(res[0])} first and ${tk(res[1])} last. ${why}`,
+      };
+    }
+    const S = sum(xs);
+    const answer = { localIf: A, assignIf: B, globalFn: B, localFn: 'nil', loopVar: 'nil', doBlock: A, shadowLoop: 0, assignLoop: S, upvalue: A + 2 * K }[w];
+    const wrongs = { localIf: [B, 'nil', A + B], assignIf: [A, 'nil', A + B], globalFn: ['nil', LUA_ERR, 0], localFn: [B, LUA_ERR, 0], loopVar: [K + 1, K + 2, LUA_ERR],
+      doBlock: [(A + B) * K, A + B, 'nil'], shadowLoop: [S, 'nil', xs[xs.length - 1]], assignLoop: [0, 'nil', xs[xs.length - 1]], upvalue: [A, A + K, 'nil'] }[w];
+    const choices = arrange(String(answer), wrongs.map(String), c.ord);
+    if (!choices) return null;
+    const why = {
+      localIf: `\`local ${x} = ${B}\` inside the \`if\` makes a **new** variable that ends at the \`end\`; the outer ${tk(x)} is untouched.`,
+      assignIf: `Without \`local\`, \`${x} = ${B}\` assigns to the existing local ${tk(x)} from line 1.`,
+      globalFn: `\`${x} = ${B}\` inside the function has no \`local\` and there is no local ${tk(x)} in view, so it creates a **global**, which is still there after the call.`,
+      localFn: `\`local ${x}\` inside the function disappears at the function's \`end\`. Outside, \`${x}\` is an unset global, and reading an unset global gives \`nil\`, not an error.`,
+      loopVar: `The control variable of a numeric \`for\` is local to the loop. After \`end\` there is no \`i\` in view, so \`i\` is an unset global: \`nil\`.`,
+      doBlock: `\`local ${x}\` inside \`do … end\` is a new variable, and the multiplication changes that one. After \`end\` the outer ${tk(x)} is back.`,
+      shadowLoop: `\`local ${x} = ${x} + v\` makes a new ${tk(x)} on every pass (its right side reads the outer one, still 0). The outer ${tk(x)} never changes.`,
+      assignLoop: `\`${x} = ${x} + v\` (no \`local\`) updates the outer ${tk(x)}: ${xs.join(' + ')} = ${S}.`,
+      upvalue: `The function has no \`local ${x}\`, so it updates the outer local (an *upvalue*), and it is called twice: ${A} + ${K} + ${K} = ${A + 2 * K}.`,
+    }[w];
+    return {
+      code, ask: `What does the **last** line print? ${NOTE.lua}`, type: 'choice', answer: fmtAns(String(answer)), choices: choices.map(fmtAns),
+      explanation: `It prints ${fmtAns(String(answer))}. ${why}`, hints,
+    };
+  },
+  sim(c, diff) {
+    // scope model: `local` declares in the current block; a plain assignment finds the nearest local, else the global table
+    const G = new Map(), out = [];
+    const find = (sc, n) => { for (let s = sc; s; s = s.up) if (s.vars.has(n)) return s.vars; return G; };
+    const ev = (sc, e) => {
+      if (e.n !== undefined) return e.n;
+      if (e.b !== undefined) return e.b;
+      if (e.v !== undefined) { const h = find(sc, e.v); return h.has(e.v) ? h.get(e.v) : null; }
+      const [p, q] = (e.add || e.mul).map(t => ev(sc, t));
+      if (typeof p !== 'number' || typeof q !== 'number') throw new Error('arith on nil');
+      return e.add ? p + q : p * q;
+    };
+    const run = (sc, body) => body.forEach(s => {
+      if (s.k === 'local') { const val = ev(sc, s.e); sc.vars.set(s.name, val); }
+      else if (s.k === 'set') { const val = ev(sc, s.e); find(sc, s.name).set(s.name, val); }
+      else if (s.k === 'print') { const val = ev(sc, s.e); out.push(val === null ? 'nil' : String(val)); }
+      else if (s.k === 'fn') sc.vars.set(s.name, { body: s.body, home: sc });
+      else if (s.k === 'call') { const fn = ev(sc, { v: s.name }); run({ vars: new Map(), up: fn.home }, fn.body); }
+      else if (s.k === 'if') { const v = ev(sc, { v: s.name }); if (v !== null && v !== false) run({ vars: new Map(), up: sc }, s.body); }
+      else if (s.k === 'do') run({ vars: new Map(), up: sc }, s.body);
+      else if (s.k === 'fori') for (let i = s.from; i <= s.to; i++) run({ vars: new Map([[s.name, i]]), up: sc }, s.body);
+      else if (s.k === 'for') for (const v of s.list) run({ vars: new Map([['v', v]]), up: sc }, s.body);
+    });
+    try { run({ vars: new Map(), up: null }, this.prog(c)); } catch { return null; }
+    if (diff === 'expert') return { first: tk(out[0]), last: tk(out[out.length - 1]) };
+    return fmtAns(out[out.length - 1]);
+  },
+};
+
+// / always gives a float, // floors, % takes the sign of the divisor.
+const LUA_DIV = { medium: ['divExact', 'divFrac', 'floorDiv', 'mod', 'divFrac'], hard: ['negFloor', 'negMod', 'modNeg', 'floatFloor', 'negDiv'] };
+F['lua-div'] = {
+  lang: 'lua', diffs: ['medium', 'hard'],
+  make(rng, diff) {
+    const [a, b] = names(rng, [['total', 'items', 'width', 'points'], ['groups', 'size', 'parts', 'teams']]);
+    const B = rng.pick([2, 4, 5, 8]);
+    const q = rng.int(2, 9), r = rng.int(1, B - 1);
+    return { variant: rng.pick(LUA_DIV[diff]), a, b, B, q, r, ord: rng.shuffle([0, 1, 2, 3]) };
+  },
+  plan(c) {
+    const { variant: w, B, q, r } = c;
+    const A = w === 'divExact' ? B * q : B * q + r;
+    return {
+      divExact: [A, B, '/'], divFrac: [A, B, '/'], floorDiv: [A, B, '//'], mod: [A, B, '%'], negFloor: [-A, B, '//'], negMod: [-A, B, '%'], modNeg: [A, -B, '%'], negDiv: [-A, B, '/'], floatFloor: [A, B, '/ //'],
+    }[w];
+  },
+  view(c) {
+    const { variant: w, a, b } = c;
+    const [A, B, op] = this.plan(c);
+    const fl = Math.floor(A / B), tr = Math.trunc(A / B), md = A - fl * B, mt = A - tr * B;
+    const code = [`local ${a} = ${A}`, `local ${b} = ${B}`, op === '/ //' ? `print(${a} / ${b} // 1)` : `print(${a} ${op} ${b})`];
+    const answer = { '/': luaFloat(A / B), '//': String(fl), '%': String(md), '/ //': luaFloat(fl) }[op];
+    const wrongs = {
+      '/': [String(fl), luaFloat(fl), String(tr), String(fl + 1), luaFloat(fl + 1)],
+      '//': [String(tr), luaFloat(fl), luaFloat(A / B), String(fl + 1)],
+      '%': [String(mt), String(-md), String(Math.abs(mt)), String(fl), String(md + B)],
+      '/ //': [String(fl), luaFloat(A / B), String(fl + 1), luaFloat(fl + 1)],
+    }[op];
+    const choices = arrange(answer, wrongs, c.ord);
+    if (!choices) return null;
+    const why = {
+      '/': `In Lua 5.4, \`/\` **always** gives a float, even for two integers, and \`print\` shows a whole float with \`.0\`: ${A} / ${B} = ${answer}.`,
+      '//': `\`//\` is floor division: it rounds **down** (towards minus infinity, not towards 0) and keeps two integers an integer: ${A} // ${B} = ${fl}.`,
+      '%': `Lua's \`%\` is defined as a - (a // b) * b, so the result takes the sign of the **divisor**: ${A} - (${fl}) × ${B} = ${md}.`,
+      '/ //': `\`/\` and \`//\` have the same precedence and run left to right. ${A} / ${B} is the float ${luaFloat(A / B)}; floor-dividing a float gives a float, so it prints ${answer}.`,
+    }[op];
+    return {
+      code, ask: askPrint('lua'), type: 'choice', answer: tk(answer), choices: choices.map(tk),
+      explanation: `It prints ${tk(answer)}. ${why}`,
+      hints: ['Which Lua operator always gives a float, and which one keeps integers as integers?', '`//` rounds towards minus infinity; `%` is a - (a // b) * b, so it follows the sign of the divisor.'],
+    };
+  },
+  sim(c) {
+    const [A, B, op] = this.plan(c);
+    const neg = B < 0, d = divCount(neg ? -A : A, neg ? -B : B); // a // -b == (-a) // b
+    const fmtF = (n, den) => { const g = n / den; return Number.isInteger(g) ? `${g}.0` : String(g); };
+    if (op === '/') return tk(fmtF(A, B));
+    if (op === '//') return tk(String(d.floor));
+    if (op === '/ //') return tk(`${d.floor}.0`);
+    return tk(String(neg ? -d.modFloor : d.modFloor));
+  },
+};
+
+// Only false and nil are falsy: 0 and "" are true. ipairs stops at the first nil.
+const LUA_TRUTHY_VALS = ['0', '""', 'false', '"false"', '"0"', '1', '"no"', '-1'];
+F['lua-truthy'] = {
+  lang: 'lua', diffs: ['medium', 'hard', 'expert'],
+  make(rng, diff) {
+    const [x, xs, n] = names(rng, [['count', 'name', 'value', 'saved'], ['values', 'flags', 'inputs', 'cells'], ['hits', 'n', 'kept']]);
+    const items = Array.from({ length: rng.int(5, 7) }, () => rng.pick(LUA_TRUTHY_VALS));
+    return {
+      variant: diff === 'medium' ? rng.pick(['orDefault', 'orDefault', 'ifEmpty']) : diff === 'hard' ? rng.pick(['count', 'countNot']) : rng.pick(['ipairs', 'ipairs', 'fori']),
+      x, xs, n, init: rng.pick(['0', '0', 'false', 'nil', '""']), D: rng.int(5, 20), items, nilAt: rng.int(2, items.length - 1), ord: rng.shuffle([0, 1, 2, 3]),
+    };
+  },
+  list(c) { return c.variant === 'ipairs' || c.variant === 'fori' ? c.items.map((v, i) => (i === c.nilAt ? 'nil' : v)) : c.items; },
+  view(c) {
+    const { variant: w, x, xs, n, init, D } = c;
+    const truthy = v => v !== 'false' && v !== 'nil';
+    if (w === 'orDefault' || w === 'ifEmpty') {
+      if (w === 'ifEmpty' && (init === 'nil' || init === 'false')) return null;
+      const code = w === 'orDefault'
+        ? [init === 'nil' ? `local ${x}` : `local ${x} = ${init}`, `local shown = ${x} or ${D}`, 'print(shown)']
+        : [`local ${x} = ${init}`, `if ${x} then`, '    print("set")', 'else', '    print("empty")', 'end'];
+      if (w === 'orDefault' && init === '""') return null; // prints an empty line
+      const answer = w === 'orDefault' ? (truthy(init) ? init : String(D)) : 'set';
+      const wrongs = w === 'orDefault' ? [String(D), '0', 'nil', 'false', LUA_ERR] : ['empty', 'nil', LUA_ERR];
+      const choices = arrange(answer, wrongs, c.ord);
+      if (!choices) return null;
+      return {
+        code, ask: askPrint('lua'), type: 'choice', answer: fmtAns(answer), choices: choices.map(fmtAns),
+        explanation: `It prints ${fmtAns(answer)}. In Lua only \`false\` and \`nil\` count as false; **every other value is true, including \`0\` and the empty string \`""\`**. ` +
+          (w === 'orDefault' ? `\`a or b\` gives \`a\` when \`a\` is true, else \`b\`. ${tk(x)} is ${tk(init)}, which is ${truthy(init) ? 'true' : 'false'}.` : `So \`if ${x} then\` takes the first branch for ${tk(init)}.`),
+        hints: ['Which values does Lua treat as false in a condition? There are only two.', '`a or b` gives `a` if `a` counts as true, otherwise `b`.'],
+      };
+    }
+    const vals = this.list(c);
+    const scan = w === 'ipairs' ? vals.slice(0, c.nilAt) : vals;
+    const inv = w === 'countNot';
+    const answer = scan.filter(v => (inv ? !truthy(v) : truthy(v))).length;
+    const head = w === 'fori' ? `for i = 1, ${vals.length} do` : `for _, v in ipairs(${xs}) do`;
+    const get = w === 'fori' ? `${xs}[i]` : 'v';
+    const code = [`local ${xs} = ${luaList(vals)}`, `local ${n} = 0`, head, `    if ${inv ? 'not ' : ''}${get} then`, `        ${n} = ${n} + 1`, '    end', 'end', `print(${n})`];
+    return {
+      code, ask: askPrint('lua'), type: 'number', answer,
+      explanation: `It prints **${answer}**. Only \`false\` and \`nil\` are false in Lua: \`0\`, \`""\` and the string \`"false"\` are all true. ` +
+        (w === 'ipairs' ? `\`ipairs\` stops at the first \`nil\` (index ${c.nilAt + 1}), so only the first ${c.nilAt} item${c.nilAt > 1 ? 's are' : ' is'} visited.`
+          : w === 'fori' ? `The numeric loop visits every index up to ${vals.length}, including the \`nil\` at index ${c.nilAt + 1}, which is false.`
+            : `The loop counts the values that are ${inv ? 'false' : 'true'}.`),
+      hints: ['Only two values are false in a Lua condition: `false` and `nil`. Strings and numbers, even `0` and `""`, are true.',
+        ...(w === 'ipairs' ? ['How far does `ipairs` go when the list has a `nil` in it?'] : [])],
+    };
+  },
+  sim(c) {
+    // values as Lua sees them: nil is a missing key; truthiness = not false and not nil
+    const vals = this.list(c).map(s => (s === 'nil' ? null : s === 'false' ? false : s));
+    const t = luaTable(vals), truth = v => v !== null && v !== undefined && v !== false;
+    if (c.variant === 'orDefault') { const v = c.init === 'nil' ? null : c.init === 'false' ? false : c.init; return fmtAns(truth(v) ? String(v) : String(c.D)); }
+    if (c.variant === 'ifEmpty') return fmtAns(truth(c.init) ? 'set' : 'empty');
+    let count = 0;
+    if (c.variant === 'ipairs') { for (let i = 1; t.has(i); i++) if (truth(t.get(i))) count++; } // stops at the first nil
+    else for (let i = 1; i <= vals.length; i++) { const v = t.get(i); if (c.variant === 'countNot' ? !truth(v) : truth(v)) count++; }
+    return count;
+  },
+};
+
+// ---- Lua typed lines ----
+F['lua-concat-line'] = {
+  lang: 'lua', diffs: ['hard', 'expert'],
+  make(rng, diff) {
+    const [who, num, out] = names(rng, [['player', 'name', 'user', 'team'], ['score', 'points', 'level', 'wins'], ['line', 'label', 'text', 'msg']]);
+    return { who, num, out, word: rng.pick(['ann', 'bob', 'kai', 'zoe', 'max']), N: rng.int(10, 99), sep: rng.pick([': ', ' has ', ' on ']), ...drawBlocks(rng, diff) };
+  },
+  view(c, diff) {
+    const { who, num, out, word, N, sep } = c;
+    const s = `"${sep}"`;
+    const bug = `local ${out} = ${who} + ${s} + ${num}`, answer = `local ${out} = ${who} .. ${s} .. ${num}`;
+    return {
+      code: [`local ${who} = "${word}"`, `local ${num} = ${N}`, bug, `print(${out})`],
+      lead: (diff === 'expert' ? 'This program raises an error' : 'Line 3 raises `attempt to perform arithmetic on a string value`') + `. It should print **${word}${sep}${N}**. ${NOTE.lua}`,
+      ask: rewriteAsk(diff, 3), type: 'text', answer, trail: '', bug, lineNo: 3,
+      alts: [`local ${out} = ${who} .. ${s} .. tostring(${num})`],
+      distractors: [bug, `local ${out} = ${who} . ${s} . ${num}`, `local ${out} = ${who} .. ${s} + ${num}`, `local ${out} = ${who} & ${s} & ${num}`, `local ${out} = ${who} .. "${num}"`],
+      explanation: `Line 3 should be \`${answer}\`. In Lua \`+\` is only arithmetic: it tries to turn "${word}" into a number and fails. Text is joined with \`..\`, which also turns the number ${N} into text (\`tostring(${num})\` works too).`,
+      hints: ['Which operator joins text in Lua? It is not `+`.', 'The joining operator converts a number to text by itself.', 'Keep `local` and the names; change only the operators.'],
+    };
+  },
+  sim(c) {
+    const re = new RegExp(`^local\\s+${c.out}\\s*=\\s*(.+)$`);
+    // evaluate a chain of operands joined by `..`; any other operator is arithmetic on a string (an error)
+    const evalCat = (rhs, env) => {
+      const toks = rhs.match(/"[^"]*"|\.\.|tostring\(\s*\w+\s*\)|\w+|\S/g) || [];
+      let s = '';
+      for (let i = 0; i < toks.length; i++) {
+        const t = toks[i];
+        if (i % 2 === 1) { if (t !== '..') return null; continue; }
+        if (t.startsWith('"')) s += t.slice(1, -1);
+        else if (t.startsWith('tostring')) { const nm = t.slice(9, -1).trim(); if (!(nm in env)) return null; s += String(env[nm]); }
+        else if (t in env) s += String(env[t]);
+        else return null;
+      }
+      return toks.length % 2 === 1 ? s : null;
+    };
+    const tests = [[c.word, c.N], ['bo', 7], ['x', 120]];
+    return {
+      ok(line) {
+        const m = line.trim().match(re);
+        return !!m && tests.every(([w, n]) => evalCat(m[1].trim(), { [c.who]: w, [c.num]: n }) === `${w}${c.sep}${n}`);
+      },
+    };
+  },
+};
+
+F['lua-loop-line'] = {
+  lang: 'lua', diffs: ['hard', 'expert'],
+  make(rng, diff) {
+    const [xs, total] = names(rng, [['scores', 'prices', 'sizes', 'counts'], ['total', 'sum', 'acc']]);
+    return { xs, total, vals: randList(rng, 3, 5, 1, 20), bugKind: rng.pick(['zero', 'zero', 'past']), ...drawBlocks(rng, diff) };
+  },
+  view(c, diff) {
+    const { xs, total, vals, bugKind } = c;
+    const bug = bugKind === 'zero' ? `for i = 0, #${xs} - 1 do` : `for i = 1, #${xs} + 1 do`, answer = `for i = 1, #${xs} do`;
+    const S = sum(vals);
+    return {
+      code: [`local ${xs} = ${luaList(vals)}`, `local ${total} = 0`, bug, `    ${total} = ${total} + ${xs}[i]`, 'end', `print(${total})`],
+      lead: (diff === 'expert' ? 'This program raises an error' : 'Line 4 raises `attempt to perform arithmetic on a nil value`') + `. It should print the sum of the list, **${S}**. ${NOTE.lua}`,
+      ask: rewriteAsk(diff, 3), type: 'text', answer, trail: '', bug, lineNo: 3,
+      alts: [`for i = 1, #${xs}, 1 do`],
+      distractors: [bug, `for i = 0, #${xs} do`, `for i = 1, #${xs} - 1 do`, `for i = 0, ${xs}.length do`, `for i in ${xs} do`],
+      explanation: `Line 3 should be \`${answer}\`. Lua lists start at index **1**, and a numeric \`for\` **includes** its limit, so the loop must run from 1 to \`#${xs}\`. ` +
+        (bugKind === 'zero' ? `Starting at 0 reads \`${xs}[0]\`, which is \`nil\`, and adding \`nil\` raises the error.` : `Going to \`#${xs} + 1\` reads one past the end, which is \`nil\`, and adding \`nil\` raises the error.`),
+      hints: ['At which index does a Lua list start, and at which index is its last item?', 'Does a numeric `for` stop before its limit or include it?', `Keep the loop variable \`i\`; change only the start and the limit.`],
+    };
+  },
+  sim(c) {
+    const term = `(\\d+|#${c.xs}(?:\\s*[-+]\\s*\\d+)?)`;
+    const re = new RegExp(`^for\\s+i\\s*=\\s*${term}\\s*,\\s*${term}(?:\\s*,\\s*(-?\\d+))?\\s+do$`);
+    const num = (e, n) => { const m = e.replace(/\s+/g, '').match(/^#\w+(?:([-+])(\d+))?$/); return m ? n + (m[1] === '-' ? -1 : 1) * Number(m[2] || 0) : Number(e); };
+    const tests = [c.vals, [4, 9], [1, 2, 3, 4, 5, 6], [7]];
+    return {
+      ok(line) {
+        const m = line.trim().match(re);
+        if (!m) return false;
+        return tests.every(vals => {
+          const t = luaTable(vals), n = luaLen(t), a = num(m[1], n), b = num(m[2], n), s = m[3] === undefined ? 1 : Number(m[3]);
+          if (s === 0) return false;
+          let acc = 0;
+          for (let i = a; s > 0 ? i <= b : i >= b; i += s) { if (!t.has(i)) return false; acc += t.get(i); } // nil + number raises an error
+          return acc === sum(vals);
+        });
+      },
+    };
+  },
+};
+
+F['lua-ne-line'] = {
+  lang: 'lua', diffs: ['hard'],
+  make(rng, diff) {
+    const [xs, n] = names(rng, [['readings', 'values', 'moves', 'changes'], ['count', 'hits', 'n']]);
+    const vals = randList(rng, 5, 6, -3, 3);
+    return { xs, n, vals, K: rng.pick([0, 0, 1]), ...drawBlocks(rng, diff) };
+  },
+  view(c, diff) {
+    const { xs, n, vals, K } = c;
+    const bug = `if v != ${K} then`, answer = `if v ~= ${K} then`;
+    const want = vals.filter(v => v !== K).length;
+    if (want === vals.length || want === 0) return null;
+    return {
+      code: [`local ${xs} = ${luaList(vals)}`, `local ${n} = 0`, `for _, v in ipairs(${xs}) do`, `    ${bug}`, `        ${n} = ${n} + 1`, '    end', 'end', `print(${n})`],
+      lead: `Line 4 is a syntax error in Lua. The program should count the values that are not ${K}. ${NOTE.lua}`,
+      ask: rewriteAsk(diff, 4), type: 'text', answer, trail: '', bug, lineNo: 4,
+      alts: [`if not (v == ${K}) then`],
+      distractors: [bug, `if v =~ ${K} then`, `if v <> ${K} then`, `if v == ${K} then`, `if v ~== ${K} then`],
+      explanation: `Line 4 should be \`${answer}\`. Lua writes "not equal" as \`~=\`; \`!=\` doesn't exist (and \`!\` isn't an operator at all: "not" is the word \`not\`). \`if not (v == ${K}) then\` works too.`,
+      hints: ['Lua has no `!` operator. How does it write "not equal"?', 'The not-equal operator starts with a tilde.'],
+    };
+  },
+  sim(c) {
+    const re = /^if\s+(not\s*\(\s*v\s*==\s*(-?\d+)\s*\)|v\s*(~=|==)\s*(-?\d+))\s+then$/;
+    const tests = [c.vals, [0, 1, -1, 0, 2], [3, 3, 0]];
+    return {
+      ok(line) {
+        const m = line.trim().match(re);
+        if (!m) return false;
+        const test = m[2] !== undefined ? (v => !(v === Number(m[2]))) : m[3] === '~=' ? (v => v !== Number(m[4])) : (v => v === Number(m[4]));
+        return tests.every(vals => vals.filter(test).length === vals.filter(v => v !== c.K).length);
+      },
+    };
+  },
+};
+
+// =============================================================================================
 // generate / verify
 // =============================================================================================
 const LEVELS = ['medium', 'hard', 'expert'];
-const NEW_LANGS = ['javascript', 'typescript', 'java', 'go'];
+const NEW_LANGS = ['javascript', 'typescript', 'java', 'go', 'lua'];
 for (const id of Object.keys(F)) F[id].id = id;
 export const familiesFor = (lang, diff) => Object.keys(F).filter(id => F[id].lang === lang && F[id].diffs.includes(diff));
 
@@ -3618,7 +4206,7 @@ function assemble(fam, c, diff, L) {
   const base = { prompt, lang: L, explanation: v.explanation, meta };
   if (v.type === 'multi') return { q: { ...base, answerType: 'multi', parts: v.parts }, v };
   if (v.type === 'text') {
-    // (JavaScript, TypeScript, Java and Go read their lines with codelang's extended lexer)
+    // (JavaScript, TypeScript, Java, Go and Lua read their lines with codelang's extended lexer)
     const ext = NEW_LANGS.includes(L);
     const decoys = ext ? decoyTokens(v.answer, L, { ext }) : decoyTokens(v.answer);
     const blocks = blocksFor(v.answer, { distractors: [...v.distractors, ...decoys], count: c.extra, seed: c.seed, ...(ext ? { ext } : {}) });

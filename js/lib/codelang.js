@@ -1,6 +1,6 @@
 // Language-neutral code snippets for the code subjects (Code Writing, Code Reviewing).
 // Pure, no DOM. A generator builds a program ONCE from the S/E constructors below, then renders it
-// in the user's language (python, csharp, cpp, gdscript, rust, javascript, typescript, java, go) and
+// in the user's language (python, csharp, cpp, gdscript, rust, javascript, typescript, java, go, lua) and
 // runs it with the interpreter.
 // The same seed gives the same logic and the same output in every language.
 //
@@ -57,6 +57,13 @@
 //   go       functions, then `func main() { … }` (package and imports not shown). `:=`, []int slices,
 //            `xs = append(xs, v)`, len(), `for cond {` for while, `for _, x := range xs` (or `for range xs`
 //            when the body never reads x), fmt.Println (a byte s[i] printed as string(s[i])). camelCase.
+//   lua      Lua 5.4: `local function`s, then main statements at top level. `local` declarations, `then`/
+//            `do` … `end`, `elseif`, `~=`, `and`/`or`/`not`, `//` for whole-number division, `#xs`, `{a, b}`,
+//            `table.insert(xs, v)`, `s:sub(i, i)`, `for _, x in ipairs(xs)`, `goto continue` + `::continue::`
+//            for continue, `do return x end` for an early return. The AST stays 0-based: an index renders
+//            +1 (folded into a trailing constant, `xs[i + 1]`, `xs[#xs]`) and an exclusive range end renders
+//            as an inclusive limit (`for i = 0, #xs - 1 do`). Names that are Lua keywords or builtins
+//            (end, local, pairs, table, …) make render throw, so the generator redraws.
 //   One blank line between functions and before main. Main is omitted when it is empty. 4-space indent.
 //   Line numbers: right-aligned number + " | " on every line (blank lines too).
 //
@@ -351,7 +358,9 @@ export function check(prog) {
 
 // ── Rendering ─────────────────────────────────────────────────────────────────────────────────
 const PYL = l => l === 'python' || l === 'gdscript';
-const BRACE = l => !PYL(l);
+// Lua: blocks close with `end` (no braces, no colons), 1-based tables and strings.
+const LUA = l => l === 'lua';
+const BRACE = l => !PYL(l) && !LUA(l);
 const JSL = l => l === 'javascript' || l === 'typescript';
 const SEMI = l => BRACE(l) && l !== 'go';
 // Languages whose if/while conditions sit in brackets.
@@ -374,7 +383,8 @@ const PARAM = {
 function ctx(lang, prog) {
   if (!isLang(lang)) fail(`unknown language: ${lang}`);
   const c = { lang, fns: new Map((prog?.fns || []).map(f => [f.name, f])), lines: [], lineOf: new Map(),
-    depth: 0, frames: [new Map()], mut: new Set(), rebound: new Set(), blankStmt: false, auto: 0, fallback: null };
+    depth: 0, frames: [new Map()], mut: new Set(), rebound: new Set(), blankStmt: false, auto: 0, fallback: null,
+    tail: true, loopLabel: null, labels: [] };
   c.look = n => { for (let i = c.frames.length - 1; i >= 0; i--) if (c.frames[i].has(n)) return c.frames[i].get(n); return c.fallback ? c.fallback(n) : null; };
   return c;
 }
@@ -385,7 +395,7 @@ const wrap = r => (r.p >= P.atom ? r.t : `(${r.t})`);
 
 // bare: 'print' | 'rhs' | 'cmp0' | 'loopEnd' — contexts where C++ size()/Rust len() need no cast
 function rx(c, e, bare) {
-  const L = c.lang, py = PYL(L);
+  const L = c.lang, py = PYL(L) || LUA(L);
   switch (e.k) {
     case 'int': return { t: String(e.v), p: e.v < 0 ? P.neg : P.atom };
     case 'str': return atom(`"${e.v}"`);
@@ -395,6 +405,7 @@ function rx(c, e, bare) {
     case 'len': {
       const n = ident(e.name, L), str = c.look(e.name)?.type === 'str';
       if (JSL(L)) return atom(`${n}.length`);
+      if (LUA(L)) return { t: `#${n}`, p: P.neg };
       if (L === 'java') return atom(`${n}.${str ? 'length' : 'size'}()`);
       if (L === 'go') return atom(`len(${n})`);
       if (L === 'python') return atom(`len(${n})`);
@@ -406,6 +417,7 @@ function rx(c, e, bare) {
     case 'index': {
       const n = ident(e.name, L);
       if (L === 'java') return atom(`${n}.${c.look(e.name)?.type === 'str' ? 'charAt' : 'get'}(${rx(c, e.i).t})`);
+      if (LUA(L)) { const i = luaIdx(c, e.i); return atom(c.look(e.name)?.type === 'str' ? `${n}:sub(${i}, ${i})` : `${n}[${i}]`); }
       if (L !== 'rust') return atom(`${n}[${rx(c, e.i).t}]`);
       const i = rsIdx(c, e.i);
       return c.look(e.name)?.type === 'str' ? { t: `${n}.as_bytes()[${i}] as char`, p: P.cast } : atom(`${n}[${i}]`);
@@ -418,6 +430,7 @@ function rx(c, e, bare) {
     }
     case 'list': {
       const xs = e.items.map(x => rx(c, x).t).join(', ');
+      if (LUA(L)) return atom(`{${xs}}`);
       if (py || JSL(L)) return atom(`[${xs}]`);
       if (L === 'java') return atom(xs ? `new ArrayList<>(List.of(${xs}))` : 'new ArrayList<>()');
       if (L === 'go') return atom(`[]int{${xs}}`);
@@ -425,7 +438,8 @@ function rx(c, e, bare) {
       if (L === 'cpp') return atom(`{${xs}}`);
       return atom(xs ? `vec![${xs}]` : 'Vec::new()');
     }
-    case 'not': { const x = wrap(rx(c, e.x)); return py ? { t: `not ${x}`, p: P.not } : { t: `!${x}`, p: P.neg }; }
+    // Lua's `not` binds tighter than a comparison (as C's `!` does), so `not (a < b)` keeps its brackets.
+    case 'not': { const x = wrap(rx(c, e.x)); return LUA(L) ? { t: `not ${x}`, p: P.neg } : py ? { t: `not ${x}`, p: P.not } : { t: `!${x}`, p: P.neg }; }
     case 'and': case 'or': {
       const p = P[e.k], op = py ? e.k : e.k === 'and' ? '&&' : '||';
       return { p, t: e.xs.map(x => { const r = rx(c, x); return r.p < p || ((x.k === 'and' || x.k === 'or') && x.k !== e.k) ? `(${r.t})` : r.t; }).join(` ${op} `) };
@@ -451,7 +465,8 @@ function rx(c, e, bare) {
           : right ? r.p <= p || (x.k === 'int' && x.v < 0) : r.p < p;
         return w ? `(${r.t})` : r.t;
       };
-      const t = `${side(e.a, false)} ${L === 'python' && op === '/' ? '//' : JSL(L) && eq ? op + '=' : op} ${side(e.b, true)}`;
+      const sym = (L === 'python' || LUA(L)) && op === '/' ? '//' : JSL(L) && eq ? op + '=' : LUA(L) && op === '!=' ? '~=' : op;
+      const t = `${side(e.a, false)} ${sym} ${side(e.b, true)}`;
       // JavaScript numbers are doubles: whole-number division is Math.floor(a / b) (operands are never negative).
       if (JSL(L) && op === '/') return atom(`Math.floor(${t})`);
       return { t, p };
@@ -467,21 +482,76 @@ function rsIdx(c, e) {
   return `${wrap(rx(c, e))} as usize`;
 }
 
+// Lua index: the program's 0-based index plus 1, with the whole-number terms of a `+`/`-` chain folded
+// into one trailing `± k` (`xs[0]` → `xs[1]`, `xs[len - 1]` → `xs[#xs]`, `xs[len - 1 - i]` → `xs[#xs - i]`,
+// `xs[i]` → `xs[i + 1]`). The value read is the same.
+const luaIdx = (c, e) => luaShift(c, e, 1);
+// Lua for-loop limit (inclusive): the program's exclusive end moved one step back (`end - 1` going up,
+// `end + 1` going down), folded the same way.
+const luaLim = (c, e, d) => luaShift(c, e, d);
+function luaShift(c, e, d) {
+  const terms = [];
+  const flat = (x, sign) => {
+    if (x.k === 'bin' && (x.op === '+' || x.op === '-')) { flat(x.a, sign); flat(x.b, x.op === '-' ? -sign : sign); }
+    else terms.push([sign, x]);
+  };
+  flat(e, 1);
+  let k = d;
+  const rest = terms.filter(([sg, x]) => (x.k === 'int' ? ((k += sg * x.v), false) : true));
+  if (!rest.length) return rx(c, E.int(k)).t;
+  if (rest[0][0] < 0) return rx(c, E.bin(d > 0 ? '+' : '-', e, Math.abs(d))).t;
+  let out = rest[0][1];
+  for (const [sg, x] of rest.slice(1)) out = E.bin(sg > 0 ? '+' : '-', out, x);
+  if (k) out = E.bin(k > 0 ? '+' : '-', out, Math.abs(k));
+  return rx(c, out).t;
+}
+
 const cond = (c, e) => { const t = rx(c, e).t; return PAREN.has(c.lang) ? `(${t})` : t; };
 function open(c, header, id) {
-  if (c.lang === 'csharp') { emit(c, header, id); emit(c, '{'); } else emit(c, header + (BRACE(c.lang) ? ' {' : ':'), id);
+  if (LUA(c.lang)) emit(c, header, id); // the header already ends in `then` / `do`
+  else if (c.lang === 'csharp') { emit(c, header, id); emit(c, '{'); } else emit(c, header + (BRACE(c.lang) ? ' {' : ':'), id);
 }
-const close = c => BRACE(c.lang) && emit(c, '}');
-function block(c, stmts, pre = {}) {
+const close = c => (LUA(c.lang) ? emit(c, 'end') : BRACE(c.lang) && emit(c, '}'));
+function block(c, stmts, pre = {}, loop = false) {
   c.frames.push(new Map(Object.entries(pre).map(([n, t]) => [n, { type: t }])));
   c.depth++;
   if (!stmts.length && PYL(c.lang)) emit(c, 'pass');
-  stmts.forEach(s => stmt(c, s));
+  if (LUA(c.lang)) {
+    // Lua has no `continue`: a loop whose body continues gets a `::continue::` label at its end
+    // (numbered when an enclosing loop already has one, since a visible label can't be redeclared).
+    const label = loop && continues(stmts) ? `continue${c.labels.length ? c.labels.length + 1 : ''}` : null;
+    const saved = c.loopLabel;
+    if (loop) { c.loopLabel = label; if (label) c.labels.push(label); }
+    luaSeq(c, stmts);
+    if (label) { emit(c, `::${label}::`); c.labels.pop(); }
+    if (loop) c.loopLabel = saved;
+  } else stmts.forEach(s => stmt(c, s));
   c.depth--; c.frames.pop();
 }
+// Lua: `return` must end its block, so one followed by more statements is written `do return … end`.
+function luaSeq(c, stmts) {
+  stmts.forEach((s, j) => { c.tail = j === stmts.length - 1; stmt(c, s); });
+  c.tail = true;
+}
+// Does a loop body continue (its own loop, not a nested one)?
+const continues = stmts => stmts.some(s => s.k === 'continue'
+  || (s.k === 'if' && [s.then, s.els, ...s.elifs.map(a => a.body)].some(b => b && continues(b))));
+// Names Lua can't use (keywords) or that its code relies on (ipairs, table.insert).
+function luaNames(prog) {
+  const bad = n => LUA_KEYWORDS.has(n) && fail(`${n} is a Lua keyword or a name Lua code needs`);
+  const walk = stmts => stmts.forEach(s => {
+    if (s.name != null) bad(s.name);
+    if (s.v != null) bad(s.v);
+    for (const b of [s.then, s.body, s.els, ...(s.elifs || []).map(a => a.body)]) if (b) walk(b);
+  });
+  prog.fns.forEach(f => { bad(f.name); f.params.forEach(p => bad(p.name)); walk(f.body); });
+  walk(prog.main);
+}
+const LUA_KEYWORDS = new Set(['end', 'local', 'then', 'repeat', 'until', 'function', 'goto', 'elseif', 'ipairs', 'pairs', 'table']);
 
 function rangeHeader(c, s) {
   const L = c.lang, v = ident(s.v, L), k = Math.abs(s.step), up = s.step > 0;
+  if (LUA(L)) return `for ${v} = ${rx(c, s.start).t}, ${luaLim(c, s.end, up ? -1 : 1)}${s.step === 1 ? '' : `, ${s.step}`} do`;
   const a = rx(c, s.start).t, b = rx(c, s.end, up && s.start.k === 'int' && s.start.v >= 0 ? 'loopEnd' : undefined).t;
   if (PYL(L)) {
     const args = s.step === 1 ? (s.start.k === 'int' && s.start.v === 0 ? [b] : [a, b]) : [a, b, s.step];
@@ -505,6 +575,7 @@ function stmt(c, s) {
       let t = s.type || tOf(c, s.value); if (t === 'any') t = 'int';
       c.frames[c.frames.length - 1].set(s.name, { type: t });
       const v = X(s.value, 'rhs'), emptyList = s.value.k === 'list' && !s.value.items.length;
+      if (LUA(L)) return emit(c, `local ${n} = ${v}`, id);
       if (JSL(L)) {
         // const unless the name is reassigned later (or a whole blank line might reassign it)
         const kw = c.rebound.has(s.name) || c.blankStmt ? 'let' : 'const';
@@ -522,13 +593,17 @@ function stmt(c, s) {
     }
     case 'assign': return emit(c, `${n} = ${X(s.value, 'rhs')}${semi}`, id);
     case 'augAssign':
+      // Lua has no compound assignment: `x = x + v`.
+      if (LUA(L)) return emit(c, `${n} = ${X(E.bin(s.op, E.var(s.name), s.value))}`, id);
       if (JSL(L) && s.op === '/') return emit(c, `${n} = ${X(E.bin('/', E.var(s.name), s.value))};`, id);
       return emit(c, `${n} ${L === 'python' && s.op === '/' ? '//' : s.op}= ${X(s.value, 'rhs')}${semi}`, id);
     case 'setIndex':
       if (L === 'java') return emit(c, `${n}.set(${X(s.i)}, ${X(s.value, 'rhs')});`, id);
+      if (LUA(L)) return emit(c, `${n}[${luaIdx(c, s.i)}] = ${X(s.value, 'rhs')}`, id);
       return emit(c, `${n}[${L === 'rust' ? rsIdx(c, s.i) : X(s.i)}] = ${X(s.value, 'rhs')}${semi}`, id);
     case 'append': {
       if (L === 'go') return emit(c, `${n} = append(${n}, ${X(s.value, 'rhs')})`, id);
+      if (LUA(L)) return emit(c, `table.insert(${n}, ${X(s.value, 'rhs')})`, id);
       const m = { python: 'append', gdscript: 'append', csharp: 'Add', cpp: 'push_back', rust: 'push',
         javascript: 'push', typescript: 'push', java: 'add' }[L];
       return emit(c, `${n}.${m}(${X(s.value, 'rhs')})${semi}`, id);
@@ -539,15 +614,26 @@ function stmt(c, s) {
       if (L === 'java') return emit(c, `System.out.println(${r.t});`, id);
       // Go: s[i] is a byte, printed as a number unless turned back into a string
       if (L === 'go') return emit(c, `fmt.Println(${tOf(c, s.value) === 'char' ? `string(${r.t})` : r.t})`, id);
-      const text = PYL(L) ? `print(${r.t})` : L === 'csharp' ? `Console.WriteLine(${r.t});`
+      const text = PYL(L) || LUA(L) ? `print(${r.t})` : L === 'csharp' ? `Console.WriteLine(${r.t});`
         : L === 'cpp' ? `std::cout << ${s.value.k === 'bin' ? `(${r.t})` : r.t} << "\\n";` : `println!("{}", ${r.t});`;
       return emit(c, text, id);
     }
-    case 'return': return emit(c, s.value ? `return ${X(s.value, 'rhs')}${semi}` : `return${semi}`, id);
+    case 'return': {
+      const t = s.value ? `return ${X(s.value, 'rhs')}${semi}` : `return${semi}`;
+      return emit(c, LUA(L) && !c.tail ? `do ${t} end` : t, id);
+    }
     case 'exprStmt': return emit(c, s.value.k === 'blank' ? X(s.value) : `${X(s.value, 'rhs')}${semi}`, id);
-    case 'break': case 'continue': return emit(c, `${s.k}${semi}`, id);
+    case 'break': case 'continue':
+      if (LUA(L) && s.k === 'continue') return emit(c, `goto ${c.loopLabel || 'continue'}`, id);
+      return emit(c, `${s.k}${semi}`, id);
     case 'blank': return emit(c, s.text, id);
     case 'if': {
+      if (LUA(L)) {
+        emit(c, `if ${cond(c, s.cond)} then`, id); block(c, s.then);
+        s.elifs.forEach((a, i) => { emit(c, `elseif ${cond(c, a.cond)} then`, `${id}.elif${i}`); block(c, a.body); });
+        if (s.els) { emit(c, 'else', `${id}.else`); block(c, s.els); }
+        return close(c);
+      }
       open(c, `if ${cond(c, s.cond)}`, id); block(c, s.then);
       const arms = [...s.elifs.map((a, i) => [a.cond, a.body, `${id}.elif${i}`]), ...(s.els ? [[null, s.els, `${id}.else`]] : [])];
       for (const [cnd, b, key] of arms) {
@@ -559,16 +645,17 @@ function stmt(c, s) {
       }
       return close(c);
     }
-    case 'while': open(c, `${L === 'go' ? 'for' : 'while'} ${cond(c, s.cond)}`, id); block(c, s.body); return close(c);
-    case 'forRange': open(c, rangeHeader(c, s), id); block(c, s.body, { [s.v]: 'int' }); return close(c);
+    case 'while': open(c, `${L === 'go' ? 'for' : 'while'} ${cond(c, s.cond)}${LUA(L) ? ' do' : ''}`, id); block(c, s.body, {}, true); return close(c);
+    case 'forRange': open(c, rangeHeader(c, s), id); block(c, s.body, { [s.v]: 'int' }, true); return close(c);
     case 'forEach': {
       const v = ident(s.v, L), xs = ident(s.list, L);
       const head = PYL(L) ? `for ${v} in ${xs}` : L === 'csharp' ? `foreach (int ${v} in ${xs})`
         : L === 'cpp' || L === 'java' ? `for (int ${v} : ${xs})` : JSL(L) ? `for (const ${v} of ${xs})`
         // Go rejects an unused loop variable, so a body that never reads it gets `for range xs`.
         : L === 'go' ? (readsVar(s.body, s.v) ? `for _, ${v} := range ${xs}` : `for range ${xs}`)
+        : LUA(L) ? `for _, ${v} in ipairs(${xs}) do`
         : `for &${v} in ${c.look(s.list)?.param ? '' : '&'}${xs}`;
-      open(c, head, id); block(c, s.body, { [s.v]: 'int' }); return close(c);
+      open(c, head, id); block(c, s.body, { [s.v]: 'int' }, true); return close(c);
     }
     default: fail(`unknown statement: ${s.k}`);
   }
@@ -594,7 +681,7 @@ function fnHeader(c, f) {
   const L = c.lang, name = ident(f.name, L, 'fn'), r = f.returns;
   const ps = f.params.map(p => {
     const pn = ident(p.name, L);
-    if (L === 'javascript') return pn;
+    if (L === 'javascript' || LUA(L)) return pn;
     if (L === 'typescript') return `${pn}: ${TY.typescript[p.type]}`;
     if (L === 'go') return `${pn} ${TY.go[p.type]}`;
     if (L === 'python') return pn;
@@ -602,7 +689,7 @@ function fnHeader(c, f) {
     if (L === 'rust') return `${c.mut.has(p.name) ? 'mut ' : ''}${pn}: ${PARAM.rust[p.type]}`;
     return `${(L === 'cpp' && PARAM.cpp[p.type]) || TY[L][p.type]} ${pn}`;
   }).join(', ');
-  if (L === 'javascript') return `function ${name}(${ps})`;
+  if (L === 'javascript' || LUA(L)) return `${LUA(L) ? 'local ' : ''}function ${name}(${ps})`;
   if (L === 'typescript') return `function ${name}(${ps}): ${TY.typescript[r]}`;
   if (L === 'java') return `static ${TY.java[r]} ${name}(${ps})`;
   if (L === 'go') return `func ${name}(${ps})${r === 'void' ? '' : ` ${TY.go[r]}`}`;
@@ -615,6 +702,7 @@ function fnHeader(c, f) {
 
 export function render(prog, lang, opts = {}) {
   check(prog);
+  if (LUA(lang)) luaNames(prog);
   const c = ctx(lang, prog), L = lang;
   if (L === 'gdscript') { emit(c, 'extends Node'); emit(c, ''); }
   prog.fns.forEach((f, i) => {
@@ -622,7 +710,9 @@ export function render(prog, lang, opts = {}) {
     c.frames = [new Map(f.params.map(p => [p.name, { type: p.type, param: true }]))];
     const fid = f.id ?? `#${++c.auto}`;
     open(c, fnHeader(c, f), fid);
-    c.depth++; if (!f.body.length && PYL(L)) emit(c, 'pass'); f.body.forEach(s => stmt(c, s)); c.depth--;
+    c.depth++; if (!f.body.length && PYL(L)) emit(c, 'pass');
+    if (LUA(L)) luaSeq(c, f.body); else f.body.forEach(s => stmt(c, s));
+    c.depth--;
     close(c);
     if (i < prog.fns.length - 1 || prog.main.length) emit(c, '');
   });
@@ -630,7 +720,7 @@ export function render(prog, lang, opts = {}) {
     setScope(c, prog.main); c.frames = [new Map()];
     const head = { gdscript: 'func _ready() -> void', cpp: 'int main()', rust: 'fn main()', java: 'void main()', go: 'func main()' }[L];
     if (head) { if (L === 'gdscript') emit(c, head + ':', '#main'); else open(c, head, '#main'); c.depth++; }
-    prog.main.forEach(s => stmt(c, s));
+    if (LUA(L)) luaSeq(c, prog.main); else prog.main.forEach(s => stmt(c, s));
     if (head) { c.depth--; close(c); }
   }
   const w = String(c.lines.length).length;
@@ -840,6 +930,9 @@ const KW_SLOT = new Set(['for', 'if', 'while', 'foreach']);
 // Extended mode only: a generic type (`ArrayList<>`, `List<Integer>`, optionally with `()`) or an array
 // type (`number[]`) as one block.
 const LX_EXT_WORD = /^(?:[A-Z][A-Za-z0-9_]*<(?:[A-Z][A-Za-z0-9_]*)?>(?:\(\))?|[A-Za-z_][A-Za-z0-9_]*\[\](?![A-Za-z0-9_]))/;
+// Extended mode only (Lua): a length `#xs` and a method call `s:sub(` are one word; `~=` and a spaced
+// `..` are operators.
+const LX_LUA_WORD = /^#?[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*(?::[A-Za-z_][A-Za-z0-9_]*(?=\())?/;
 function lexLine(text, ext = false) {
   const toks = [];
   let i = 0, sp = false;
@@ -850,6 +943,9 @@ function lexLine(text, ext = false) {
     const xm = ext ? rest.match(LX_EXT_WORD) : null;
     if (xm) { toks.push({ k: 'w', t: xm[0], sp }); i += xm[0].length; sp = false; continue; }
     if (ext && rest.startsWith('=>')) { toks.push({ k: 'w', t: '=>', sp }); i += 2; sp = false; continue; }
+    const lm = ext && (ch === '#' || /^[A-Za-z_][A-Za-z0-9_.]*:[A-Za-z_]/.test(rest)) ? rest.match(LX_LUA_WORD) : null;
+    if (lm && (ch === '#' || lm[0].includes(':'))) { toks.push({ k: 'w', t: lm[0], sp }); i += lm[0].length; sp = false; continue; }
+    if (ext && (rest.startsWith('~=') || (rest.startsWith('.. ') && sp))) { toks.push({ k: 'w', t: rest.slice(0, 2), sp }); i += 2; sp = false; continue; }
     let m = rest.match(LX_WORD);
     // A leading '-' is only a negative literal when it is glued to a digit (binary minus is spaced).
     if (m && m[0].startsWith('-') && !/^-\d/.test(m[0])) m = null;
@@ -999,10 +1095,12 @@ export function blocksFor(text, { distractors = [], count = 0, seed = 1, ext = f
 const OP_FAMILIES = [['+', '-', '*', '/', '%'], ['//', '+', '-', '*', '%'], ['<', '<=', '>', '>=', '==', '!='], ['=', '+=', '-=', '*=', '/=', '%='], ['&&', '||'], ['and', 'or']]; // first family holding the operator wins
 // JavaScript/TypeScript compare with === and !== (lang given, or the line already uses them).
 const JS_FAMILIES = [OP_FAMILIES[0], OP_FAMILIES[1], ['<', '<=', '>', '>=', '===', '!=='], ...OP_FAMILIES.slice(3)];
+// Lua: ~= for "not equal", no compound assignment (`/` stays a decoy: it gives a float there).
+const LUA_FAMILIES = [OP_FAMILIES[0], OP_FAMILIES[1], ['<', '<=', '>', '>=', '==', '~='], ['=', '=='], ['and', 'or']];
 export function decoyTokens(text, lang, { ext = false } = {}) {
   const items = lineTree(text, { ext }) || [];
   const out = [];
-  const fams = JSL(lang) || /===|!==/.test(String(text)) ? JS_FAMILIES : OP_FAMILIES;
+  const fams = LUA(lang) ? LUA_FAMILIES : JSL(lang) || /===|!==/.test(String(text)) ? JS_FAMILIES : OP_FAMILIES;
   const walk = xs => xs.forEach(x => {
     if (x.kids) return walk(x.kids);
     const fam = fams.find(f => f.includes(x.v));
@@ -1040,7 +1138,7 @@ export function serialiseBlocks(tiles, solution, joiner = ' ') {
 // case-insensitive), for building and checking `accepts` lists.
 export const textKey = s => String(s ?? '').replace(/−/g, '-').trim().replace(/\s+/g, ' ').replace(/ ?: ?/g, ':').replace(/ ?, ?/g, ', ').toLowerCase();
 
-const GAP = /(?<=\S) (===|!==|==|!=|<=|>=|&&|\|\||\+=|-=|\*=|\/=|%=|\/\/|[-+*\/%<>=]) (?=\S)/g;
+const GAP = /(?<=\S) (===|!==|==|!=|~=|<=|>=|&&|\|\||\+=|-=|\*=|\/=|%=|\/\/|[-+*\/%<>=]) (?=\S)/g;
 export function spacingVariants(text) {
   const hits = [...String(text).matchAll(GAP)];
   const k = hits.length;
@@ -1076,6 +1174,8 @@ const NOTES = {
     append: 'xs.add(x)', print: 'System.out.println(x)', and: '&&', or: '||', not: '!', elseIf: 'else if', intDiv: '/', equals: '==' },
   go: { range: 'for i := a; i < b; i++ counts from a up to b, stopping before b', len: 'len(xs)',
     append: 'xs = append(xs, x)', print: 'fmt.Println(x)', and: '&&', or: '||', not: '!', elseIf: 'else if', intDiv: '/', equals: '==' },
+  lua: { range: 'for i = a, b counts from a up to b, including b', len: '#xs (#s for a string too)',
+    append: 'table.insert(xs, x)', print: 'print(x)', and: 'and', or: 'or', not: 'not', elseIf: 'elseif', intDiv: '//', equals: '==' },
 };
 export const langNotes = lang => NOTES[lang] || fail(`unknown language: ${lang}`);
 export const rangeText = lang => langNotes(lang).range;

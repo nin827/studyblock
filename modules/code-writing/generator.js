@@ -32,6 +32,13 @@ const DIFFS = ['easy', 'medium', 'hard', 'expert'];
 const LEGACY_LANGS = ['python', 'csharp', 'cpp', 'gdscript', 'rust'];
 const langsFor = lang => (LEGACY_LANGS.includes(lang) || !LANG_IDS.includes(lang) ? LEGACY_LANGS : [...LEGACY_LANGS, lang]);
 const isJs = lang => lang === 'javascript' || lang === 'typescript';
+// Lua (added after Go): 1-based tables and strings, inclusive for-loop limits. Templates where the
+// faithful 0-based rendering would read badly (`for i = 1, ___ - 1 do`, `xs[pos + 1]`) set `p.lua` and
+// build an equivalent 1-based program instead; their other languages never see `p.lua`, so they keep
+// their questions. Lua, like JavaScript, reads `nil` past the end of a table instead of failing.
+const isLua = lang => lang === 'lua';
+const nilReads = lang => isJs(lang) || isLua(lang);
+const pastEndText = lang => (isLua(lang) ? 'Lua gives `nil` there instead of an error' : 'JavaScript gives `undefined` there instead of an error');
 
 // ── running ───────────────────────────────────────────────────────────────────────────────────
 
@@ -163,7 +170,7 @@ function pickOptions(rng, m, correct, pool, spec, renderOpt, lang) {
   for (const o of shuffled) {
     if (chosen.length === 4) break;
     if (passes(o)) continue;
-    if (isJs(lang) && readsOut(o)) continue;
+    if (nilReads(lang) && readsOut(o)) continue;
     const r = LANGS.map(l => renderOpt(o, l));
     if (r.some((s, i) => keys[i].has(s))) continue;
     // Two wrong options that say the same thing (`== M` and `not (!= M)`, `x > c` and `c < x`): keep the first.
@@ -183,7 +190,7 @@ function whyWrong(m, opt, spec, lang, show) {
   // C++ doesn't bounds-check std::string/vector [], so an index error there is a wrong result, not a crash.
   // JavaScript gives `undefined` for a position outside an array or string, also without an error.
   const errText = r => (lang === 'cpp' && r.index ? 'reads past the end (C++ does not check this, so the result is wrong)'
-    : isJs(lang) && r.index ? 'reads past the end (JavaScript gives `undefined` there instead of an error, so the result is wrong)' : 'causes an error');
+    : nilReads(lang) && r.index ? `reads past the end (${pastEndText(lang)}, so the result is wrong)` : 'causes an error');
   const prog = buildWith(m, opt);
   if (!prog) return 'does not work here';
   if (spec.tests) {
@@ -256,6 +263,7 @@ const vn = (name, lang) => ident(name, lang);
 const callText = (prog, fn, args, lang) => renderExpr(E.call(fn, args.map(a => (typeof a === 'string' ? E.str(a) : E.int(a)))), lang, { program: prog });
 const intDivNote = lang => (isJs(lang)
   ? `In JavaScript ${tk('/')} gives a decimal, so ${tk('Math.floor(a / b)')} is used for whole-number division: it drops the remainder. ${tk('%')} gives the remainder.`
+  : isLua(lang) ? `In Lua ${tk('/')} always gives a decimal, so ${tk('//')} is used for whole-number division: it drops the remainder. ${tk('%')} gives the remainder.`
   : `${tk(langNotes(lang).intDiv)} between whole numbers is whole-number division: it drops the remainder. ${tk('%')} gives the remainder.`);
 // "a / b" as whole-number division in this language's words (JavaScript wraps it in Math.floor).
 const divText = (a, b, lang) => (isJs(lang) ? `Math.floor(${a} / ${b})` : `${a} ${langNotes(lang).intDiv} ${b}`);
@@ -663,29 +671,30 @@ function condElif(rng, lang) {
 // t = 0; for i in range(S, ___) or range(___, E): t += i | t += K; print(t)
 MAKE.loopRange = (p, X) => program([], [
   S.decl(p.t, 0),
-  S.forRange(p.i, p.blankEnd ? p.S : X, p.blankEnd ? X : p.E, 1, [S.augAssign(p.t, '+', p.addI ? V(p.i) : E.int(p.K))]),
+  S.forRange(p.i, p.blankEnd ? p.S : X, p.blankEnd ? (p.lua ? E.bin('+', X, 1) : X) : p.E, 1, [S.augAssign(p.t, '+', p.addI ? V(p.i) : E.int(p.K))]),
   S.print(V(p.t)),
 ]);
 function loopRange(rng, lang) {
   const t = rng.pick(COUNTERS), i = rng.pick(['i', 'k', 'n']), blankEnd = rng.next() < 0.6, addI = rng.next() < 0.5;
   const St = rng.int(1, 6), K = rng.int(2, 9), len = rng.int(2, 8);
-  const En = St + len, ans = blankEnd ? En : St;
+  const En = St + len, lua = isLua(lang), ans = blankEnd ? (lua ? En - 1 : En) : St;
   const out = addI ? (St + En - 1) * len / 2 : K * len;
-  const p = { t, i, S: St, E: En, K, blankEnd, addI };
+  const p = { t, i, S: St, E: En, K, blankEnd, addI, ...(lua ? { lua } : {}) };
   const m = { t: 'loopRange', p };
   const prog = MAKE.loopRange(p, bl());
   const lo = blankEnd ? St - 10 : -10, hi = blankEnd ? En + 40 : En + 10;
   return numberQ({ m, solution: ans, lo, hi, spec: { out: [String(out)] }, lang,
     prompt: `Fill in the blank ${tk(BLANK)} with a whole number so that this program prints ${tk(out)}.\n\n${code(prog, lang)}`,
-    explanation: `A range loop stops before its end value: ${rangeText(lang)}. ` +
+    explanation: (lua ? `A Lua ${tk('for')} loop includes its limit: ${rangeText(lang)}. ` : `A range loop stops before its end value: ${rangeText(lang)}. `) +
       `With the blank as **${ans}**, ${tk(vn(i, lang))} takes ${len} values from ${St} to ${En - 1}, and ${addI ? `${St} + … + ${En - 1}` : `${len} × ${K}`} = ${out}.`,
     hints: [
-      `The blank is the loop's ${blankEnd ? 'end' : 'start'} value. Remember: ${rangeText(lang)}.`,
+      `The blank is the loop's ${blankEnd ? (lua ? 'limit (last)' : 'end') : 'start'} value. Remember: ${rangeText(lang)}.`,
       addI
         ? (blankEnd ? `Each pass adds ${tk(vn(i, lang))} to ${tk(vn(t, lang))}. Add ${St} + ${St + 1} + ${St + 2} + … and stop when the total reaches ${out}.`
           : `Each pass adds ${tk(vn(i, lang))} to ${tk(vn(t, lang))}, and the last value is ${En - 1}. Add ${En - 1} + ${En - 2} + … backwards until the total reaches ${out}.`)
         : `Each pass adds ${K}, so the loop must run ${out} ÷ ${K} times.`,
-      blankEnd ? `The end value is one more than the last value of ${tk(vn(i, lang))} that was used, because the range stops before its end.`
+      blankEnd ? (lua ? `The limit is the last value of ${tk(vn(i, lang))} that is used, because a Lua ${tk('for')} loop includes its limit.`
+        : `The end value is one more than the last value of ${tk(vn(i, lang))} that was used, because the range stops before its end.`)
         : addI ? `The start is the first value of ${tk(vn(i, lang))} that is used: the last (smallest) number you added.`
           : `The start is the first value of ${tk(vn(i, lang))} that is used: ${En} minus the number of passes.`,
     ] });
@@ -742,21 +751,24 @@ function loopMultiples(rng, lang) {
 
 // for i in range(S, ___, K): total += i   → smallest end
 MAKE.loopStepEnd = (p, X) => program([], [
-  S.decl(p.t, 0), S.forRange(p.i, p.S, X, p.K, [S.augAssign(p.t, '+', V(p.i))]), S.print(V(p.t)),
+  S.decl(p.t, 0), S.forRange(p.i, p.S, p.lua ? E.bin('+', X, 1) : X, p.K, [S.augAssign(p.t, '+', V(p.i))]), S.print(V(p.t)),
 ]);
 function loopStepEnd(rng, lang) {
   const t = rng.pick(COUNTERS), i = rng.pick(['i', 'k', 'n']);
   const St = rng.int(1, 6), K = rng.int(2, 5), cnt = rng.int(2, 6);
-  const last = St + (cnt - 1) * K, ans = last + 1;
+  const lua = isLua(lang), last = St + (cnt - 1) * K, ans = lua ? last : last + 1;
   const vals = Array.from({ length: cnt }, (_, j) => St + j * K), out = vals.reduce((a, b) => a + b, 0);
-  const p = { t, i, S: St, K };
+  const p = { t, i, S: St, K, ...(lua ? { lua } : {}) };
   const m = { t: 'loopStepEnd', p };
   return numberQ({ m, solution: ans, smallest: true, floor: 0, spec: { out: [String(out)] }, lang,
     prompt: `What is the **smallest** whole number (0 or more) that can fill the blank ${tk(BLANK)} so that this program prints ${tk(out)}?\n\n${code(MAKE.loopStepEnd(p, bl()), lang)}`,
-    explanation: `${tk(vn(i, lang))} counts up by ${K}: ${vals.join(', ')} add up to ${out}. The range stops before its end (${rangeText(lang)}), so the end must be more than ${last}; the smallest is **${ans}**.`,
+    explanation: lua
+      ? `${tk(vn(i, lang))} counts up by ${K}: ${vals.join(', ')} add up to ${out}. A Lua ${tk('for')} loop includes its limit (${rangeText(lang)}) and stops before going past it, so the limit must be at least ${last} and below ${last + K}; the smallest is **${ans}**.`
+      : `${tk(vn(i, lang))} counts up by ${K}: ${vals.join(', ')} add up to ${out}. The range stops before its end (${rangeText(lang)}), so the end must be more than ${last}; the smallest is **${ans}**.`,
     hints: [
-      `${tk(vn(i, lang))} starts at ${St} and goes up by ${K} each pass: ${St}, ${St + K}, ${St + 2 * K}, … Add them up until the total is ${out}.`,
-      `The loop must stop right after the last value you added. ${rangeText(lang)}, so the end must be bigger than that value. Which is the smallest such end?`,
+      `${tk(vn(i, lang))} starts at ${St} and goes up by ${K} each pass: ${lua ? vals.slice(0, Math.min(3, cnt - 1)).join(', ') : `${St}, ${St + K}, ${St + 2 * K}`}, … Add them up until the total is ${out}.`,
+      lua ? `The loop must stop right after the last value you added. ${rangeText(lang)}, so the limit must be at least that value. Which is the smallest such limit?`
+        : `The loop must stop right after the last value you added. ${rangeText(lang)}, so the end must be bigger than that value. Which is the smallest such end?`,
     ] });
 }
 
@@ -788,10 +800,12 @@ function whileLimit(rng, lang) {
 
 // nested loops count
 MAKE.nested = (p, X) => {
-  const inner = p.shape === 0 ? S.forRange(p.j, 0, X, 1, [S.augAssign(p.c, '+', 1)])
-    : p.shape === 1 ? S.forRange(p.j, V(p.i), X, 1, [S.augAssign(p.c, '+', 1)])
-      : S.forRange(p.j, 0, V(p.i), 1, [S.augAssign(p.c, '+', 1)]);
-  return program([], [S.decl(p.c, 0), S.forRange(p.i, 0, p.shape === 2 ? X : p.A, 1, [inner]), S.print(V(p.c))]);
+  // (Lua) the same counts with loops from 1 to an inclusive limit: `for j = 1, ___ do`
+  const o = p.lua ? 1 : 0, lim = e => (p.lua ? E.bin('+', e, 1) : e);
+  const inner = p.shape === 0 ? S.forRange(p.j, o, lim(X), 1, [S.augAssign(p.c, '+', 1)])
+    : p.shape === 1 ? S.forRange(p.j, V(p.i), lim(X), 1, [S.augAssign(p.c, '+', 1)])
+      : S.forRange(p.j, o, V(p.i), 1, [S.augAssign(p.c, '+', 1)]);
+  return program([], [S.decl(p.c, 0), S.forRange(p.i, o, lim(p.shape === 2 ? X : E.int(p.A)), 1, [inner]), S.print(V(p.c))]);
 };
 function nested(rng, lang) {
   const c = rng.pick(['count', 'pairs', 'cells', 'tally']), [i, j] = rng.pick([['i', 'j'], ['row', 'col'], ['x', 'y'], ['a', 'b']]);
@@ -807,18 +821,22 @@ function nested(rng, lang) {
     ans = rng.int(3, 9);
     const runs = Array.from({ length: ans }, (_, k) => k);
     out = runs.reduce((x, y) => x + y, 0);
-    how = `The inner loop runs ${tk(vn(i, lang))} times on each pass: ${runs.join(' + ')} = ${out} when the outer end is **${ans}**.`;
+    how = isLua(lang) ? `The inner loop runs ${tk(vn(i, lang))} − 1 times on each pass: ${runs.join(' + ')} = ${out} when the outer limit is **${ans}**.`
+      : `The inner loop runs ${tk(vn(i, lang))} times on each pass: ${runs.join(' + ')} = ${out} when the outer end is **${ans}**.`;
   }
-  const p = { c, i, j, shape, A };
+  const lua = isLua(lang);
+  const p = { c, i, j, shape, A, ...(lua ? { lua } : {}) };
   const m = { t: 'nested', p };
   return numberQ({ m, solution: ans, lo: -5, hi: 60, spec: { out: [String(out)] }, lang,
     prompt: `Fill in the blank ${tk(BLANK)} with a whole number so that this program prints ${tk(out)}.\n\n${code(MAKE.nested(p, bl()), lang)}`,
     explanation: `${how} (${rangeText(lang)}.)`,
     hints: [
-      `Count how many times ${tk(`${vn(c, lang)} += 1`)} runs in total: that is ${out}. Remember: ${rangeText(lang)}.`,
-      shape === 0 ? `The outer loop runs ${A} times (${tk(vn(i, lang))} = 0 to ${A - 1}), and the inner loop runs the same number of times on every pass. So ${A} × (inner passes) = ${out}.`
-        : shape === 1 ? `The outer loop runs ${A} times (${tk(vn(i, lang))} = 0 to ${A - 1}). The inner loop starts at ${tk(vn(i, lang))}, so it runs one time fewer on each pass. For an end E it runs E + (E − 1) + … (${A} terms); try values of E until the sum is ${out}.`
-          : `The inner loop runs ${tk(vn(i, lang))} times on each pass: 0, then 1, then 2, … Add 0 + 1 + 2 + 3 + … and count how many passes it takes to reach ${out}.`,
+      `Count how many times ${tk(lua ? `${vn(c, lang)} = ${vn(c, lang)} + 1` : `${vn(c, lang)} += 1`)} runs in total: that is ${out}. Remember: ${rangeText(lang)}.`,
+      shape === 0 ? `The outer loop runs ${A} times (${tk(vn(i, lang))} = ${lua ? `1 to ${A}` : `0 to ${A - 1}`}), and the inner loop runs the same number of times on every pass. So ${A} × (inner passes) = ${out}.`
+        : shape === 1 ? (lua ? `The outer loop runs ${A} times (${tk(vn(i, lang))} = 1 to ${A}). The inner loop starts at ${tk(vn(i, lang))}, so it runs one time fewer on each pass. For a limit E it runs E + (E − 1) + … (${A} terms); try values of E until the sum is ${out}.`
+          : `The outer loop runs ${A} times (${tk(vn(i, lang))} = 0 to ${A - 1}). The inner loop starts at ${tk(vn(i, lang))}, so it runs one time fewer on each pass. For an end E it runs E + (E − 1) + … (${A} terms); try values of E until the sum is ${out}.`)
+          : lua ? `The inner loop runs ${tk(vn(i, lang))} − 1 times on each pass: 0, then 1, then 2, … Add 0 + 1 + 2 + 3 + … and count how many passes it takes to reach ${out}.`
+            : `The inner loop runs ${tk(vn(i, lang))} times on each pass: 0, then 1, then 2, … Add 0 + 1 + 2 + 3 + … and count how many passes it takes to reach ${out}.`,
     ] });
 }
 
@@ -834,7 +852,8 @@ function distinctInts(rng, n, lo, hi) {
 
 // xs = [...]; pos = ___; print(xs[pos])   /   word = "..."; pos = ___; print(word[pos])
 MAKE.indexPick = (p, X) => program([], [
-  S.decl(p.xs, p.word ? E.str(p.word) : E.list(p.items)), S.decl(p.pos, X, 'int'), S.print(E.index(p.xs, V(p.pos))),
+  S.decl(p.xs, p.word ? E.str(p.word) : E.list(p.items)), S.decl(p.pos, X, 'int'),
+  S.print(E.index(p.xs, p.lua ? E.bin('-', V(p.pos), 1) : V(p.pos))),
 ]);
 const WORDS = ['planet', 'garden', 'rocket', 'silver', 'window', 'market', 'castle', 'pencil', 'island', 'jungle', 'forest', 'bridge', 'candle', 'orange', 'blanket', 'monkey', 'tunnel', 'dragon'];
 function indexPick(rng, lang) {
@@ -852,11 +871,23 @@ function indexPick(rng, lang) {
     p = { xs: rng.pick(LISTS), items, pos };
     extra = `Counting from 0, ${out} is at position **${ans}**.`;
   }
+  const lua = isLua(lang);
+  if (lua) {
+    // Lua counts from 1: the blank is the 1-based position.
+    p.lua = true; ans += 1;
+    extra = word ? `${tk(`"${p.word}"`)} has ${p.word.length} letters at positions 1 to ${p.word.length}; ${tk(out)} is at position **${ans}**.`
+      : `Counting from 1, ${out} is at position **${ans}**.`;
+  }
   const m = { t: 'indexPick', p };
   return numberQ({ m, solution: ans, lo: -10, hi: 30, spec: { out: [String(out)] }, lang,
     prompt: `Fill in the blank ${tk(BLANK)} with a whole number so that this program prints ${tk(out)}.\n\n${code(MAKE.indexPick(p, bl()), lang)}`,
-    explanation: `Positions (indexes) start at 0, not 1. ${extra}`,
-    hints: [
+    explanation: lua ? `In Lua, positions (indexes) start at 1, not 0. ${word ? `${tk(`${vn(p.xs, lang)}:sub(${vn(pos, lang)}, ${vn(pos, lang)})`)} is the letter at that position. ` : ''}${extra}`
+      : `Positions (indexes) start at 0, not 1. ${extra}`,
+    hints: lua ? [
+      `In Lua, positions (indexes) start at 1: the first ${word ? 'letter' : 'item'} is at position 1, the second at 2, and so on.`,
+      word ? `Find ${tk(out)} in ${tk(`"${p.word}"`)} and count along from the first letter. That count is its position.`
+        : `Find ${out} in the list and count along from the first item. That count is its position.`,
+    ] : [
       `Positions (indexes) start at 0: the first ${word ? 'letter' : 'item'} is at position 0, the second at 1, and so on.`,
       word ? `Find ${tk(out)} in ${tk(`"${p.word}"`)} and count how many letters come before it. That count is its position.`
         : `Find ${out} in the list and count how many items come before it. That count is its position.`,
@@ -888,14 +919,15 @@ function listFnChoice(rng, lang) {
   return choiceQ({ rng, m, lang, correct, pool: exprs.filter((_, i) => i !== g), spec: { tests }, renderOpt,
     prompt: `${tk(fnName(goal.fn, lang))} should return ${goal.words} of any list ${tk(vn(xs, lang))} (lists have at least 3 items). ` +
       `For example, it returns ${tests[0].expect} for a list holding ${lists[0].join(', ')}, and ${tests[1].expect} for ${lists[1].join(', ')}. Which expression fills the blank ${tk(BLANK)}?\n\n${code(prog, lang)}`,
-    explain: (opts, ci) => `Indexes run from 0 to length − 1 (length is ${tk(renderExpr(E.len(xs), lang, { program: prog, fn: goal.fn }))}). ${tk(renderOpt(opts[ci], lang))} works for every length. ` +
+    explain: (opts, ci) => `Indexes run from ${isLua(lang) ? '1 to the length' : '0 to length − 1'} (length is ${tk(renderExpr(E.len(xs), lang, { program: prog, fn: goal.fn }))}). ${tk(renderOpt(opts[ci], lang))} works for every length. ` +
       opts.filter((_, i) => i !== ci).map(o => {
         const pr = buildWith(m, o), bad = tests.find(t => { const r = exec(pr, t); return !r.ok || r.returned !== t.expect; });
         const r = exec(pr, bad);
         return `${tk(renderOpt(o, lang))} ${r.ok ? `gives ${r.returned}` : 'goes past the end'} for ${show(bad)}.`;
       }).join(' '),
     hints: [
-      `Indexes run from 0 to length − 1, so the first item is at 0 and the last is at length − 1. In this language the length of a list is written like ${tk(langNotes(lang).len.split(' (')[0].replace('xs', 'list'))}.`,
+      isLua(lang) ? `Lua indexes run from 1 to the length, so the first item is at 1 and the last is at the length. In Lua the length of a list is written like ${tk('#list')}.`
+        : `Indexes run from 0 to length − 1, so the first item is at 0 and the last is at length − 1. In this language the length of a list is written like ${tk(langNotes(lang).len.split(' (')[0].replace('xs', 'list'))}.`,
       `The answer must work for lists of any length, so test each option on both examples: ${lists[0].length} items (${lists[0].join(', ')}) and ${lists[1].length} items (${lists[1].join(', ')}). An option that only fits one length is wrong.`,
     ] });
 }
@@ -935,22 +967,25 @@ function appendLine(rng, lang) {
 // Two-part: total/count over range(___, len(xs))
 MAKE.suffixSum = (p, X) => program([], [
   S.decl(p.xs, E.list(p.items)), S.decl(p.t, 0), S.decl(p.c, 0),
-  S.forRange(p.i, X, E.len(p.xs), 1, [S.augAssign(p.t, '+', E.index(p.xs, V(p.i))), S.augAssign(p.c, '+', 1)]),
+  S.forRange(p.i, X, p.lua ? E.bin('+', E.len(p.xs), 1) : E.len(p.xs), 1,
+    [S.augAssign(p.t, '+', E.index(p.xs, p.lua ? E.bin('-', V(p.i), 1) : V(p.i))), S.augAssign(p.c, '+', 1)]),
   S.print(V(p.t)), S.print(V(p.c)),
 ]);
 function suffixSum(rng, lang) {
   const xs = rng.pick(LISTS), t = rng.pick(['total', 'sum_all', 'tally']), c = rng.pick(['count', 'used', 'taken']), i = rng.pick(['i', 'k', 'pos']);
   const items = Array.from({ length: rng.int(5, 7) }, () => rng.int(1, 30));
-  const ans = rng.int(1, items.length - 2), used = items.slice(ans);
+  const ans0 = rng.int(1, items.length - 2), used = items.slice(ans0);
   const total = used.reduce((a, b) => a + b, 0);
-  const p = { xs, t, c, i, items };
+  const lua = isLua(lang), ans = lua ? ans0 + 1 : ans0;
+  const p = { xs, t, c, i, items, ...(lua ? { lua } : {}) };
   const m = { t: 'suffixSum', p };
+  const from = lua ? 'positions start at 1, and the loop includes' : 'positions start at 0, and the loop stops before';
   return blankOutputQ({ m, solution: ans, lo: -5, hi: 20, spec: { out: [String(total)] }, outLine: 1, outAnswer: used.length, lang,
     prompt: `The first line this program prints is ${tk(total)}.\n\n${code(MAKE.suffixSum(p, bl()), lang)}`,
     askBlank: `Which whole number fills the blank ${tk(BLANK)}?`,
     askOut: 'What does the second line print?',
-    explanation: `Starting at position **${ans}** adds ${used.join(' + ')} = ${total} (positions start at 0, and the loop stops before ${tk(renderExpr(E.len(xs), lang, { program: MAKE.suffixSum(p, bl()) }))}). That is ${used.length} items, so the second line is **${used.length}**.`,
-    hintBlank: `The loop adds every item from position ${tk(BLANK)} up to the end of ${tk(vn(xs, lang))} (positions start at 0, and ${rangeText(lang)}). ` +
+    explanation: `Starting at position **${ans}** adds ${used.join(' + ')} = ${total} (${from} ${tk(renderExpr(E.len(xs), lang, { program: MAKE.suffixSum(p, bl()) }))}). That is ${used.length} items, so the second line is **${used.length}**.`,
+    hintBlank: `The loop adds every item from position ${tk(BLANK)} up to the end of ${tk(vn(xs, lang))} (positions start at ${lua ? 1 : 0}, and ${rangeText(lang)}). ` +
       `Add the items from the end backwards: ${items[items.length - 1]} + ${items[items.length - 2]} + … until the total is ${total}. The blank is the position of the last item you added.`,
     hintOut: `${tk(vn(c, lang))} goes up by 1 for each item the loop adds. The list has ${items.length} items; count the positions from the blank up to the last one.` });
 }
@@ -958,7 +993,7 @@ function suffixSum(rng, lang) {
 // def count_of(word: str) -> int: count letters, choose the condition
 MAKE.countLetter = (p, X) => program([S.fn(p.fn, [{ name: p.w, type: 'str' }], [
   S.decl(p.c, 0),
-  S.forRange(p.i, 0, E.len(p.w), 1, [S.if(X, [S.augAssign(p.c, '+', 1)])]),
+  S.forRange(p.i, p.lua ? 1 : 0, p.lua ? E.bin('+', E.len(p.w), 1) : E.len(p.w), 1, [S.if(X, [S.augAssign(p.c, '+', 1)])]),
   S.return(V(p.c)),
 ], 'int')], []);
 const LETTER_WORDS = {
@@ -970,12 +1005,13 @@ const LETTER_WORDS = {
 function countLetter(rng, lang) {
   const ch = rng.pick(Object.keys(LETTER_WORDS)), ws = rng.shuffle(LETTER_WORDS[ch]).slice(0, 2);
   const fn = rng.pick(['count_of', 'letter_count', 'how_many']), w = rng.pick(['word', 'text']), c = rng.pick(['count', 'found', 'hits']), i = rng.pick(['i', 'k', 'pos']);
-  const W = w, I = V(i), at = x => E.index(W, x);
+  // (Lua) the loop runs i = 1 … #word, so the 0-based position is i − 1: `word:sub(i, i)`
+  const lua = isLua(lang), W = w, I = lua ? E.bin('-', V(i), 1) : V(i), at = x => E.index(W, x);
   const correct = E.bin('==', at(I), E.str(ch));
   const pool = [E.bin('!=', at(I), E.str(ch)), E.bin('==', at(0), E.str(ch)), E.bin('==', at(E.bin('+', I, 1)), E.str(ch)),
     E.bin('==', at(E.bin('-', E.len(W), 1)), E.str(ch)), E.bin('==', at(I), at(0))];
   const tests = ws.map(x => ({ entry: fn, args: [x], expect: [...x].filter(y => y === ch).length }));
-  const p = { fn, w, c, i };
+  const p = { fn, w, c, i, ...(lua ? { lua } : {}) };
   const m = { t: 'countLetter', p };
   const prog = MAKE.countLetter(p, bl());
   const renderOpt = (o, l) => renderExpr(o, l, { program: prog, fn });
@@ -985,7 +1021,7 @@ function countLetter(rng, lang) {
     explain: (opts, ci) => `The loop visits every position ${tk(vn(i, lang))}, so the check must look at the letter at that position: ${tk(renderOpt(opts[ci], lang))}. ` +
       opts.filter((_, j) => j !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { tests }, lang, showCall(prog, fn, lang))}.`).join(' '),
     hints: [
-      `The loop visits every position ${tk(vn(i, lang))} of ${tk(vn(w, lang))}, from 0 to length − 1. The condition decides whether that pass counts.`,
+      `The loop visits every position ${tk(vn(i, lang))} of ${tk(vn(w, lang))}, from ${lua ? `1 to ${tk(`#${vn(w, lang)}`)}` : '0 to length − 1'}. The condition decides whether that pass counts.`,
       `${tk(`"${ws[0]}"`)} has the letter ${tk(ch)} ${tests[0].expect} times. For each option, ask which positions of that word it is true at, and count them.`,
     ] });
 }
@@ -1017,17 +1053,18 @@ function fnConst(rng, lang, difficulty) {
 
 // def f(n): total = 0; for i in range(0, n): total += ___; return total; print(f(A))
 MAKE.fnLoopConst = (p, X) => program([S.fn(p.fn, [p.par], [
-  S.decl(p.t, p.start), S.forRange(p.i, 0, V(p.par), 1, [S.augAssign(p.t, '+', X)]), S.return(V(p.t)),
+  S.decl(p.t, p.start), S.forRange(p.i, p.lua ? 1 : 0, p.lua ? E.bin('+', V(p.par), 1) : V(p.par), 1, [S.augAssign(p.t, '+', X)]), S.return(V(p.t)),
 ], 'int')], [S.print(E.call(p.fn, [p.A]))]);
 function fnLoopConst(rng, lang) {
   const [fn, par] = rng.pick([['cost_of', 'tickets'], ['pay_for', 'hours'], ['score_of', 'levels'], ['seats_for', 'rows']]);
   const t = rng.pick(['total', 'sum_all', 'amount']), i = rng.pick(['i', 'k']);
   const start = rng.pick([0, 0, rng.int(1, 20)]), A = rng.int(2, 9), ans = rng.int(2, 15), out = start + A * ans;
-  const p = { fn, par, t, i, start, A };
+  const lua = isLua(lang);
+  const p = { fn, par, t, i, start, A, ...(lua ? { lua } : {}) };
   const m = { t: 'fnLoopConst', p };
   return numberQ({ m, solution: ans, lo: -60, hi: 200, spec: { out: [String(out)] }, lang,
     prompt: `Fill in the blank ${tk(BLANK)} with a whole number so that this program prints ${tk(out)}.\n\n${code(MAKE.fnLoopConst(p, bl()), lang)}`,
-    explanation: `The loop body runs ${A} times (once for each value from 0 to ${A - 1}). ${start} + ${A} × ${tk(BLANK)} = ${out}, so the blank is **${ans}**.`,
+    explanation: `The loop body runs ${A} times (once for each value from ${lua ? `1 to ${A}` : `0 to ${A - 1}`}). ${start} + ${A} × ${tk(BLANK)} = ${out}, so the blank is **${ans}**.`,
     hints: [
       `The call passes ${A} as ${tk(vn(par, lang))}, so the loop runs ${A} times (${rangeText(lang)}). ${tk(vn(t, lang))} starts at ${start}.`,
       `So ${start} + ${A} × ${tk(BLANK)} = ${out}.${start ? ` Take away the ${start} first: ${A} × ${tk(BLANK)} must be ${out - start}.` : ''} Then divide by ${A}.`,
@@ -1148,10 +1185,10 @@ function fnBodyLine(rng, lang) {
   const words = goal.words.replace(new RegExp('`' + par + '`', 'g'), tk(vn(par, lang)));
   return choiceQ({ rng, m, lang, correct: goal.st, pool, spec: { tests }, renderOpt,
     prompt: `${tk(fnName(goal.fn, lang))} should return ${words}. For example: ${examplesText(full, goal.fn, tests, lang)}. Which line fills the blank ${tk(BLANK)}?\n\n${codeLineBlank(full, lang, 'fill')}`,
-    explain: (opts, ci) => `${tk(vn(i, lang))} runs from 1 to ${tk(vn(par, lang))} (the end is ${tk(vn(par, lang))} + 1 because ${rangeText(lang)}), and ${tk(vn(t, lang))} starts at ${goal.init}. ${tk(renderOpt(opts[ci], lang))} builds the right result. ` +
+    explain: (opts, ci) => `${tk(vn(i, lang))} runs from 1 to ${tk(vn(par, lang))} (${endPlusOne(par, lang)}), and ${tk(vn(t, lang))} starts at ${goal.init}. ${tk(renderOpt(opts[ci], lang))} builds the right result. ` +
       opts.filter((_, k) => k !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { tests }, lang, showCall(full, goal.fn, lang))}.`).join(' '),
     hints: [
-      `${tk(vn(i, lang))} runs from 1 to ${tk(vn(par, lang))} (the end is ${tk(vn(par, lang))} + 1 because ${rangeText(lang)}), and ${tk(vn(t, lang))} starts at ${goal.init}.`,
+      `${tk(vn(i, lang))} runs from 1 to ${tk(vn(par, lang))} (${endPlusOne(par, lang)}), and ${tk(vn(t, lang))} starts at ${goal.init}.`,
       `Trace ${tk(callText(full, goal.fn, [a], lang))}, which should return ${tests[0].expect}: for each option, write down ${tk(vn(t, lang))} after ${tk(vn(i, lang))} = 1, 2, 3, … and see which one ends on ${tests[0].expect}.`,
     ] });
 }
@@ -1200,6 +1237,8 @@ function multiQ({ rng, m, lang, prompt, explanation, parts }) {
   };
 }
 const divOp = lang => langNotes(lang).intDiv;
+// Why a loop to `n` is written with an end of n + 1 (Lua's limit is n itself).
+const endPlusOne = (par, lang) => (isLua(lang) ? rangeText(lang) : `the end is ${tk(vn(par, lang))} + 1 because ${rangeText(lang)}`);
 
 // ── Expressions (expert) ──────────────────────────────────────────────────────────────────────
 
@@ -1387,7 +1426,7 @@ function condZones(rng, lang) {
 MAKE.nestedBreak = (p, X) => {
   const ij = () => E.bin(p.op, V(p.i), V(p.j));
   return program([], [S.decl(p.c, 0), S.decl(p.last, 0),
-    S.forRange(p.i, 1, X, 1, [S.forRange(p.j, E.bin('+', V(p.i), 1), p.N, 1, [
+    S.forRange(p.i, 1, p.lua ? E.bin('+', X, 1) : X, 1, [S.forRange(p.j, E.bin('+', V(p.i), 1), p.N, 1, [
       S.if(E.bin('>', ij(), p.LIM), [S.break()]), S.augAssign(p.c, '+', 1), S.assign(p.last, ij())])]),
     S.print(V(p.c)), S.print(V(p.last))]);
 };
@@ -1400,24 +1439,25 @@ function nestedBreak(rng, lang) {
   const cands = [];
   for (let a = 2; a <= N - 2; a++) if (row(a - 1) >= 1 && row(a) >= 1) cands.push(a);
   if (!cands.length) throw new Error('nestedBreak: no candidates');
-  const ans = rng.pick(cands);
-  const rows = Array.from({ length: ans - 1 }, (_, k) => row(k + 1)), total = rows.reduce((a, b) => a + b, 0);
-  const li = ans - 1, lj = li + rows[li - 1], lastVal = f(li, lj);
-  const p = { c, last, i, j, op, N, LIM };
+  const end = rng.pick(cands), lua = isLua(lang), ans = lua ? end - 1 : end;
+  const rows = Array.from({ length: end - 1 }, (_, k) => row(k + 1)), total = rows.reduce((a, b) => a + b, 0);
+  const li = end - 1, lj = li + rows[li - 1], lastVal = f(li, lj);
+  const p = { c, last, i, j, op, N, LIM, ...(lua ? { lua } : {}) };
   const m = { t: 'nestedBreak', p };
   const prog = MAKE.nestedBreak(p, bl());
   const I = tk(vn(i, lang)), J = tk(vn(j, lang)), sym = op === '*' ? '×' : '+';
   return multiQ({ rng, m, lang,
     prompt: `The first line this program prints is ${tk(total)}.\n\n${code(prog, lang)}`,
     explanation: `${rangeText(lang)}. For each ${I}, ${J} starts at ${I} + 1 and the inner loop stops (${tk('break')}) at the first ${J} where ${I} ${sym} ${J} is more than ${LIM}.\n\n` +
-      rows.map((r, k) => `${I} = ${k + 1}: ${r} pair${r === 1 ? '' : 's'}`).join('; ') + `. That adds up to ${total}, so ${I} must run from 1 to ${ans - 1} and the end is **${ans}**. ` +
-      `(An end of ${ans + 1} would add the ${row(ans)} pair${row(ans) === 1 ? '' : 's'} for ${I} = ${ans}.)\n\n` +
+      rows.map((r, k) => `${I} = ${k + 1}: ${r} pair${r === 1 ? '' : 's'}`).join('; ') + (lua
+        ? `. That adds up to ${total}, so ${I} must run from 1 to ${li} and the limit is **${ans}**. (A limit of ${ans + 1} would add the ${row(end)} pair${row(end) === 1 ? '' : 's'} for ${I} = ${end}.)\n\n`
+        : `. That adds up to ${total}, so ${I} must run from 1 to ${ans - 1} and the end is **${ans}**. (An end of ${ans + 1} would add the ${row(ans)} pair${row(ans) === 1 ? '' : 's'} for ${I} = ${ans}.)\n\n`) +
       `The last pair counted is ${I} = ${li}, ${J} = ${lj}, so the second line is ${li} ${sym} ${lj} = **${lastVal}**.`,
     parts: [
       { kind: 'blank', id: 'blank', label: 'Blank', ask: `Which whole number fills the blank ${tk(BLANK)}?`,
         solution: ans, lo: -5, hi: N + 10, spec: { out: [String(total)], prefix: true },
         hint: `Count the pairs one value of ${I} at a time. For ${I} = 1, ${J} runs 2, 3, … up to ${N - 1}, but ${tk('break')} leaves the inner loop as soon as ${I} ${sym} ${J} is more than ${LIM}. ` +
-          `Keep a running total; the outer loop stops before its end (${rangeText(lang)}).` },
+          `Keep a running total; ${lua ? 'the outer loop includes its limit' : 'the outer loop stops before its end'} (${rangeText(lang)}).` },
       { kind: 'output', id: 'output', label: 'Output', ask: 'What does the second line print?', line: 1,
         hint: `${tk(vn(last, lang))} is overwritten by every pair that is counted, so it holds the value from the very last pair: the last ${J} that passed for the last ${I} that ran.` },
     ] });
@@ -1482,7 +1522,7 @@ function listRun(rng, lang) {
   const p = { fn, xs, best, run, i, cmp, data, items };
   const m = { t: 'listRun', p };
   const correct = S.assign(run, 0);
-  const pool = [S.assign(run, 1), S.assign(best, 0), S.augAssign(run, '-', 1), S.break(), S.continue(), S.augAssign(run, '+', 1), S.assign(best, V(run))];
+  const pool = [S.assign(run, 1), S.assign(best, 0), S.augAssign(run, '-', 1), S.break(), ...(isLua(lang) ? [] : [S.continue()]), S.augAssign(run, '+', 1), S.assign(best, V(run))];
   const full = MAKE.listRun(p, correct);
   const renderOpt = (o, l) => renderStmtLine(o, l, { program: full, fn });
   const word = cmp === '>' ? 'bigger' : 'smaller';
@@ -1505,7 +1545,7 @@ function listRun(rng, lang) {
 
 // def is_mirror(word): for i in range(0, len(word) / 2): if ___: return "no"; return "yes"
 MAKE.strMirror = (p, X) => program([S.fn(p.fn, [{ name: p.w, type: 'str' }], [
-  S.forRange(p.i, 0, E.bin('/', E.len(p.w), 2), 1, [S.if(X, [S.return(E.str(p.no))])]),
+  S.forRange(p.i, p.lua ? 1 : 0, p.lua ? E.bin('+', E.bin('/', E.len(p.w), 2), 1) : E.bin('/', E.len(p.w), 2), 1, [S.if(X, [S.return(E.str(p.no))])]),
   S.return(E.str(p.yes)),
 ], 'str')], []);
 const PALS = ['level', 'radar', 'rotor', 'refer', 'kayak', 'madam', 'civic', 'stats', 'tenet', 'racecar', 'noon', 'deed', 'peep', 'abba', 'sees', 'redder', 'boob'];
@@ -1517,10 +1557,12 @@ function strMirror(rng, lang) {
   const ws = [rng.pick(PALS.filter(x => x.length % 2 === 1)), rng.pick(PALS.filter(x => x.length % 2 === 0)), rng.pick(SAME_ENDS), rng.pick(PLAIN_WORDS)];
   const order = rng.shuffle(ws);
   const tests = order.map(x => ({ entry: fn, args: [x], expect: [...x].reverse().join('') === x ? yes : no }));
-  const p = { fn, w, i, yes, no };
+  // (Lua) the loop runs i = 1 … #word // 2, so the 0-based position is i − 1: `word:sub(i, i)`
+  const lua = isLua(lang);
+  const p = { fn, w, i, yes, no, ...(lua ? { lua } : {}) };
   const m = { t: 'strMirror', p };
   const prog = MAKE.strMirror(p, bl());
-  const I = V(i), at = x => E.index(w, x), last = E.bin('-', E.len(w), 1);
+  const I = lua ? E.bin('-', V(i), 1) : V(i), at = x => E.index(w, x), last = E.bin('-', E.len(w), 1);
   const correct = E.bin('!=', at(I), at(E.bin('-', last, I)));
   const pool = [E.bin('==', at(I), at(E.bin('-', last, I))), E.bin('!=', at(I), at(E.bin('-', E.len(w), I))), E.bin('!=', at(I), at(E.bin('+', I, 1))),
     E.bin('!=', at(0), at(last)), E.bin('!=', at(I), at(last)), E.bin('!=', at(E.bin('+', I, 1)), at(E.bin('-', last, I)))];
@@ -1529,10 +1571,15 @@ function strMirror(rng, lang) {
   return choiceQ({ rng, m, lang, correct, pool, spec: { tests }, renderOpt,
     prompt: `${tk(fnName(fn, lang))} should return ${tk(`"${yes}"`)} when ${Wn} reads the same backwards (like ${tk(`"${PALS[0]}"`)}), and ${tk(`"${no}"`)} otherwise. ` +
       `For example: ${examplesText(prog, fn, tests, lang)}. Which condition fills the blank ${tk(BLANK)}?\n\n${code(prog, lang)}`,
-    explain: (opts, ci) => `Position ${In} from the front pairs with position length − 1 − ${In} from the back (the last letter is at length − 1). ` +
+    explain: (opts, ci) => (lua ? `Position ${In} from the front pairs with position length + 1 − ${In} from the back (Lua counts from 1, so the last letter is at the length, ${tk(`#${vn(w, lang)}`)}). `
+      : `Position ${In} from the front pairs with position length − 1 − ${In} from the back (the last letter is at length − 1). `) +
       `The loop only needs the first half, and returns ${tk(`"${no}"`)} at the first pair that differs: ${tk(renderOpt(opts[ci], lang))}. ` +
       opts.filter((_, k) => k !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, { tests }, lang, showCall(prog, fn, lang))}.`).join(' '),
-    hints: [
+    hints: lua ? [
+      `The loop walks ${In} through the first half of ${Wn}. Each letter must match its partner counted from the other end. For ${In} = 1 the partner is the last letter; what position is that?`,
+      `Lua positions run from 1 to the length, so a partner at length + 2 − ${In} is one step past the end when ${In} = 1. Also watch the words whose first and last letters match but whose middle doesn't.`,
+      `Check each option on every example, including the edges: ${order.map(x => `${tk(`"${x}"`)}`).join(', ')}.`,
+    ] : [
       `The loop walks ${In} through the first half of ${Wn}. Each letter must match its partner counted from the other end. For ${In} = 0 the partner is the last letter; what position is that?`,
       `Positions run from 0 to length − 1, so a partner at length − ${In} is one step past the end when ${In} = 0. Also watch the words whose first and last letters match but whose middle doesn't.`,
       `Check each option on every example, including the edges: ${order.map(x => `${tk(`"${x}"`)}`).join(', ')}.`,
@@ -1645,6 +1692,7 @@ const andWord = L => tk(langNotes(L).and);
 const lenWord = (L, xs) => tk(langNotes(L).len.split(' (')[0].replace('xs', vn(xs, L)));
 
 // helpers shared by templates: bigger(a, b) / smaller(a, b)
+const at1 = (xs, i) => E.index(xs, E.bin('-', i, 1));
 const pickFn = (name, op) => S.fn(name, ['a', 'b'], [S.if(E.bin(op, V('a'), V('b')), [S.return(V('a'))], [], [S.return(V('b'))])], 'int');
 
 WL.cmpLimit = {
@@ -1679,7 +1727,7 @@ WL.pickItem = {
   ask: (p, L) => `${tk(`${fnName(p.fn, L)}(${vn(p.xs, L)})`)} should return the ${['first', 'second', 'third'][p.k]} item of the list ${tk(vn(p.xs, L))} (it always has at least 4 items).`,
   form: (p, L) => `Read the item by its position (index) in ${tk(vn(p.xs, L))}.`,
   hints: (p, L) => [
-    'Positions (indexes) start at 0, not 1: the first item is at position 0.',
+    isLua(L) ? 'In Lua, positions (indexes) start at 1, not 0: the first item is at position 1.' : 'Positions (indexes) start at 0, not 1: the first item is at position 0.',
     `Count along: which position holds the ${['first', 'second', 'third'][p.k]} item? Put that position in square brackets after the list name.`,
   ],
 };
@@ -1720,7 +1768,8 @@ WL.lastItem = {
   ask: (p, L) => `${tk(`${fnName(p.fn, L)}(${vn(p.xs, L)})`)} should return the ${p.back === 1 ? 'last' : 'second-to-last'} item of any list ${tk(vn(p.xs, L))} (lists have at least 3 items, but any length).`,
   form: (p, L) => `Read the item by its index, worked out from the list's length.`,
   hints: (p, L) => [
-    `Indexes run from 0 to length − 1. In this language the length is ${lenWord(L, p.xs)}.`,
+    isLua(L) ? `Lua indexes run from 1 to the length, so the last item is at the length itself. In Lua the length is ${lenWord(L, p.xs)}.`
+      : `Indexes run from 0 to length − 1. In this language the length is ${lenWord(L, p.xs)}.`,
     `The answer must work for ${p.args[0][0].length} items and for ${p.args[1][0].length} items, so you cannot write a fixed number: start from the length and take something away.`,
   ],
 };
@@ -1824,7 +1873,8 @@ WL.endsCall = {
   form: (p, L) => `Make one call to ${tk(fnName(p.big ? 'bigger' : 'smaller', L))} with the first item, then the last item.`,
   hints: (p, L) => [
     `${tk(fnName('bigger', L))} and ${tk(fnName('smaller', L))} each take two numbers. You need two list items as the arguments, separated by a comma.`,
-    `The first item is at index 0. The last is at length − 1, where the length is ${lenWord(L, p.xs)}; a fixed number would only fit one list length.`,
+    isLua(L) ? `Lua counts from 1: the first item is at index 1 and the last is at the length, ${lenWord(L, p.xs)}; a fixed number would only fit one list length.`
+      : `The first item is at index 0. The last is at length − 1, where the length is ${lenWord(L, p.xs)}; a fixed number would only fit one list length.`,
   ],
 };
 
@@ -1837,17 +1887,25 @@ WL.findWhile = {
     return { xs, i, t, args: [[a, a[hit]], [dup, a[hit]], [b, miss], [b, b[0]]] };
   },
   build: (p, X) => program([S.fn('find_index', [{ name: p.xs, type: 'list' }, p.t], [
-    S.decl(p.i, 0), S.while(X, [S.augAssign(p.i, '+', 1)], 'fill'), S.return(V(p.i)),
+    S.decl(p.i, p.lua ? 1 : 0), S.while(X, [S.augAssign(p.i, '+', 1)], 'fill'), S.return(V(p.i)),
   ], 'int')], []),
-  want: (p, [xs, t]) => (xs.indexOf(t) < 0 ? xs.length : xs.indexOf(t)),
-  ref: p => E.and(E.bin('<', V(p.i), E.len(p.xs)), E.bin('!=', E.index(p.xs, V(p.i)), V(p.t))),
+  // (Lua) positions count from 1, and a missing value gives the length + 1
+  lua: p => p,
+  want: (p, [xs, t]) => (xs.indexOf(t) < 0 ? xs.length : xs.indexOf(t)) + (p.lua ? 1 : 0),
+  ref: p => (p.lua ? E.and(E.bin('<=', V(p.i), E.len(p.xs)), E.bin('!=', at1(p.xs, V(p.i)), V(p.t)))
+    : E.and(E.bin('<', V(p.i), E.len(p.xs)), E.bin('!=', E.index(p.xs, V(p.i)), V(p.t)))),
   wrongs: p => {
+    if (p.lua) {
+      const I = V(p.i), L = E.len(p.xs), it = at1(p.xs, I), T = V(p.t), le = E.bin('<=', I, L), ne = E.bin('!=', it, T);
+      return [E.or(le, ne), E.and(E.bin('<', I, L), ne), E.and(le, E.bin('==', it, T)), E.and(ne, le),
+        E.and(E.bin('<=', I, E.bin('+', L, 1)), ne), E.and(E.bin('>', I, L), ne), E.and(le, E.bin('!=', I, T))];
+    }
     const I = V(p.i), L = E.len(p.xs), it = E.index(p.xs, I), T = V(p.t);
     return [E.or(E.bin('<', I, L), E.bin('!=', it, T)), E.and(E.bin('<=', I, L), E.bin('!=', it, T)), E.and(E.bin('<', I, L), E.bin('==', it, T)),
       E.and(E.bin('!=', it, T), E.bin('<', I, L)), E.and(E.bin('<', I, E.bin('-', L, 1)), E.bin('!=', it, T)), E.and(E.bin('>', I, L), E.bin('!=', it, T)),
       E.and(E.bin('<', I, L), E.bin('!=', I, T))];
   },
-  ask: (p, L) => `${tk(`${fnName('find_index', L)}(${vn(p.xs, L)}, ${vn(p.t, L)})`)} should return the position of the first ${tk(vn(p.t, L))} in ${tk(vn(p.xs, L))}, or the length of the list when ${tk(vn(p.t, L))} is not in it. The loop keeps moving ${tk(vn(p.i, L))} on while the search should go on.`,
+  ask: (p, L) => `${tk(`${fnName('find_index', L)}(${vn(p.xs, L)}, ${vn(p.t, L)})`)} should return the position of the first ${tk(vn(p.t, L))} in ${tk(vn(p.xs, L))}${p.lua ? ' (counting from 1)' : ''}, or ${p.lua ? 'one more than the length' : 'the length'} of the list when ${tk(vn(p.t, L))} is not in it. The loop keeps moving ${tk(vn(p.i, L))} on while the search should go on.`,
   form: (p, L) => `Write the loop condition: two checks joined with ${andWord(L)}, the position check first.`,
   hints: (p, L) => [
     `The loop must stop in two cases: ${tk(vn(p.i, L))} has run off the end of the list, or the item at ${tk(vn(p.i, L))} is the one wanted. So it keeps going while neither has happened.`,
@@ -1862,19 +1920,21 @@ WL.countRise = {
     return { up, xs, i, c, fn: up ? 'rises' : 'drops', args: [[mk(6)], [mk(7)], [mk(5)]] };
   },
   build: (p, X) => program([S.fn(p.fn, [{ name: p.xs, type: 'list' }], [
-    S.decl(p.c, 0), S.forRange(p.i, 1, E.len(p.xs), 1, [S.if(X, [S.augAssign(p.c, '+', 1)], [], null, 'fill')]), S.return(V(p.c)),
+    S.decl(p.c, 0), S.forRange(p.i, p.lua ? 2 : 1, p.lua ? E.bin('+', E.len(p.xs), 1) : E.len(p.xs), 1, [S.if(X, [S.augAssign(p.c, '+', 1)], [], null, 'fill')]), S.return(V(p.c)),
   ], 'int')], []),
+  // (Lua) the loop runs i = 2 … #xs over 1-based positions: `xs[i] > xs[i - 1]`
+  lua: p => p,
   want: (p, [xs]) => xs.slice(1).filter((x, j) => (p.up ? x > xs[j] : x < xs[j])).length,
-  ref: p => E.bin(p.up ? '>' : '<', E.index(p.xs, V(p.i)), E.index(p.xs, E.bin('-', V(p.i), 1))),
+  ref: p => E.bin(p.up ? '>' : '<', (p.lua ? at1 : E.index)(p.xs, V(p.i)), (p.lua ? at1 : E.index)(p.xs, E.bin('-', V(p.i), 1))),
   wrongs: p => {
-    const op = p.up ? '>' : '<', back = p.up ? '<' : '>', at = j => E.index(p.xs, j), I = V(p.i);
+    const op = p.up ? '>' : '<', back = p.up ? '<' : '>', at = j => (p.lua ? at1 : E.index)(p.xs, p.lua && typeof j === 'number' ? j + 1 : j), I = V(p.i);
     return [E.bin(op, at(I), at(E.bin('+', I, 1))), E.bin(op + '=', at(I), at(E.bin('-', I, 1))), E.bin(back, at(I), at(E.bin('-', I, 1))),
       E.bin(op, at(I), at(0)), E.bin(op, at(I), E.bin('-', I, 1)), E.bin(op, I, at(E.bin('-', I, 1))), E.bin(op, at(E.bin('-', I, 1)), at(E.bin('-', I, 2)))];
   },
   ask: (p, L) => `${tk(`${fnName(p.fn, L)}(${vn(p.xs, L)})`)} should count how many items are ${p.up ? 'bigger' : 'smaller'} than the item just before them. Equal neighbours do not count.`,
   form: (p, L) => `Write the ${tk('if')} condition: compare the item at ${tk(vn(p.i, L))} with the one before it (the item at ${tk(vn(p.i, L))} first).`,
   hints: (p, L) => [
-    `The loop starts at 1 so that every ${tk(vn(p.i, L))} has an item before it. "The item before" is one position back from ${tk(vn(p.i, L))}.`,
+    `The loop starts at ${p.lua ? 2 : 1} so that every ${tk(vn(p.i, L))} has an item before it. "The item before" is one position back from ${tk(vn(p.i, L))}.`,
     `Try the example ${p.args[0][0].join(', ')}: it should count ${WL.countRise.want(p, p.args[0])}. Equal neighbours must not count, so pick a comparison that leaves equality out.`,
   ],
 };
@@ -1944,9 +2004,18 @@ WL.safeIndex = {
     return { xs, i, fn: rng.pick(['safe_at', 'can_use', 'is_good']), args };
   },
   build: (p, X) => program([S.fn(p.fn, [{ name: p.xs, type: 'list' }, p.i], [S.return(X, 'fill')], 'bool')], []),
-  want: (p, [xs, i]) => i >= 0 && i < xs.length && xs[i] > 0,
-  ref: p => E.and(E.bin('>=', V(p.i), 0), E.bin('<', V(p.i), E.len(p.xs)), E.bin('>', E.index(p.xs, V(p.i)), 0)),
+  // (Lua) valid positions are 1 … #xs, so every tested position moves up by one
+  lua: p => ({ ...p, args: p.args.map(([a, i]) => [a, i + 1]) }),
+  want: (p, [xs, i]) => (p.lua ? i >= 1 && i <= xs.length && xs[i - 1] > 0 : i >= 0 && i < xs.length && xs[i] > 0),
+  ref: p => (p.lua ? E.and(E.bin('>=', V(p.i), 1), E.bin('<=', V(p.i), E.len(p.xs)), E.bin('>', at1(p.xs, V(p.i)), 0))
+    : E.and(E.bin('>=', V(p.i), 0), E.bin('<', V(p.i), E.len(p.xs)), E.bin('>', E.index(p.xs, V(p.i)), 0))),
   wrongs: p => {
+    if (p.lua) {
+      const I = V(p.i), L = E.len(p.xs), it = at1(p.xs, I);
+      const lo = E.bin('>=', I, 1), hi = E.bin('<=', I, L), pos = E.bin('>', it, 0);
+      return [E.and(E.bin('>', I, 1), hi, pos), E.and(lo, E.bin('<=', I, E.bin('+', L, 1)), pos), E.or(lo, hi, pos), E.and(pos, lo, hi),
+        E.and(lo, hi, E.bin('>=', it, 0)), E.and(lo, E.bin('<', I, L), pos), E.and(lo, hi, E.bin('>', I, 1)), E.and(lo, hi)];
+    }
     const I = V(p.i), L = E.len(p.xs), it = E.index(p.xs, I);
     const lo = E.bin('>=', I, 0), hi = E.bin('<', I, L), pos = E.bin('>', it, 0);
     return [E.and(E.bin('>', I, 0), hi, pos), E.and(lo, E.bin('<=', I, L), pos), E.or(lo, hi, pos), E.and(pos, lo, hi),
@@ -1955,7 +2024,7 @@ WL.safeIndex = {
   ask: (p, L) => `${tk(`${fnName(p.fn, L)}(${vn(p.xs, L)}, ${vn(p.i, L)})`)} should return ${tk(boolText(true, L))} only when ${tk(vn(p.i, L))} is a valid position in ${tk(vn(p.xs, L))} AND the item there is more than 0. ${tk(vn(p.i, L))} can be any whole number, even negative or too big.`,
   form: (p, L) => `Write three checks joined with ${andWord(L)}: the lowest valid position, then the highest, then the item.`,
   hints: (p, L) => [
-    `Valid positions run from 0 to length − 1, and the length is ${lenWord(L, p.xs)}. Anything outside that must give ${tk(boolText(false, L))} without reading the list.`,
+    `Valid positions run from ${p.lua ? '1 to the length' : '0 to length − 1'}, and the length is ${lenWord(L, p.xs)}. Anything outside that must give ${tk(boolText(false, L))} without reading the list.`,
     `${andWord(L)} stops at the first false part, so both position checks must come before the part that reads the item.`,
   ],
 };
@@ -2100,7 +2169,7 @@ function wlWhy(m, x, spec, L, show) {
     const r = exec(prog, t);
     const fmt = y => (typeof y === 'boolean' ? boolText(y, L) : String(y));
     if (!r.ok) return `${L === 'cpp' && r.index ? 'reads past the end of the list'
-      : isJs(L) && r.index ? 'reads past the end of the list (JavaScript gives `undefined` there instead of an error, and relying on that is a bug)'
+      : nilReads(L) && r.index ? `reads past the end of the list (${pastEndText(L)}, and relying on that is a bug)`
         : 'causes an error'} for ${show(t)}`;
     if (r.returned !== t.expect) return `gives ${tk(fmt(r.returned))} for ${show(t)}, not ${tk(fmt(t.expect))}`;
   }
@@ -2119,6 +2188,14 @@ function writeLine(rng, difficulty, lang) {
     const per = {}, LANGS = langsFor(lang);
     for (const L of LANGS) { per[L] = wlLang(core, tplId, extra, seed, L); if (!per[L]) break; }
     if (LANGS.some(L => !per[L])) continue;
+    // (Lua) a template with a 1-based version uses it: its own core, answers and blocks
+    if (isLua(lang) && WL[tplId].lua) {
+      const pl = { ...WL[tplId].lua(p), lua: true }, coreL = wlCore(tplId, pl);
+      if (!coreL || coreL.wrongs.length < 2) continue;
+      const vL = wlLang(coreL, tplId, extra, seed, lang);
+      if (!vL) continue;
+      return presentWriteLine({ tplId, p: pl, extra, seed }, coreL, vL, lang);
+    }
     return presentWriteLine({ tplId, p, extra, seed }, core, per[lang], lang);
   }
   throw new Error('could not plan a write-the-line question');
