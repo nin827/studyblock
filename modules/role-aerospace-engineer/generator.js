@@ -37,6 +37,8 @@ const YN = (b) => (b ? "Yes" : "No");
 const same = (a, b, dp) => roundTo(a, dp) === roundTo(b, dp);
 const clear = (x, thr, rel) => Math.abs(x - thr) >= rel * Math.abs(thr);
 const r2 = (x) => roundTo(x, 2);
+// raw value is not within 0.02 of a whole number (round-up / round-down parts)
+const fracOk = (x) => { const d = Math.abs(x - Math.round(x)); return d > 0.02; };
 
 function numPart(id, label, ask, val, dp, hint) {
   const p = { id, label, ask: `${ask}${dpWord(dp)}`, answerType: "number", answer: roundTo(val, dp), tolerance: tolOf(dp), hint };
@@ -73,10 +75,13 @@ function genLift(rng, tier) {
         return finish(`A test vehicle has a mass of **${m} kg** and its engines give a thrust of **${T} kN** at lift-off. ${gRule}`,
           [pW, pR], ex, "aer-lo1", { tier, m, T }, given, ["Weight first, then the ratio.", "Use kN for both thrust and weight."]);
       }
-      return finish(`A test vehicle has a mass of **${m} kg** and its engines give a thrust of **${T} kN** at lift-off. ${gRule} It can leave the pad only if the thrust is greater than the weight.`,
-        [pW, pR, yesNo("lift", "Lifts off?", "Will the vehicle leave the pad?", ok, "It leaves the pad only if the thrust-to-weight ratio is above 1.")],
-        `${ex}\n\nThe ratio is ${ok ? "above" : "below"} 1, so it ${ok ? "lifts off" : "stays on the pad"}: **${YN(ok)}**.`,
-        "aer-lo2", { tier, m, T }, given, ["Weight and ratio as before.", "A ratio above 1 means the thrust beats the weight."]);
+      const rawMax = (T * 1000) / (1.2 * G);
+      if (!fracOk(rawMax)) continue;
+      const maxm = Math.floor(rawMax);
+      return finish(`A test vehicle has a mass of **${m} kg** and its engines give a thrust of **${T} kN** at lift-off. ${gRule} For this exercise a launch is allowed only if the thrust-to-weight ratio is **at least 1.2**.`,
+        [pW, pR, numPart("maxmass", "Largest mass", "Largest lift-off mass that still meets the 1.2 rule with this thrust (kg, round down)", maxm, 0, "Weight must not exceed thrust ÷ 1.2; turn that weight back into a mass with g = 9.81.")],
+        `${ex}\n\n**Largest mass:** the weight allowed is ${T} ÷ 1.2 = ${f(roundTo(T / 1.2, 2))} kN, so the mass is ${f(roundTo(T / 1.2, 2))} × 1000 ÷ 9.81 = ${f(roundTo(rawMax, 2))}, which is **${maxm} kg** rounded down.`,
+        "aer-lo2", { tier, m, T }, given, ["Weight and ratio as before.", "The most weight the thrust can carry at a ratio of 1.2 sets the largest mass."]);
     }
     if (tier === "expert") {
       const d = rng.int(4, 30) * 500, p = rng.int(10, 120) * 500, l = rng.int(1, 10) * 500, m = d + p + l, W = (m * G) / 1000;
@@ -148,13 +153,15 @@ function genLiftEq(rng, tier) {
       if (m < 500 || m > 20000 || nearHalf(L, 0)) continue;
       const W = m * G, ok = L >= W;
       if (ok !== wantOk || !clear(L, W, 0.05)) continue;
-      return finish(`A light aircraft of mass **${m} kg** flies level at **${v} m/s**, with a wing area of **${S} m²** and a lift coefficient of **${CL}**. ${liftRule} Level flight is possible only if the lift is at least the weight.`,
+      const clreq = W / (q * S);
+      if (nearHalf(clreq, 2)) continue;
+      return finish(`A light aircraft of mass **${m} kg** flies level at **${v} m/s**, with a wing area of **${S} m²** and a lift coefficient of **${CL}**. ${liftRule} In level flight the lift must equal the weight.`,
         [numPart("lift", "Lift", "Lift produced (N)", L, 0, "q = ½ρv², then lift = q × S × C_L."),
          numPart("weight", "Weight", "Weight of the aircraft (N)", W, 0, "Mass times 9.81."),
-         yesNo("ok", "Level flight?", "Can the aircraft hold level flight at this speed?", ok, "Compare the lift with the weight.")],
-        `**Lift:** 0.5 × 1.2 × ${v}² × ${S} × ${CL} = **${Math.round(L)} N**.\n\n**Weight:** ${m} × 9.81 = **${Math.round(W)} N**.\n\nLift is ${ok ? "at least" : "less than"} the weight: **${YN(ok)}**.`,
+         numPart("clreq", "C_L needed", "Lift coefficient needed for level flight at this speed", clreq, 2, "Set lift equal to weight and solve lift = q × S × C_L for C_L.")],
+        `**Lift:** 0.5 × 1.2 × ${v}² × ${S} × ${CL} = **${Math.round(L)} N**.\n\n**Weight:** ${m} × 9.81 = **${Math.round(W)} N**.\n\n**C_L needed:** ${Math.round(W)} ÷ (${f(roundTo(q, 1))} × ${S}) = **${f(roundTo(clreq, 2))}**.`,
         "aer-lf2", { tier, v, S, CL, m }, [["_v", v], ["_S", S], ["_CL", CL], ["_mass", m], ["_rho", RHO]],
-        ["Lift first, via dynamic pressure.", "Weight in newtons.", "Lift must be at least the weight."]);
+        ["Lift first, via dynamic pressure.", "Weight in newtons.", "For level flight lift = weight; rearrange for C_L."]);
     }
     if (tier === "expert") {
       const m = rng.int(8, 160) * 100, v = rng.int(30, 90), CL = rng.int(8, 20) / 10;
@@ -215,13 +222,13 @@ function genRocket(rng, tier) {
         return finish(`A made-up booster burns from a starting mass of **${f(m0)} t** down to **${mf} t**, with an exhaust speed of **${ve} m/s**. ${rkRule}`,
           [pR, pD], ex, "aer-rk1", { tier, m0, mf, ve }, given, ["Mass ratio first.", "Natural log, then times v_e."]);
       }
-      const tgt = Math.round((dv * (wantOk ? 0.9 : 1.1)) / 100) * 100;
-      const ok = dv >= tgt;
-      if (ok !== wantOk || !clear(dv, tgt, 0.03)) continue;
-      return finish(`A made-up booster burns from a starting mass of **${f(m0)} t** down to **${mf} t**, with an exhaust speed of **${ve} m/s**. ${rkRule} The mission needs a Δv of at least **${tgt} m/s**.`,
-        [pR, pD, yesNo("ok", "Reaches target?", "Does the booster deliver the Δv the mission needs?", ok, "Compare the Δv with the stated minimum.")],
-        `${ex}\n\n${Math.round(dv)} is ${ok ? "at least" : "below"} ${tgt}: **${YN(ok)}**.`,
-        "aer-rk2", { tier, m0, mf, ve, tgt }, [...given, ["_target", tgt]], ["Ratio and Δv as before.", "Compare with the target."]);
+      const k = 5 * rng.int(1, 4);
+      const dvk = ve * Math.log((m0 + k) / (mf + k));
+      if (nearHalf(dvk, 0)) continue;
+      return finish(`A made-up booster burns from a starting mass of **${f(m0)} t** down to **${mf} t**, with an exhaust speed of **${ve} m/s**. ${rkRule} The mission adds a heavier payload: **${k} t** more mass at the start and at the end of the burn.`,
+        [pR, pD, numPart("dvpay", "Delta-v, heavier payload", `Δv with the extra ${k} t of payload (m/s)`, dvk, 0, "Add the extra mass to both the starting mass and the final mass, then use the formula again.")],
+        `${ex}\n\n**Heavier payload:** ${ve} × ln ((${f(m0)} + ${k}) ÷ (${mf} + ${k})) = **${Math.round(dvk)} m/s**.`,
+        "aer-rk2", { tier, m0, mf, ve, k }, [...given, ["_extra", k]], ["Ratio and Δv as before.", "Both masses grow by the same amount, so the ratio shrinks."]);
     }
     if (tier === "expert") {
       const dvT = rng.int(15, 95) * 100, mf = 5 * rng.int(1, 20), ratio = Math.exp(dvT / ve);
@@ -399,7 +406,12 @@ const cgOf = (rows) => rows.reduce((s, r) => s + r[1] * r[2], 0) / rows.reduce((
 
 const ALT = {
   "aer-lo1": (p) => ({ weight: (p.m * G) / 1000, twr: (p.T * 1000) / (p.m * G) }),
-  "aer-lo2": (p) => ({ weight: (p.m * G) / 1000, twr: (p.T * 1000) / (p.m * G), lift: YN(p.T * 1000 - p.m * G > 0) }),
+  "aer-lo2": (p) => {
+    // Largest whole mass whose weight times 1.2 does not exceed the thrust, by bisection.
+    let lo = 0, hi = 1e6;
+    while (hi - lo > 1) { const mid = Math.floor((lo + hi) / 2); if (mid * G * 1.2 <= p.T * 1000 + 1e-9) lo = mid; else hi = mid; }
+    return { weight: (p.m * G) / 1000, twr: (p.T * 1000) / (p.m * G), maxmass: lo };
+  },
   "aer-lo3": (p) => {
     const m = p.d + p.p + p.l;
     return { mass: m, weight: (m * G) / 1000, twr: (p.T * 1000) / (m * G), ok: YN(p.T * 1000 >= 1.2 * m * G - 1e-9) };
@@ -410,8 +422,10 @@ const ALT = {
   },
   "aer-lf1": (p) => { const q = (RHO * p.v * p.v) / 2; return { q, lift: q * p.S * p.CL }; },
   "aer-lf2": (p) => {
-    const L = ((RHO * p.v * p.v) / 2) * p.S * p.CL, W = p.m * G;
-    return { lift: L, weight: W, ok: YN(L - W >= 0) };
+    const q = (RHO * p.v * p.v) / 2, L = q * p.S * p.CL, W = p.m * G;
+    // C_L by trying values on a fine grid until lift reaches the weight (then refine by proportion).
+    let c = 0; while (q * p.S * (c + 0.001) < W) c += 0.001;
+    return { lift: L, weight: W, clreq: c + (W - q * p.S * c) / (q * p.S) };
   },
   "aer-lf3": (p) => {
     const W = p.m * G, q = (RHO * p.v * p.v) / 2, a = p.list.find((s) => q * s * p.CL >= W - 1e-9);
@@ -424,7 +438,11 @@ const ALT = {
     return { weight: W, vs, vapp: vs * 1.3, ok: YN(vs * 1.3 * 3.6 <= p.lim + 1e-9) };
   },
   "aer-rk1": (p) => ({ ratio: p.m0 / p.mf, dv: p.ve * lnVia10(p.m0 / p.mf) }),
-  "aer-rk2": (p) => { const dv = p.ve * lnVia10(p.m0 / p.mf); return { ratio: p.m0 / p.mf, dv, ok: YN(dv >= p.tgt) }; },
+  "aer-rk2": (p) => {
+    const dv = p.ve * lnVia10(p.m0 / p.mf);
+    // Exponentiate back: the (m0 + k) / (mf + k) ratio must equal e^(dvpay / ve).
+    return { ratio: p.m0 / p.mf, dv, dvpay: p.ve * lnVia10((p.m0 + p.k) / (p.mf + p.k)) };
+  },
   "aer-rk3": (p) => {
     const ratio = 10 ** (p.dvT / (p.ve * ln10)), m0 = p.mf * ratio;
     return { ratio, m0, prop: m0 - p.mf, ok: YN(p.tank >= m0 - p.mf) };

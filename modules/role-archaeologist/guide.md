@@ -13,6 +13,8 @@ Each half-life halves the carbon-14 left: 100%, 50%, 25%, 12.5%, 6.25%. Count th
 
 To find the year the living thing died, count back from the year of the test by the age. Going from AD into BC passes the missing year 0, so the BC year is one more than a plain subtraction suggests.
 
+A count rate is proportional to the carbon-14 left: divide it by the modern rate to get the fraction, then count the halvings.
+
 Two samples tested in the same year differ in age by the difference of their half-lives. Less carbon-14 left means older. Working from a year back to a percentage: age = the span between the death year and the test year (allow for the missing year 0), then halve once per half-life.
 
 ## Stratigraphy and coins
@@ -25,7 +27,7 @@ A dated floor at the top gives a window: the span in years from a context's TPQ 
 
 ## Trench finds
 
-Area = length × width, and volume = area × depth. Density = finds ÷ area (per m²) or finds ÷ volume (per m³).
+Convert centimetres to metres first (1 m = 100 cm). Area = length × width, and volume = area × depth. Density = finds ÷ area (per m²) or finds ÷ volume (per m³).
 
 Days of digging = volume ÷ (diggers × rate per digger per day), rounded up because a part day counts as a whole day. For several spits, each has its own volume and density; compare densities, not totals.
 
@@ -33,7 +35,7 @@ Working backwards: volume = finds ÷ density, depth = volume ÷ area, and a neig
 
 ## Pottery counts
 
-Total = the sum of the fabric counts. Percentage of a fabric = its count ÷ the total × 100.
+Total = the sum of the fabric counts; when one count is missing, it is the total minus the others. Percentage of a fabric = its count ÷ the total × 100.
 
 EVE (estimated vessel equivalents) = the total of the rim percentages ÷ 100. Compare fabrics by their EVE totals.
 

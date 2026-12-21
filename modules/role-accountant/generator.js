@@ -1,8 +1,8 @@
 // Accountant (role-only). Uses only the seeded rng passed in by the engine.
 // Every question is a multi-part scenario that chains skills from several subjects:
-//   transaction-review  journal (Debit | Credit) -> effect on current assets/liabilities -> ratio -> covenant
+//   transaction-review  journal (Debit | Credit) -> effect on current assets/liabilities -> ratio -> headroom (expert) -> covenant
 //   audit-review        receivable days -> current ratio -> red flags -> audit response (E+: early sale)
-//   asset-review        straight-line / reducing balance -> carrying value -> profit -> method or disposal
+//   asset-review        straight-line / reducing balance -> carrying value -> revised residual (hard) -> method or disposal
 //   break-even-review   break-even units -> margin of safety / target profit -> decision (E+: special order)
 //   budget-variance     flexed budget -> price/volume/cost variances -> favourable/adverse -> investigate by a stated % (E+: back from a variance)
 // Tiers: medium 2 parts, hard 3, expert 4 (3 at transaction-review hard is also 3), expert-plus 4.
@@ -97,7 +97,7 @@ const TYPE = { Inventory: "A", Cash: "A", "Trade receivables": "A", Equipment: "
 const CURRENT_A = new Set(["Inventory", "Cash", "Trade receivables"]);
 const CURRENT_L = new Set(["Trade payables", "Short-term loan"]);
 const TX = {
-  capital: { dr: "Cash", cr: "Capital", text: (a) => `the owner paid ${money(a)} into the business bank account as capital`, eff: [["Cash", 1], ["Capital", 1]] },
+  capital: { dr: "Cash", cr: "Capital", text: (a) => `received ${money(a)} as capital from the owner, paid into the business bank account`, eff: [["Cash", 1], ["Capital", 1]] },
   equipcash: { dr: "Equipment", cr: "Cash", text: (a) => `bought equipment for ${money(a)}, paid in cash`, eff: [["Equipment", 1], ["Cash", -1]] },
   invcredit: { dr: "Inventory", cr: "Trade payables", text: (a) => `bought goods for resale costing ${money(a)} on credit from a supplier`, eff: [["Inventory", 1], ["Trade payables", 1]] },
   salecredit: { dr: "Trade receivables", cr: "Sales revenue", text: (a) => `sold goods for ${money(a)} on credit to a customer (ignore the cost of the goods sold)`, eff: [["Trade receivables", 1], ["Sales revenue", 1]] },
@@ -129,6 +129,7 @@ function journalPart(rng, id, tx) {
 // transaction-review
 
 const RATIO_RULES = [1.0, 1.2, 1.5, 2.0];
+const headroomOf = (ca, cl, R) => Math.round(ca - R * cl);
 
 function genTransaction(rng, tier) {
   const firm = rng.pick(FIRMS);
@@ -161,7 +162,6 @@ function genTransaction(rng, tier) {
 function buildTransaction(rng, d) {
   const { firm, tier, tx, a, CA, CL, R, caAfter, clAfter } = d;
   const ratio = caAfter / clAfter, ratio2 = r2(ratio);
-  const wcChange = dca(tx, a) - dcl(tx, a);
   const parts = [journalPart(rng, "journal", tx)];
   const ok = ratio >= R;
   const decision = ok ? "Compliant" : "Breach";
@@ -171,13 +171,13 @@ function buildTransaction(rng, d) {
   if (tier === "medium") parts.push(numPart({ id: "ca", label: "Current assets", ask: "Current assets after the transaction, in $", answer: caAfter, hint: hintCA }));
   else {
     parts.push(numPart({ id: "ratio", label: "Current ratio", ask: "Current ratio after the transaction (2 decimal places)", answer: ratio2, tolerance: 0.005, hint: hintRatio }));
-    if (tier === "expert") parts.push(numPart({ id: "wc", label: "Working capital", ask: "Change in working capital (current assets − current liabilities), in $ (negative if it falls)", answer: wcChange, hint: "Work out the change in current assets and the change in current liabilities from the journal, then subtract." }));
+    if (tier === "expert") parts.push(numPart({ id: "headroom", label: "Headroom", ask: `How much more cash could leave the business before the current ratio sits exactly on the limit of ${R.toFixed(1)}, in $? Give a negative number if cash would have to come in instead.`, answer: headroomOf(caAfter, clAfter, R), hint: "Cash leaving lowers current assets but not current liabilities. Find the current assets that give exactly the limit, and compare with what the business has now." }));
     parts.push(choicePart(rng, { id: "covenant", label: "Covenant", ask: "Is the loan covenant met after the transaction?", options: ["Compliant", "Breach"], answer: decision, hint: hintCov }));
   }
   const covTxt = tier === "medium" ? "" : ` The bank's covenant requires a current ratio of **at least ${R.toFixed(1)}**.`;
   const lines = [`- Journal: Dr ${TX[tx].dr}, Cr ${TX[tx].cr} (${TX[tx].text(a)}).`, `- Current assets: ${fmt(CA)} ${dca(tx, a) >= 0 ? "+" : "−"} ${fmt(Math.abs(dca(tx, a)))} = **${fmt(caAfter)}**; current liabilities: ${fmt(CL)} ${dcl(tx, a) >= 0 ? "+" : "−"} ${fmt(Math.abs(dcl(tx, a)))} = ${fmt(clAfter)}.`];
   if (tier !== "medium") lines.push(`- Current ratio = ${fmt(caAfter)} ÷ ${fmt(clAfter)} = **${ratio2.toFixed(2)}**.`);
-  if (tier === "expert") lines.push(`- Working capital changes by ${fmt(dca(tx, a))} − ${fmt(dcl(tx, a))} = **${fmt(wcChange)}**.`);
+  if (tier === "expert") lines.push(`- Headroom: ${fmt(caAfter)} − ${R.toFixed(1)} × ${fmt(clAfter)} = **${fmt(headroomOf(caAfter, clAfter, R))}**; a negative figure means cash would have to come in.`);
   if (tier !== "medium") lines.push(`- Covenant: ${ratio2.toFixed(2)} is ${ok ? "at least" : "below"} ${R.toFixed(1)}: **${decision}**.`);
   return {
     prompt: `${firm} has current assets of **${money(CA)}** and current liabilities of **${money(CL)}**. It then ${TX[tx].text(a)}.${covTxt}`,
@@ -231,7 +231,11 @@ function verifyTransaction(q, answer) {
   if (p.tier === "medium") return numOk(part(answer, "ca"), ca, 0);
   const ratio = ca / cl;
   if (!numOk(part(answer, "ratio"), r2(ratio), 0.005)) return false;
-  if (p.tier === "expert" && !numOk(part(answer, "wc"), (ca - cl) - (p.CA - p.CL), 0)) return false;
+  if (p.tier === "expert") {
+    // Substitution: removing h cash leaves exactly R × liabilities.
+    const h = part(answer, "headroom"); const hn = typeof h === "number" ? h : parseFloat(String(h ?? "").replace(/−/g, "-").replace(/,/g, ""));
+    if (!Number.isFinite(hn) || Math.abs((ca - hn) / cl - p.R) > 1e-9 || hn === 0) return false;
+  }
   return plainChoiceOk(q, "covenant", ratio >= p.R ? "Compliant" : "Breach", part(answer, "covenant"));
 }
 
@@ -398,17 +402,28 @@ function genAsset(rng, tier) {
   const n = rng.int(1, L - 1);
   const P = rng.int(4, 20) * 1000 + D;
   const cv = cost - D * n;
+  // Hard only: a revised residual value (drawn after every shared draw, so Medium is unchanged).
+  let res2 = res, revised = 0;
+  if (tier === "hard") {
+    let found = false;
+    for (let t = 0; t < 200 && !found; t++) {
+      res2 = 1000 * rng.int(0, 6);
+      revised = (cv - res2) / (L - n);
+      found = res2 !== res && res2 < cv && Number.isInteger(revised) && revised > 0;
+    }
+    if (!found) return genAsset(rng, tier); // no whole revised charge for these figures: redraw them
+  }
   const parts = [
     numPart({ id: "dep", label: "Depreciation", ask: "Annual straight-line depreciation, in $", answer: D, hint: "Straight-line charge = (cost − residual value) ÷ useful life in years." }),
     numPart({ id: "cv", label: "Carrying value", ask: `Carrying value at the end of year ${n}, in $`, answer: cv, hint: `After ${plural(n, "year")} the accumulated depreciation is ${n} times the yearly charge. Carrying value = cost − accumulated depreciation.` }),
   ];
-  if (tier === "hard") parts.push(numPart({ id: "profit", label: "Profit", ask: `Profit for year ${n} after depreciation, in $`, answer: P - D, hint: "Profit after depreciation = profit before depreciation − the year's depreciation charge." }));
+  if (tier === "hard") parts.push(numPart({ id: "revised", label: "Revised charge", ask: `The residual value is now revised to ${money(res2)}. What is the new yearly depreciation charge for the remaining ${plural(L - n, "year")}, in $?`, answer: revised, hint: "Spread what is still to be depreciated (carrying value minus the new residual value) over the years that remain." }));
   return {
-    prompt: `${firm} bought ${asset} for **${money(cost)}**. It expects to use it for **${L} years** and then sell it for **${money(res)}**, and depreciates it on the **straight-line** method. It has now been held for **${n} year${n === 1 ? "" : "s"}**.${tier === "hard" ? ` Profit before depreciation for year ${n} is **${money(P)}**.` : ""}`,
+    prompt: `${firm} bought ${asset} for **${money(cost)}**. It expects to use it for **${L} years** and then sell it for **${money(res)}**, and depreciates it on the **straight-line** method. It has now been held for **${n} year${n === 1 ? "" : "s"}**.${tier === "hard" ? ` At the end of year ${n} the expected residual value is revised to **${money(res2)}**; the remaining years are depreciated straight-line on the carrying value.` : ""}`,
     answerType: "multi", parts,
-    explanation: `- Depreciation: (${fmt(cost)} − ${fmt(res)}) ÷ ${L} = **${fmt(D)}** a year.\n- Accumulated depreciation after ${plural(n, "year")}: ${n} × ${fmt(D)} = ${fmt(D * n)}. Carrying value = ${fmt(cost)} − ${fmt(D * n)} = **${fmt(cv)}**.${tier === "hard" ? `\n- Profit after depreciation: ${fmt(P)} − ${fmt(D)} = **${fmt(P - D)}**.` : ""}`,
-    given: [{ label: "_cost", value: cost }, { label: "_resid", value: res }, { label: "_life", value: L }, ...(tier === "hard" ? [{ label: "_profit", value: P }] : [])],
-    params: { kind: "asset", tier, cost, res, L, n, P },
+    explanation: `- Depreciation: (${fmt(cost)} − ${fmt(res)}) ÷ ${L} = **${fmt(D)}** a year.\n- Accumulated depreciation after ${plural(n, "year")}: ${n} × ${fmt(D)} = ${fmt(D * n)}. Carrying value = ${fmt(cost)} − ${fmt(D * n)} = **${fmt(cv)}**.${tier === "hard" ? `\n- Revised charge: (${fmt(cv)} − ${fmt(res2)}) ÷ ${L - n} = **${fmt(revised)}** a year.` : ""}`,
+    given: [{ label: "_cost", value: cost }, { label: "_resid", value: res }, { label: "_life", value: L }, ...(tier === "hard" ? [{ label: "_newresid", value: res2 }] : [])],
+    params: { kind: "asset", tier, cost, res, L, n, P, res2 },
   };
 }
 
@@ -484,7 +499,10 @@ function verifyAsset(q, answer) {
   let cv = p.cost;
   for (let y = 0; y < p.n; y++) cv -= D;
   if (!numOk(part(answer, "cv"), cv, 0)) return false;
-  return p.tier !== "hard" || numOk(part(answer, "profit"), p.P - D, 0);
+  if (p.tier !== "hard") return true;
+  // Revised charge: check by multiplying back over the remaining years.
+  const rv = part(answer, "revised"); const rn = typeof rv === "number" ? rv : parseFloat(String(rv ?? "").replace(/−/g, "-").replace(/,/g, ""));
+  return Number.isFinite(rn) && rn > 0 && p.res2 !== p.res && Math.abs(rn * (p.L - p.n) + p.res2 - cv) < 1e-6;
 }
 
 function verifyAssetRB(q, answer) {

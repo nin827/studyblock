@@ -10,7 +10,7 @@ Aerospace scenarios chain simple steps, so work in order and keep the units stra
 
 ## Thrust-to-weight and lift-off
 
-Weight = mass × 9.81 (in newtons; divide by 1000 for kN). Thrust-to-weight ratio = thrust ÷ weight, both in the same units. A ratio above 1 means the thrust beats the weight and the vehicle can leave the pad.
+Weight = mass × 9.81 (in newtons; divide by 1000 for kN). Thrust-to-weight ratio = thrust ÷ weight, both in the same units. A ratio above 1 means the thrust beats the weight and the vehicle can leave the pad. For a stated minimum ratio R, the largest mass the thrust can lift is thrust × 1000 ÷ (R × 9.81), rounded down to a whole kg.
 
 Total mass = dry mass + propellant + payload. A stated launch rule (such as a ratio of at least 1.2) is a minimum: compare the ratio with it.
 
@@ -18,7 +18,7 @@ Acceleration = (thrust − weight) ÷ mass, in newtons and kilograms (1 kN = 100
 
 ## Lift and stall speed
 
-Dynamic pressure q = ½ × 1.2 × v². Lift = q × wing area × lift coefficient. Weight = mass × 9.81. Level flight needs lift at least equal to weight.
+Dynamic pressure q = ½ × 1.2 × v². Lift = q × wing area × lift coefficient. Weight = mass × 9.81. Level flight needs lift at least equal to weight; with lift = weight, the lift coefficient needed is weight ÷ (q × wing area).
 
 Working backwards, wing area needed = weight ÷ (q × lift coefficient). Take the smallest listed wing that is at least that big.
 
@@ -26,7 +26,7 @@ At the stall, lift equals weight with the lift coefficient at its maximum, so v 
 
 ## Rocket equation and staging
 
-Mass ratio = starting mass ÷ final mass. Δv = exhaust speed × ln(mass ratio), with the natural log (the ln key on a calculator). A mission is met when Δv is at least the target.
+Mass ratio = starting mass ÷ final mass. Δv = exhaust speed × ln(mass ratio), with the natural log (the ln key on a calculator). A mission is met when Δv is at least the target. Extra payload adds the same mass to both the starting and the final mass, so the ratio and Δv fall.
 
 Working backwards, the mass ratio = e^(Δv ÷ exhaust speed). Starting mass = final mass × ratio, and propellant = starting mass − final mass.
 

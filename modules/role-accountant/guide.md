@@ -13,7 +13,8 @@
 2. **Current assets** are cash, inventory and trade receivables. **Current liabilities** are trade payables and loans due within 12 months. Equipment and capital are neither.
 3. **Current ratio** = current assets ÷ current liabilities. Working capital = current assets − current liabilities.
 4. **Covenant:** compare the new ratio with the limit. "At least" means equal passes.
-5. **Working backwards:** a credit purchase of X adds X to both sides, so solve (CA + X) ÷ (CL + X) = limit for X.
+5. **Headroom:** cash leaving lowers current assets only. Headroom = current assets − limit × current liabilities (negative means cash must come in to reach the limit).
+6. **Working backwards:** a credit purchase of X adds X to both sides, so solve (CA + X) ÷ (CL + X) = limit for X.
 
 ## Audit red flags
 
@@ -28,7 +29,7 @@
 1. **Straight-line:** (cost − residual value) ÷ life, the same every year.
 2. **Carrying value** = cost − accumulated depreciation.
 3. **Reducing balance:** each year's charge = rate × the carrying value at the start of that year. The residual value is ignored.
-4. **Profit** after depreciation = profit before depreciation − the year's charge.
+4. **Revised residual value:** the new yearly charge = (carrying value now − new residual value) ÷ years still to run.
 5. **Disposal:** gain or loss = proceeds − carrying value. A gain adds to profit and a loss reduces it. Working backwards: life = (cost − residual) ÷ yearly charge.
 
 ## Break-even and budget

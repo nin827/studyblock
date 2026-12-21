@@ -74,41 +74,60 @@ function genRadio(rng, tier) {
     const age = na * HL, ya = shiftY(M, -age);
     const ageP = numPart("age", "Age", "Age of the sample when it was tested, in years", age, HINT_AGE);
     const yearP = yearPart("year", "Year it died", "Calendar year in which the living thing died", ya, HINT_YEAR);
-    const halvesP = numPart("halves", "Half-lives", "Half-lives that have passed", na, HINT_N);
-    if (tier === "medium" || tier === "hard") {
-      const parts = tier === "medium" ? [ageP, yearP] : [halvesP, ageP, yearP];
+    if (tier === "medium") {
       const ex = [
-        tier === "hard" ? `**Half-lives:** 100% → ${[...Array(na)].map((_, k) => PCT_OF[k + 1]).join("% → ")}%, so **${na}** half-lives.` : "",
         `**Age:** ${na} × ${HL} = **${age}** years.`,
         `**Year it died:** ${M} − ${age} = −${age - M}. Counting that back as BC years gives ${age - M}, and because there is no year 0 one more year back is needed: **${yr(ya)}**.`,
-      ].filter(Boolean).join("\n\n");
+      ].join("\n\n");
       return finish(
         `A **${what}** from ${where} (sample **S${code}**) is tested for carbon-14 in **${M}**. It still has **${PCT_OF[na]}%** of its original carbon-14. ${RC_RULE} ${NO_ZERO}`,
-        parts, ex, "arch-radio", { tier, M, pa: PCT_OF[na] },
+        [ageP, yearP], ex, "arch-radio", { tier, M, pa: PCT_OF[na] },
         [["_left_pct", PCT_OF[na]], ["_half_life", HL], ["_tested", M]],
         ["Work out how many half-lives have passed, then the age, then count back from the year of the test.", "The percentage left halves with every half-life: 100, 50, 25, 12.5, 6.25."],
       );
     }
-    if (tier === "expert") {
-      const older = na > nb ? "Sample A" : "Sample B";
+    if (tier === "hard") {
+      // Sample B's half-lives: a new hard-only draw, after every shared draw.
+      const others = [1, 2, 3, 4].filter((x) => x !== na);
+      nb = others[rng.int(0, others.length - 1)];
       const gap = Math.abs(na - nb) * HL;
-      const parts = [
-        ageP,
-        yearP,
-        numPart("gap", "Gap", "Years between the two plants dying", gap, "Both were tested in the same year, so the gap is the difference between their ages."),
-        choicePart("older", "Older", "Which sample is older?", older, ["Sample A", "Sample B"], "The sample with less carbon-14 left has been decaying for longer."),
-      ];
+      const parts = [ageP, yearP, numPart("gap", "Gap", "Years between the deaths of the two samples' living things", gap, "Both were tested in the same year, so the gap is the difference between their ages.")];
       const ex = [
         `**Age:** ${PCT_OF[na]}% is ${na} half-lives, so ${na} × ${HL} = **${age}** years.`,
         `**Year it died:** **${yr(ya)}**.`,
-        `**Gap:** Sample B is ${nb} half-lives old, so the ages differ by ${Math.abs(na - nb)} half-lives = **${gap}** years.`,
-        `**Older:** ${PCT_OF[na]}% left for A and ${PCT_OF[nb]}% for B; less is left in the older one, so **${older}**.`,
+        `**Gap:** Sample B has ${PCT_OF[nb]}% left, which is ${nb} half-lives, so the ages differ by ${Math.abs(na - nb)} half-lives = **${gap}** years.`,
       ].join("\n\n");
       return finish(
         `Two samples from one trench are tested for carbon-14 in **${M}**. **Sample A** (sample **S${code}**, a ${what} from ${where}) has **${PCT_OF[na]}%** of its original carbon-14 and **Sample B** has **${PCT_OF[nb]}%**. ${RC_RULE} ${NO_ZERO}`,
         parts, ex, "arch-radio", { tier, M, pa: PCT_OF[na], pb: PCT_OF[nb] },
         [["_pct_a", PCT_OF[na]], ["_pct_b", PCT_OF[nb]], ["_half_life", HL], ["_tested", M]],
-        ["Convert each percentage to a number of half-lives first.", "Both samples were tested in the same year, so differences in age are differences in half-lives."],
+        ["Convert each percentage to a number of half-lives first.", "Both samples were tested in the same year, so the gap is a difference in half-lives."],
+      );
+    }
+    if (tier === "expert") {
+      // Sample B is given as a count rate: a new expert-only draw, after every shared draw.
+      const Smod = rng.pick([13.6, 14, 15.2, 16]);
+      const pctB = PCT_OF[nb];
+      const cB = roundTo((Smod * pctB) / 100, 1);
+      if (Math.abs(cB * 100 - Smod * pctB) > 1e-6) continue;
+      const ageB = nb * HL, gap = Math.abs(na - nb) * HL;
+      const parts = [
+        ageP,
+        yearP,
+        numPart("ageb", "Age of B", "Age of Sample B when it was tested, in years", ageB, "Counts per minute are proportional to the carbon-14 left: divide Sample B's rate by the modern rate, then count the halvings."),
+        numPart("gap", "Gap", "Years between the deaths of the two samples' living things", gap, "Both were tested in the same year, so the gap is the difference between their ages."),
+      ];
+      const ex = [
+        `**Age:** ${PCT_OF[na]}% is ${na} half-lives, so ${na} × ${HL} = **${age}** years.`,
+        `**Year it died:** **${yr(ya)}**.`,
+        `**Age of B:** ${cB} ÷ ${Smod} = ${pctB / 100} of the modern rate, which is ${nb} half-lives: ${nb} × ${HL} = **${ageB}** years.`,
+        `**Gap:** ${Math.abs(na - nb)} half-lives = **${gap}** years.`,
+      ].join("\n\n");
+      return finish(
+        `Two samples from one trench are tested for carbon-14 in **${M}**. **Sample A** (sample **S${code}**, a ${what} from ${where}) has **${PCT_OF[na]}%** of its original carbon-14. **Sample B** gives **${cB} counts per minute**, while a modern sample gives **${Smod} counts per minute**. Counts per minute are proportional to the carbon-14 left. ${RC_RULE} ${NO_ZERO}`,
+        parts, ex, "arch-radio", { tier, M, pa: PCT_OF[na], cb: cB, S: Smod },
+        [["_pct_a", PCT_OF[na]], ["_rate_b", cB], ["_rate_modern", Smod], ["_half_life", HL], ["_tested", M]],
+        ["Turn Sample B's rate into a fraction of the modern rate, then into half-lives.", "Both samples were tested in the same year, so differences in age are differences in half-lives."],
       );
     }
     // expert-plus: a second sample is given by the year it died; find its carbon-14 and check the layers
@@ -258,10 +277,10 @@ function genTrench(rng, tier) {
         numPart("density", "Density", "Finds per m² (2 decimal places)", k / 4, "Density = number of finds ÷ area.", 2),
       ];
       return finish(
-        `Trench **${tag}** is a rectangle **${L} m** long and **${W} m** wide. The team records **${N} finds** from it altogether. Give the density to 2 decimal places.`,
-        parts, `**Area:** ${L} × ${W} = **${area}** m².\n\n**Density:** ${N} ÷ ${area} = **${fmt(k / 4)}** finds per m².`,
-        "arch-trench", { tier, L, W, N }, [["_length", L], ["_width", W], ["_finds", N]],
-        ["Find the area first, then divide the number of finds by it.", "Area of a rectangle = length × width."],
+        `Trench **${tag}** is a rectangle **${L * 100} cm** long and **${W * 100} cm** wide (1 m = 100 cm). The team records **${N} finds** from it altogether. Give the area in m² and the density to 2 decimal places.`,
+        parts, `**Area:** ${L * 100} cm = ${L} m and ${W * 100} cm = ${W} m, so ${L} × ${W} = **${area}** m².\n\n**Density:** ${N} ÷ ${area} = **${fmt(k / 4)}** finds per m².`,
+        "arch-trench", { tier, L, W, N }, [["_length_cm", L * 100], ["_width_cm", W * 100], ["_finds", N]],
+        ["Convert both sides to metres first, then find the area and divide the number of finds by it.", "Area of a rectangle = length × width, in metres."],
       );
     }
     const dep10 = rng.int(4, 18), vol10 = area * dep10; // tenths of m3
@@ -350,11 +369,13 @@ function genPottery(rng, tier) {
       const pctP = numPart("pct", "Percentage", `Percentage of all sherds that are ${names[t].toLowerCase()} (2 decimal places)`, pct2(counts[t], T), "Percentage = count of the fabric ÷ total × 100.", 2);
       const tbl = `| Fabric | Sherds |\n|---|---|\n${names.map((nm, k) => `| ${nm} | ${counts[k]} |`).join("\n")}`;
       if (tier === "medium") {
+        const tblM = `| Fabric | Sherds |\n|---|---|\n${names.map((nm, k) => `| ${nm} | ${k === 2 ? "?" : counts[k]} |`).join("\n")}`;
+        const missP = numPart("missing", "Missing count", `Number of ${names[2].toLowerCase()} sherds (the ? in the table)`, c, "The three counts add up to the total, so take the two known counts away from it.");
         return finish(
-          `A pottery assemblage from a pit is sorted by fabric:\n\n${tbl}`,
-          [totalP, pctP], `**Total:** ${counts.join(" + ")} = **${T}**.\n\n**Percentage:** ${counts[t]} ÷ ${T} × 100 = **${fmt(pct2(counts[t], T))}%**.`,
-          "arch-pot", { tier, counts, t }, counts.map((c, k) => [`_f${k + 1}`, c]),
-          ["Find the total first; the percentage is a share of it.", "Percentage = part ÷ whole × 100."],
+          `A pottery assemblage of **${T} sherds** from a pit is sorted by fabric (the count for one fabric was lost):\n\n${tblM}`,
+          [missP, pctP], `**Missing count:** ${T} − ${a} − ${b} = **${c}**.\n\n**Percentage:** ${counts[t]} ÷ ${T} × 100 = **${fmt(pct2(counts[t], T))}%**.`,
+          "arch-pot", { tier, counts, t, T }, [["_total", T], ["_f1", a], ["_f2", b]],
+          ["Subtract the known counts from the total to find the missing one.", "Percentage = part ÷ whole × 100."],
         );
       }
       // rim arcs for target (hard) or all three (expert); the highest EVE is fitted to a random target
@@ -478,10 +499,10 @@ const ALT = {
     const half = (pc) => Math.round(Math.log2(100 / pc));
     const na = half(p.pa), age = na * HL;
     const t = { halves: na, age, year: move(p.M, -age) };
-    if (p.pb !== undefined) {
-      const nb = half(p.pb);
+    if (p.pb !== undefined || p.cb !== undefined) {
+      const nb = half(p.pb !== undefined ? p.pb : (p.cb / p.S) * 100);
       t.gap = Math.abs(na - nb) * HL;
-      t.older = na > nb ? "Sample A" : "Sample B";
+      t.ageb = nb * HL;
     }
     if (p.yb !== undefined) {
       const ageB = span(p.M, p.yb);
@@ -530,6 +551,7 @@ const ALT = {
   "arch-pot": (p) => {
     const T = p.counts.reduce((s, x) => s + x, 0);
     const t = { total: T, pct: (p.counts[p.t] / T) * 100 };
+    if (p.tier === "medium") { if (p.T !== T) throw new Error("total mismatch"); t.missing = p.T - p.counts[0] - p.counts[1]; }
     if (p.rims) {
       const eves = p.rims.map((r) => r.reduce((s, x) => s + x, 0) / 100);
       t.eve = p.tier === "hard" ? eves[0] : eves[p.t];

@@ -25,6 +25,6 @@ At Expert+ each aircraft's time to the fix = its distance to the fix ÷ its own 
 
 ## Holding and diversion fuel
 
-Laps = delay ÷ lap time, rounded up. Fuel per lap = burn rate × lap time ÷ 60. Fuel after the hold must cover the approach and the final reserve. Spare fuel = fuel on board − what must be kept; laps affordable = spare ÷ fuel per lap, rounded down.
+Laps = delay ÷ lap time, rounded up. Fuel per lap = burn rate × lap time ÷ 60. Fuel after the hold must cover the approach and the final reserve; the fuel left above the reserve on landing = fuel on board − holding fuel − approach fuel − reserve (negative if short). Spare fuel = fuel on board − what must be kept; laps affordable = spare ÷ fuel per lap, rounded down.
 
 At Expert+ the diversion fuel = distance ÷ speed × cruise burn rate, and it is kept back along with the final reserve before any laps are spent.

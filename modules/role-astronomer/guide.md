@@ -9,7 +9,7 @@
 
 ## Parallax and star distances
 
-1. Distance in parsecs = 1 ÷ parallax in arcseconds. Parallax and distance are inverse.
+1. Distance in parsecs = 1 ÷ parallax in arcseconds. Parallax and distance are inverse. If the parallax is in milliarcseconds, divide by 1000 first (1 arcsecond = 1000 milliarcseconds).
 2. Light-years = parsecs × 3.26. A star that is d light-years away sent its light d years ago.
 3. 1 arcsecond = 1000 milliarcseconds.
 4. A parallax that is f times larger means a distance f times smaller.
@@ -29,7 +29,8 @@
 2. Light gathering compared with the eye = (aperture ÷ 7 mm)². For two telescopes it is (larger ÷ smaller)².
 3. A telescope that gathers k times more light reaches 2.5 × log₁₀(k) magnitudes fainter.
 4. Smallest separation split, in arcseconds = 116 ÷ aperture in mm. A pair can be split if its separation is at least that.
-5. To pick an eyepiece, find the focal length you need, then take the one in the case with the smallest gap.
+5. Exit pupil = aperture ÷ magnification. To keep it at most 7 mm, the longest eyepiece focal length = 7 × telescope focal length ÷ aperture.
+6. To pick an eyepiece, find the focal length you need, then take the one in the case with the smallest gap.
 
 ## Observing schedules
 

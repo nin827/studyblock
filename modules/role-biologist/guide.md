@@ -34,7 +34,7 @@
 
 1. Number of doublings = time ÷ doubling time. Population = start × 2^doublings.
 2. To find the time to reach a target, use logs: time = doubling time × log₂(target ÷ start).
-3. Actual size = image size ÷ magnification. Keep µm and mm straight (1 mm = 1000 µm).
+3. Actual size = image size ÷ magnification. Keep µm and mm straight (1 mm = 1000 µm). A stronger objective shrinks the field of view in proportion: field at the new magnification = field × old magnification ÷ new magnification; whole cells across = field ÷ cell length, rounded down.
 4. Simpson's index D = 1 − Σ n(n − 1) ÷ (N(N − 1)), where n is the count of each species and N the total. A higher D means more diversity.
 
 ## Dilutions and colony counts

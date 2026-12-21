@@ -92,11 +92,12 @@ function genPx(rng, tier) {
     const pc = 1 / p, ly = pc * 3.26;
     if ([3.26, pc, ly].some((x) => Math.abs(x - 3.26) < 0.006) && Math.abs(pc - 3.26) < 0.006) continue;
     const parts = [
-      numPart("pc", "Distance", "Distance of the star in parsecs", pc, 2, "Parallax and distance are inverse: divide 1 by the parallax in arcseconds."),
+      numPart("pc", "Distance", "Distance of the star in parsecs", pc, 2, "Change milliarcseconds to arcseconds first (divide by 1000). Parallax and distance are inverse: divide 1 by the parallax in arcseconds."),
       numPart("ly", "Light-years", "Distance of the star in light-years", ly, 1, "Multiply the distance in parsecs by 3.26."),
     ];
+    const mas = Math.round(p * 1000);
     const ex = [
-      `**Distance:** 1 ÷ ${p} = **${fixed(pc, 2)} pc**.`,
+      `**Distance:** ${mas} mas = ${p} arcseconds, so 1 ÷ ${p} = **${fixed(pc, 2)} pc**.`,
       `**Light-years:** ${fixed(pc, 2)} × 3.26 = **${fixed(ly, 1)} ly**.`,
     ];
     if (hard) {
@@ -104,8 +105,8 @@ function genPx(rng, tier) {
       ex.push(`**Year:** light that has travelled ${fixed(ly, 1)} ly left ${fixed(ly, 1)} years ago: 2026 − ${fixed(ly, 1)} = ${fixed(Y - ly, 1)}, so **${fixed(Y - ly, 0)}**.`);
     }
     return finish(
-      `**${S}** shows a parallax of **${p} arcseconds** when measured from Earth${hard ? " in 2026" : ""}. ${PX_RULE}${hard ? " Light travels one light-year in one year." : ""}`,
-      parts, ex.join("\n\n"), "px", { p, Y }, [["_p", p], ["_lypc", 3.26]],
+      `**${S}** shows a parallax of **${mas} milliarcseconds** (1 arcsecond = 1000 milliarcseconds) when measured from Earth${hard ? " in 2026" : ""}. ${PX_RULE}${hard ? " Light travels one light-year in one year." : ""}`,
+      parts, ex.join("\n\n"), "px", { p, Y }, [["_p_mas", mas], ["_lypc", 3.26]],
       ["Convert parallax to parsecs first; then parsecs to light-years.", "Round only when you type each answer."],
     );
   }
@@ -357,11 +358,13 @@ function genTlMag(rng, tier) {
       `**Light gathering:** (${D} ÷ 7)² = ${fmt(D / 7, 3)}² = **${fixed(light, 0)}** times the eye.`,
     ];
     if (hard) {
-      parts.push(numPart("res", "Resolution", "The smallest separation it can split, in arcseconds", res, 2, "Divide 116 by the aperture in millimetres."));
-      ex.push(`**Resolution:** 116 ÷ ${D} = **${fixed(res, 2)} arcseconds**.`);
+      const maxf = (7 * F) / D;
+      if (nearHalf(maxf, 1)) continue;
+      parts.push(numPart("eyepiece", "Longest eyepiece", "The longest eyepiece focal length that keeps the exit pupil at most 7 mm, in mm", maxf, 1, "Exit pupil = aperture ÷ magnification, and magnification = telescope focal length ÷ eyepiece focal length. Find the eyepiece that gives exactly 7 mm."));
+      ex.push(`**Longest eyepiece:** exit pupil = ${D} ÷ (${F} ÷ f) ≤ 7, so f ≤ 7 × ${F} ÷ ${D} = **${fixed(maxf, 1)} mm**.`);
     }
     return finish(
-      `A reflecting telescope has an aperture (mirror diameter) of **${D} mm** and a focal length of **${F} mm**. You fit an eyepiece with a focal length of **${f} mm**. ${TL_RULE}${hard ? ` ${RES_RULE}` : ""}`,
+      `A reflecting telescope has an aperture (mirror diameter) of **${D} mm** and a focal length of **${F} mm**. You fit an eyepiece with a focal length of **${f} mm**. ${TL_RULE}${hard ? " The exit pupil (the width of the beam leaving the eyepiece) = aperture ÷ magnification." : ""}`,
       parts, ex.join("\n\n"), "tl-mag", { D, F, f }, [["_dia", D], ["_fl", F], ["_ep", f]],
       ["Use the telescope's focal length for magnification, and its aperture for light and resolution.", "Do not mix up the eyepiece and telescope focal lengths."],
     );
@@ -625,7 +628,7 @@ const ALT = {
     const dd = sciOf(d), ff = sciOf((d / 10) ** 2);
     return { mod, dist: dd.A, fade: ff.A, range: YN(d <= p.R) };
   },
-  "tl-mag": (p) => ({ mag: p.F / p.f, gather: (Math.PI * (p.D / 2) ** 2) / (Math.PI * 3.5 ** 2), res: 116 / p.D }),
+  "tl-mag": (p) => ({ mag: p.F / p.f, gather: (Math.PI * (p.D / 2) ** 2) / (Math.PI * 3.5 ** 2), res: 116 / p.D, eyepiece: p.F / (p.D / 7) }),
   "tl-eye": (p) => {
     const need = p.F / p.Mt;
     let best = p.list[0];

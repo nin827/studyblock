@@ -12,7 +12,7 @@ Design problems chain simple measurements, so work in order and keep the units s
 
 Real length = drawing length × scale number (1 : 50 means 1 mm on the plan is 50 mm in reality). Divide by 1 000 for metres.
 
-Area = real length × real width. Cost = area × rate. A contingency of c% multiplies the cost by (100 + c) ÷ 100.
+Area = real length × real width. Cost = area × rate. When flooring is sold in packs, add the waste % to the area, divide by the cover of one pack and round **up**; cost = packs × the price of one pack. A contingency of c% multiplies the cost by (100 + c) ÷ 100.
 
 To work backwards, divide the budget by (100 + c) ÷ 100, then by the rate, to get the area; divide by the width for the length; divide by the scale number for the length on the plan.
 
@@ -27,6 +27,8 @@ Comfort sum = 2R + G, compared with the stated range. Pitch angle: tan(pitch) = 
 ## Glazing and daylight
 
 Window area = width × height; total = number of windows × one window. Glazing ratio = glazing area ÷ floor area × 100.
+
+The extra glazing needed = the minimum % × floor area ÷ 100 − the glazing there already.
 
 To find windows needed: required area ÷ one window, rounded **up**. To find the most windows allowed under a maximum: limit ÷ one window, rounded **down**.
 

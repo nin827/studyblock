@@ -326,10 +326,11 @@ function genHold(rng, tier) {
       const need = fuel + A + Rf, F0 = wantOk ? need + rng.pick([2, 3, 4, 5, 6, 8]) * 50 : need - rng.pick([2, 3, 4, 5, 6, 8]) * 50;
       if (F0 < 1000) continue;
       const ok = F0 >= need;
-      const pOk = yesNo("ok", "Land here?", `Flight 1 has **${F0} kg** of fuel when it reaches the holding fix. After the hold it needs **${A} kg** to fly the approach and land and must still have a **${Rf} kg** final reserve. Can it hold for the whole delay and then land?`, ok, "Fuel after the hold must cover the approach plus the reserve.");
-      const ex = `**Laps:** ${D} ÷ ${L} rounded up = **${laps}**. **Fuel:** ${laps} × ${per} = **${fuel} kg**.\n\n**Land here:** it needs ${fuel} + ${A} + ${Rf} = ${need} kg and has ${F0} kg: **${YN(ok)}**.`;
+      const spare = F0 - fuel - A - Rf;
+      const pOk = numPart("spare", "Spare fuel", `Flight 1 has **${F0} kg** of fuel when it reaches the holding fix. After the hold it needs **${A} kg** to fly the approach and land and must still have a **${Rf} kg** final reserve. How much fuel is left above the final reserve on landing (kg, negative if it is short)?`, spare, 0, "Start from the fuel on board, subtract the holding fuel and the approach fuel, then compare with the reserve.");
+      const ex = `**Laps:** ${D} ÷ ${L} rounded up = **${laps}**. **Fuel:** ${laps} × ${per} = **${fuel} kg**.\n\n**Spare:** ${F0} − ${fuel} − ${A} − ${Rf} = **${spare} kg** (${ok ? "above" : "below"} the reserve).`;
       return finish(base, [pLaps, pFuel, pOk], ex, "atp-hf2", { tier, L, rh, D, A, Rf, F0 }, [["_D", D], ["_L", L], ["_R", rh], ["_F", F0], ["_A", A], ["_RF", Rf]],
-        ["Laps first, then fuel burned in the hold.", "Add everything the aircraft still needs after the hold and compare it with the fuel it has."]);
+        ["Laps first, then fuel burned in the hold.", "What is left after the hold, the approach and the reserve is the spare fuel."]);
     }
     if (tier === "expert") {
       const m = rng.int(2, 9), extraFuel = Math.round((rng.int(15, 85) / 100) * per / 10) * 10;
@@ -467,7 +468,11 @@ const ALT = {
     return { gap, ok: YN(gap >= p.Tm), need: Math.max(0, p.Tm - gap), speed: lo };
   },
   "atp-hf1": (p) => { const n = lapsToCover(p.D, p.L); return { laps: n, fuel: p.rh * ((n * p.L) / 60) }; },
-  "atp-hf2": (p) => { const n = lapsToCover(p.D, p.L), fuel = p.rh * ((n * p.L) / 60); return { laps: n, fuel, ok: YN(p.F0 - fuel >= p.A + p.Rf) }; },
+  "atp-hf2": (p) => {
+    const n = lapsToCover(p.D, p.L); let left = p.F0;
+    for (let k = 0; k < n; k++) left -= p.rh * (p.L / 60); // burn lap by lap
+    return { laps: n, fuel: p.rh * ((n * p.L) / 60), spare: left - p.A - p.Rf };
+  },
   "atp-hf3": (p) => {
     const n = lapsToCover(p.D, p.L), fuel = p.rh * ((n * p.L) / 60), per = (p.rh * p.L) / 60;
     let m = 0;

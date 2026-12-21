@@ -454,21 +454,31 @@ function genMicro(rng, tier) {
     const st = (rd) => ({ size: rd("size", (img * 1000) / mag), across: rd("across", (D * 1000) / s), bimg: rd("bimg", (b * mag) / 1000) });
     const dps = { size: 0, across: 0, bimg: 3 };
     const order = ["size", "across", "bimg"].slice(0, n);
-    if (!stableOk(st, Object.fromEntries(order.map((x) => [x, dps[x]])))) continue;
+    // Hard: the third part is cells across the field at the next objective (rounded down), not the image size.
+    const M2 = mag === 1000 ? 0 : [40, 100, 400, 1000][[40, 100, 400, 1000].indexOf(mag) + 1];
+    const rawC2 = M2 ? (D * 1000 * mag) / (M2 * s) : 0;
+    const hard3 = n === 3;
+    if (hard3 && (!M2 || Math.abs(rawC2 - Math.round(rawC2)) <= 0.02 || Math.abs((rawC2 % 1) - 0.5) < 0.05 || rawC2 < 1)) continue;
+    if (!stableOk(st, Object.fromEntries(order.filter((x) => !(hard3 && x === "bimg")).map((x) => [x, dps[x]])))) continue;
     const r = st((a, v) => v);
+    const cells2 = Math.floor(rawC2);
     const all = [
       numPart("size", "Actual size", "Actual length of the cell (µm)", r.size, 0, "Actual size = image size ÷ magnification. Convert mm to µm (× 1000)."),
       numPart("across", "Cells across", "Number of these cells that fit in a row across the field of view", r.across, 0, "Convert the field of view to µm, then divide by the cell length."),
-      numPart("bimg", "Image size", `Image length of a ${b} µm bacterium at the same magnification (mm)`, r.bimg, 3, "Image size = actual size × magnification. Convert µm to mm (÷ 1000)."),
+      hard3
+        ? numPart("cells2", "Cells at ×" + M2, `Number of these cells that would fit in a row across the field of view at ×${M2} (round down)`, cells2, 0, "Raising the magnification shrinks the field of view in proportion: the field at the new magnification is the old field × old magnification ÷ new magnification. Then divide by the cell length.")
+        : numPart("bimg", "Image size", `Image length of a ${b} µm bacterium at the same magnification (mm)`, r.bimg, 3, "Image size = actual size × magnification. Convert µm to mm (÷ 1000)."),
     ].slice(0, n);
     const ex = [
       `**Actual size:** ${fmt(img, 3)} mm × 1000 ÷ ${mag} = **${fixed(r.size, 0)} µm**.`,
       `**Cells across:** ${D} mm = ${fmt(D * 1000, 0)} µm, and ÷ ${s} = **${fixed(r.across, 0)}**.`,
-      `**Image size:** ${b} × ${mag} = ${fmt(b * mag, 1)} µm = **${fixed(r.bimg, 3)} mm**.`,
+      hard3
+        ? `**Cells at ×${M2}:** the field is ${D} mm × ${mag} ÷ ${M2} = ${fmt((D * mag) / M2, 4)} mm = ${fmt((D * 1000 * mag) / M2, 2)} µm, and ÷ ${s} = ${fmt(rawC2, 2)}, rounded **down** to **${cells2}**.`
+        : `**Image size:** ${b} × ${mag} = ${fmt(b * mag, 1)} µm = **${fixed(r.bimg, 3)} mm**.`,
     ].slice(0, n).join("\n\n");
     return finish(
-      `Under a microscope at **×${mag}**, an animal cell measures **${fmt(img, 3)} mm** long in the image. The real field of view is **${D} mm** across. Use 1 mm = 1000 µm and magnification = image size ÷ actual size.`,
-      all, ex, "gd-micro", { s, mag, D, b, img, n }, [["_image", img], ["_mag", mag], ["_field", D]].concat(n === 3 ? [["_bact", b]] : []),
+      `Under a microscope at **×${mag}**, an animal cell measures **${fmt(img, 3)} mm** long in the image. The real field of view is **${D} mm** across. Use 1 mm = 1000 µm and magnification = image size ÷ actual size.${hard3 ? ` The microscope then switches to the next stronger objective, **×${M2}**; the field of view you see shrinks in proportion to the rise in magnification.` : ""}`,
+      all, ex, "gd-micro", { s, mag, D, b, img, n, M2: hard3 ? M2 : 0 }, [["_image", img], ["_mag", mag], ["_field", D]].concat(hard3 ? [["_mag2", M2]] : []),
       ["Use magnification = image size ÷ actual size, and keep mm and µm straight.", "A row of cells across the field is the field width divided by one cell's length."],
     );
   }
@@ -973,7 +983,16 @@ const ALT = {
     const ts = p.Td * log2(p.Tg / p.N0);
     return { g, pop: p.N0 * Math.exp(g * Math.LN2), ts, reach: YN(p.W >= ts) };
   },
-  "gd-micro": (p) => ({ size: p.s, across: (p.D * 1000) / p.s, bimg: p.b / 1000 * p.mag }),
+  "gd-micro": (p) => {
+    const out = { size: p.s, across: (p.D * 1000) / p.s, bimg: p.b / 1000 * p.mag };
+    if (p.M2) {
+      // field at the new magnification by proportion, then count whole cells by stepping along it
+      const fieldUm = (p.D * 1000) * (p.mag / p.M2);
+      let c = 0; while ((c + 1) * p.s <= fieldUm + 1e-9) c++;
+      out.cells2 = c;
+    }
+    return out;
+  },
   "gd-simp": (p) => {
     const N = p.c.reduce((a, b) => a + b, 0);
     let S = 0, pr = 0;

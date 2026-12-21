@@ -88,9 +88,20 @@ function genPlan(rng, tier) {
           ["Drawing lengths become real lengths by multiplying by the scale number.", "Area first, then the cost."]);
       }
       if (tier === "hard") {
-        const parts = [numPart("len", "Longer side", `Real length of the longer side (m)`, longer, 1, `Take the longer drawing length and multiply by ${n}; convert mm to m (1 000 mm = 1 m).`, false), areaPart, costPart];
-        return finish(base, parts, [exLen, exArea, exCost].join("\n\n"), "arc-plan", { tier, n, L, W, r }, given,
-          ["Real length = drawing length × scale number.", "Then area, then cost."]);
+        // New hard-only draws, after every shared draw: waste allowance and pack coverage.
+        const wst = rng.pick([5, 10]), cover = rng.pick([1.5, 2, 2.5]);
+        const packPrice = r * cover;
+        if (!Number.isInteger(packPrice)) continue;
+        const rawPacks = (area * (100 + wst)) / (100 * cover);
+        if (Math.abs(rawPacks - Math.round(rawPacks)) <= 0.02 || Math.abs((rawPacks % 1) - 0.5) < 0.05) continue;
+        const packs = Math.ceil(rawPacks), cost2 = packs * packPrice;
+        const baseH = `${v.article} ${v.thing} is drawn on a plan at scale ${sc}. On the drawing it measures **${L} mm × ${W} mm**. The ${v.surface} is sold only in whole packs: each pack covers **${cover} m²** and costs **${money(packPrice)}**. Allow **${wst}% extra** for waste.`;
+        const parts = [areaPart,
+          numPart("packs", "Packs", `Number of packs to buy (whole packs, round up)`, packs, 0, `Add the waste allowance to the area, divide by the cover of one pack, and round **up**.`),
+          numPart("cost", "Cost", `Cost of the packs ($, whole dollars)`, cost2, 0, `Cost = number of packs × the price of one pack.`)];
+        const exPk = `**Packs:** ${fix1(area)} × ${(100 + wst) / 100} = ${roundTo(area * (100 + wst) / 100, 3)} m²; ÷ ${cover} = ${roundTo(rawPacks, 2)}, rounded **up** to **${packs}**.`;
+        return finish(baseH, parts, [exArea, exPk, `**Cost:** ${packs} × ${money(packPrice)} = **${money(cost2)}**.`].join("\n\n"), "arc-plan", { tier, n, L, W, r, wst, cover }, [["_L", L], ["_W", W], ["_scale", n], ["_waste", wst], ["_cover", cover], ["_pack_price", packPrice]],
+          ["Real area from the drawing and the scale first.", "Waste is a percentage added on top of the area; packs are whole."]);
       }
       // expert: contingency and a budget verdict
       if ((cost * (100 + c)) % 100 !== 0) continue;
@@ -287,10 +298,12 @@ function genDaylight(rng, tier) {
       }
       if (tier === "hard") {
         const p = rng.pick([8, 10, 12, 15, 20]);
-        if (pct === p || pct >= p !== want) continue;
-        const parts = [gPart, pPart, yesNo("meets", "Meets minimum?", `The rule for this exercise is that glazing must be **at least ${p}%** of the floor area. Does the room meet it?`, pct >= p, "Compare the ratio you found with the stated minimum.")];
-        return finish(room, parts, [exG, exP, `**Meets the minimum?** ${fix1(pct)}% is ${pct >= p ? "at least" : "less than"} ${p}%: **${pct >= p ? "Yes" : "No"}**.`].join("\n\n"), "arc-day",
-          { tier, l2, w2, ww, wh, n, p }, given.concat([["_min", p]]), ["Area, then ratio, then compare with the rule.", "The minimum is inclusive: exactly the minimum meets it."]);
+        if (pct >= p) continue; // hard always starts below the minimum
+        const extra = (p * F100) / 10000 - G;
+        if (nearHalf(extra, 2)) continue;
+        const parts = [gPart, pPart, numPart("extra", "Extra glazing", `The rule for this exercise is that glazing must be **at least ${p}%** of the floor area. How much more window area is needed to reach ${p}% (m²)?`, extra, 2, "Work out the window area that is exactly the minimum percentage of the floor area, then subtract what the room has.", false)];
+        return finish(room, parts, [exG, exP, `**Extra glazing:** ${p}% of ${fix1(F)} m² = ${roundTo((p * F100) / 10000, 3)} m²; ${roundTo((p * F100) / 10000, 3)} − ${fix1(G)} = **${roundTo(extra, 2)} m²**.`].join("\n\n"), "arc-day",
+          { tier, l2, w2, ww, wh, n, p }, given.concat([["_min", p]]), ["Area, then ratio, then the area the rule asks for.", "The extra is the area needed minus the area already there."]);
       }
       // expert: min and max band, and the most windows allowed
       const p = rng.pick([8, 10, 12]), q = rng.pick([20, 25, 30]);
@@ -568,6 +581,13 @@ const ALT = {
     const areaMM2 = rl * rw;
     const area = areaMM2 / 1e6;
     const out = { len: Math.max(rl, rw) / 1000, area, cost: (areaMM2 * p.r) / 1e6 };
+    if (p.cover !== undefined) {
+      const need = (area * (100 + p.wst)) / 100;
+      let packs = 0;
+      while (packs * p.cover < need - 1e-9) packs++;
+      out.packs = packs;
+      out.cost = packs * p.r * p.cover;
+    }
     if (p.c !== undefined) {
       out.total = (areaMM2 * p.r * (100 + p.c)) / 1e8;
       out.budget = YN(areaMM2 * p.r * (100 + p.c) <= p.B * 1e8);
@@ -611,6 +631,7 @@ const ALT = {
     const out = { glazing: G100 / 100, pct: (G100 / F100) * 100 };
     if (p.p !== undefined) {
       out.meets = YN(G100 * 100 >= p.p * F100);
+      out.extra = (p.p * F100 - G100 * 100) / 10000; // area still missing, by cross-multiplying
       if (p.q !== undefined) {
         const state = G100 * 100 < p.p * F100 ? "Too little glazing" : G100 * 100 > p.q * F100 ? "Too much glazing" : "Within the range";
         let m = 0;
