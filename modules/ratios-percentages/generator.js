@@ -1034,7 +1034,7 @@ function genPercentages(difficulty, rng) {
 
 const GENS = { ratios: genRatios, proportion: genProportion, percentages: genPercentages };
 
-export function generate({ subtopic, difficulty, rng }) {
+function generateDrawn({ subtopic, difficulty, rng }) {
   const fn = GENS[subtopic];
   if (!fn) throw new Error(`Unknown subtopic: ${subtopic}`);
   checkDifficulty(difficulty);
@@ -1166,4 +1166,13 @@ export function verify(question, answer) {
   if (p.fmt === "2dp") return Math.abs(x - exact) <= 0.005 + 1e-9;
   if (p.fmt === "whole" && !Number.isInteger(x)) return false;
   return close(x, exact);
+}
+
+// Input modes (ticket 035), added after drawing (no rng, nothing else changes): "X as a percentage
+// of Y" at Easy is a whole-number percentage between 0 and 100, so it also offers a 1-step slider.
+export function generate(args) {
+  const q = generateDrawn(args);
+  if (!q || args.subtopic !== "percentages" || args.difficulty !== "easy" || q.params?.kind !== "as-pct") return q;
+  if (q.answerType !== "number" || !Number.isInteger(q.answer) || q.answer < 0 || q.answer > 100) return q;
+  return { ...q, inputModes: ["type", "slider"], slider: { min: 0, max: 100, step: 1, unit: "%" } };
 }

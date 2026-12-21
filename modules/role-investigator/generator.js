@@ -64,7 +64,7 @@ const parseClock = (s) => {
 };
 function clockPart(id, label, ask, mins, hint) {
   const hh = pad2(Math.floor(mins / 60)), mm = pad2(mins % 60);
-  return { id, label, ask: `${ask} (24-hour clock, HH:MM)`, answerType: "text", answer: clock(mins), accepts: [`${hh}.${mm}`, `${hh}${mm}`], fuzzy: false, hint };
+  return { id, label, ask: `${ask} (24-hour clock, HH:MM)`, answerType: "text", answer: clock(mins), accepts: [`${hh}.${mm}`, `${hh}${mm}`], format: "time24", fuzzy: false, hint };
 }
 
 // ---------- people ----------

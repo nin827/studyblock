@@ -921,8 +921,17 @@ function withInputs({ subtopic, difficulty }, q) {
     if (q.answerType === "text" && HHMM_RE.test(q.answer)) return { ...q, format: "time24" };
     if (q.answerType === "multi") return { ...q, parts: q.parts.map((p) => (p.answerType === "text" && HHMM_RE.test(p.answer) ? { ...p, format: "time24" } : p)) };
   }
-  if (subtopic === "bearings" && difficulty === "medium" && q.answerType === "number" && q.params && q.params.kind === "b-exact") {
-    return { ...q, inputModes: ["type", "dial"], dial: { north: 0 } };
+  if (subtopic === "grid-references") {
+    const digits = (n) => (Number.isInteger(n) && n >= 0 && String(n).length === 6 ? 6 : null);
+    if (q.answerType === "number" && q.params && q.params.kind === "four-fig") return { ...q, format: { kind: "gridref", digits: 4 } };
+    if (q.answerType === "number" && q.params && q.params.kind === "six-fig") return { ...q, format: { kind: "gridref", digits: 6 } };
+    if (q.answerType === "multi") return { ...q, parts: q.parts.map((p) => (p.id === "ref" && p.answerType === "number" && digits(p.answer) ? { ...p, format: { kind: "gridref", digits: 6 } } : p)) };
+  }
+  if (subtopic === "bearings") {
+    const dial = { inputModes: ["type", "dial"], dial: { north: 0 } };
+    // Computed bearings (back bearings, turns, displacement); "heads due north-east" is plain recall.
+    if (q.answerType === "number" && q.params && (q.params.kind === "b-exact" || q.params.kind === "disp") && !/heads due/.test(q.prompt)) return { ...q, ...dial };
+    if (q.answerType === "multi") return { ...q, parts: q.parts.map((p) => (p.id === "bearing" && p.answerType === "number" ? { ...p, ...dial } : p)) };
   }
   return q;
 }

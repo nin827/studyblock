@@ -35,7 +35,9 @@ function numPart(id, label, ask, val, dp, hint) {
 }
 // An exact whole-number answer (counts, shifts, prefix lengths): no rounding, no close credit.
 const intPart = (id, label, ask, val, hint) => ({ id, label, ask, answerType: "number", answer: val, tolerance: 0, fuzzyNumber: 0, hint });
-const textPart = (id, label, ask, val, hint, accepts) => ({ id, label, ask, answerType: "text", answer: val, ...(accepts && accepts.length ? { accepts } : {}), fuzzy: false, hint });
+const textPart = (id, label, ask, val, hint, accepts, extra) => ({ id, label, ask, answerType: "text", answer: val, ...(accepts && accepts.length ? { accepts } : {}), ...(extra || {}), fuzzy: false, hint });
+const IPV4 = { format: "ipv4" };
+const wordMask = (w) => ({ mask: { pattern: "A".repeat(w.length) } });
 const yesNo = (id, label, ask, ok, hint) => ({ id, label, ask, answerType: "choice", answer: ok ? "Yes" : "No", choices: ["Yes", "No"], hint });
 function stableOk(st, dps) {
   const A = st((k, v) => v);
@@ -83,11 +85,11 @@ function genSubnet(rng, tier) {
     const sameNow = ((ip2 & mask) >>> 0) === net;
     const all = [
       intPart("hosts", "Usable hosts", "How many usable host addresses does each subnet of this size hold?", hosts, `Host bits = 32 − ${p}. The subnet holds 2 to that power addresses, and two of them (network and broadcast) are reserved.`),
-      textPart("net", "Network address", "Network address of the subnet (dotted decimal)", formatIPv4(net), "Keep the network bits and set every host bit to 0. Find the octet where the mask stops, and round that octet down to a multiple of the block size."),
+      textPart("net", "Network address", "Network address of the subnet (dotted decimal)", formatIPv4(net), "Keep the network bits and set every host bit to 0. Find the octet where the mask stops, and round that octet down to a multiple of the block size.", undefined, IPV4),
       ...(tier === "hard" ? [yesNo("same", "Same subnet?", `Is ${formatIPv4(ip2)} on the same subnet?`, sameNow, "Find that address's network address the same way and compare it with the first one.")] : []),
       ...(tier === "expert" ? [
-        textPart("mask", "Mask", "Subnet mask (dotted decimal)", formatIPv4(mask), `A /${p} mask has ${p} ones, filled eight at a time from the left. A partial octet takes the value of its ones: 128, 192, 224, 240, 248, 252.`),
-        textPart("bc", "Broadcast", "Broadcast address of the subnet (dotted decimal)", formatIPv4(bc), "The broadcast address is the network address with every host bit set to 1: the last address in the block."),
+        textPart("mask", "Mask", "Subnet mask (dotted decimal)", formatIPv4(mask), `A /${p} mask has ${p} ones, filled eight at a time from the left. A partial octet takes the value of its ones: 128, 192, 224, 240, 248, 252.`, undefined, IPV4),
+        textPart("bc", "Broadcast", "Broadcast address of the subnet (dotted decimal)", formatIPv4(bc), "The broadcast address is the network address with every host bit set to 1: the last address in the block.", undefined, IPV4),
         yesNo("same", "Same subnet?", `Is ${formatIPv4(ip2)} on the same subnet?`, sameNow, "The subnet runs from the network address to the broadcast address. Is the second address inside that range?"),
       ] : []),
     ];
@@ -263,8 +265,8 @@ function genCaesar(rng, tier) {
       const c1 = caesar(w1, k), c2 = caesar(w2, k);
       const parts = [
         intPart("key", "Key", `By how many places (1 to 25) was every letter shifted forward? A is the start of the alphabet, and it wraps after Z.`, k, `Number the letters A = 0 … Z = 25. The shift is (cipher letter − plain letter), and you add 26 if it comes out negative.`),
-        textPart("word", "Decoded word", `Decode **${c1}**`, w1, "Move every letter back by the key, wrapping from A round to Z."),
-        ...(tier === "hard" ? [textPart("word2", "Second message", `Decode the second message **${c2}**, sent with the same key`, w2, "The same key decodes it: shift each letter back by the same number.")] : []),
+        textPart("word", "Decoded word", `Decode **${c1}**`, w1, "Move every letter back by the key, wrapping from A round to Z.", undefined, wordMask(w1)),
+        ...(tier === "hard" ? [textPart("word2", "Second message", `Decode the second message **${c2}**, sent with the same key`, w2, "The same key decodes it: shift each letter back by the same number.", undefined, wordMask(w2))] : []),
       ];
       const ex = exWith([
         `**Key:** ${c1[0]} is letter ${letterNumber(c1[0])} and ${w1[0]} is ${letterNumber(w1[0])}; (${letterNumber(c1[0])} − ${letterNumber(w1[0])}) mod 26 = **${k}**.`,
@@ -286,9 +288,9 @@ function genCaesar(rng, tier) {
     const c2 = affine(w2, a, b);
     const parts = [
       intPart("y", "One letter", `The letter **${ALPHA[x]}** (number ${x}) encrypts to which number (0 to 25)?`, (a * x + b) % 26, "Apply E(x) = (a·x + b) mod 26 to the letter's number."),
-      textPart("enc", "Encrypt a word", `Encrypt **${w1}**`, affine(w1, a, b), "Number each letter, apply E(x) = (a·x + b) mod 26, and turn each result back into a letter."),
+      textPart("enc", "Encrypt a word", `Encrypt **${w1}**`, affine(w1, a, b), "Number each letter, apply E(x) = (a·x + b) mod 26, and turn each result back into a letter.", undefined, wordMask(w1)),
       intPart("inv", "Inverse of a", `The number t from 1 to 25 with a·t ≡ 1 (mod 26)`, invMod(a), `Try t = 1, 2, 3, … until ${a} × t leaves remainder 1 when divided by 26. Decoding needs this inverse.`),
-      textPart("dec", "Decrypt a word", `Decrypt **${c2}**`, w2, "Use D(y) = t·(y − b) mod 26, where t is the inverse of a. Add 26 to (y − b) first if it is negative."),
+      textPart("dec", "Decrypt a word", `Decrypt **${c2}**`, w2, "Use D(y) = t·(y − b) mod 26, where t is the inverse of a. Add 26 to (y − b) first if it is negative.", undefined, wordMask(w2)),
     ];
     const ex = [
       `**One letter:** (${a} × ${x} + ${b}) mod 26 = ${a * x + b} mod 26 = **${(a * x + b) % 26}**.`,
@@ -324,7 +326,7 @@ function genAffineBack(rng) {
     const parts = [
       intPart("a", "Key a", "The multiplier a (one of the 12 valid values)", a, "Subtract the two equations: a·(x1 − x2) ≡ (y1 − y2) mod 26. Divide by the difference using its inverse mod 26."),
       intPart("b", "Key b", "The shift b (0 to 25)", b, "Once you know a, substitute one pair into y = (a·x + b) mod 26 and solve for b."),
-      textPart("word", "Decoded word", `Decrypt **${cw}**`, w, "Use D(y) = t·(y − b) mod 26 where t is the inverse of a mod 26."),
+      textPart("word", "Decoded word", `Decrypt **${cw}**`, w, "Use D(y) = t·(y − b) mod 26 where t is the inverse of a mod 26.", undefined, wordMask(w)),
       yesNo("strong", "Strong enough?", `There are 12 valid values of a and 26 of b. An attacker tries ${Rk} keys per second. The policy needs the worst case to take at least ${T} s. Does the cipher meet it?`, strong, "Count all the keys (12 × 26), divide by the keys per second for the worst-case time, and compare it with the policy."),
     ];
     const sol = [];
@@ -431,7 +433,7 @@ function genFlags(rng) {
     const bits = binOf(val);
     const acc = [...new Set([`${bits.slice(0, 4)} ${bits.slice(4)}`, bits.replace(/^0+(?=.)/, ""), `0b${bits}`])].filter((x) => x !== bits);
     const parts = [
-      textPart("bin", "Binary", `The flag byte 0x${val.toString(16).toUpperCase().padStart(2, "0")} as 8 binary digits`, bits, "Each hex digit becomes four bits. Bit 0 is the rightmost digit.", acc),
+      textPart("bin", "Binary", `The flag byte 0x${val.toString(16).toUpperCase().padStart(2, "0")} as 8 binary digits`, bits, "Each hex digit becomes four bits. Bit 0 is the rightmost digit.", acc, { format: { kind: "bits", digits: 8, group: 4 } }),
       intPart("score", "Risk score", "Risk score of the event: the sum of the weights of the flags that are set", score, "Read the set bits from the right (bit 0 first) and add the weight of each matching flag in the table."),
       intPart("max", "Most failures allowed", `Most failures allowed in the ${W}-minute window before the account locks (use the limit that applies to this score)`, maxAllowed, `If the score reaches ${R0}, the per-minute limit is halved. The window allows the limit × ${W} failures.`),
       yesNo("lock", "Lock the account?", `The window shows ${F} failures. The account locks when the failures exceed the most allowed. Is it locked?`, lock, "Compare the observed failures with the most allowed."),

@@ -41,6 +41,7 @@ const mmTxt = (mm) => (mm / 1000).toFixed(3);
 function numPart(id, label, ask, val, dp, hint, rnd = false) {
   const p = { id, label, ask: `${ask}${dpWord(dp, rnd)}`, answerType: "number", answer: roundTo(val, dp), tolerance: tolOf(dp), hint };
   if (dp === 0) p.fuzzyNumber = 0;
+  if (["brg"].includes(id)) { p.inputModes = ["type", "dial"]; p.dial = { north: p.answer === 360 ? 360 : 0 }; }
   return p;
 }
 const yesNo = (rng, id, label, ask, ok, hint) => ({ id, label, ask, answerType: "choice", answer: YN(ok), choices: rng.shuffle(["Yes", "No"]), hint });

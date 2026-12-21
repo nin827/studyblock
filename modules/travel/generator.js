@@ -639,6 +639,14 @@ function stepsOf(text) {
   return out.length < 2 ? out[0] || text : out.map((t, i) => `${i + 1}. ${t}`).join("\n");
 }
 
+// Answer format (ticket 035), added after drawing (no rng): 24-hour HH:MM answers are one masked time field.
+const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+function withFormats(q) {
+  if (q.answerType === "text" && HHMM_RE.test(q.answer)) q.format = "time24";
+  if (q.answerType === "multi") q.parts = q.parts.map((p) => (p.answerType === "text" && HHMM_RE.test(p.answer) ? { ...p, format: "time24" } : p));
+  return q;
+}
+
 export function generate({ subtopic, difficulty, rng }) {
   if (!["easy", "medium", "hard", "expert"].includes(difficulty)) throw new Error(`Unknown difficulty: ${difficulty}`);
   const make = { journeys: genJourney, "fuel-costs": genFuel, timetables: genTimetable }[subtopic];
@@ -646,7 +654,7 @@ export function generate({ subtopic, difficulty, rng }) {
   const q = make(difficulty, rng);
   q.explanation = stepsOf(q.explanation);
   q.params.sub = subtopic;
-  return q;
+  return withFormats(q);
 }
 
 export function verify(question, answer) {

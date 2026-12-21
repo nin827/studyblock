@@ -666,14 +666,27 @@ function genRecall(d, rng) {
 
 // Draws until verify() accepts the question. Only the rng passed in is used, so a seed always
 // gives the same question.
+// Slider for typed AD-year answers (ticket 035), added after drawing (no rng): a year, a decade's first
+// year or a century's first/last year, on a 1000-year range. The range is shown on the slider; Easy costs
+// nothing, above Easy the slider earns 85%.
+const YEAR_KINDS = { shift: 1, decade: 10, "cent-first": 1, "cent-last": 1 };
+function withSlider(difficulty, q) {
+  const step = q && q.params ? YEAR_KINDS[q.params.kind] : undefined;
+  if (!step || q.answerType !== "number" || !Number.isInteger(q.answer) || q.answer < 1) return q;
+  const min = Math.floor((q.answer - 1) / 1000) * 1000;
+  const out = { ...q, inputModes: ["type", "slider"], slider: { min, max: min + 1000, step } };
+  if (difficulty !== "easy") out.modeMultiplier = { slider: 0.85 };
+  return out;
+}
+
 export function generate(args) {
   let q;
   for (let i = 0; i < 25; i++) {
     q = make(args);
     const own = q.answerType === "multi" ? Object.fromEntries(q.parts.map((p) => [p.id, p.answer])) : q.answer;
-    if (verify(q, own)) return q;
+    if (verify(q, own)) return withSlider(args.difficulty, q);
   }
-  return q;
+  return withSlider(args.difficulty, q);
 }
 
 function make({ subtopic, difficulty, rng }) {

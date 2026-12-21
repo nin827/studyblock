@@ -33,6 +33,7 @@ const same = (a, b) => (Array.isArray(a) ? a.join(" | ") : String(a)) === (Array
 function numPart(id, label, ask, val, dp, hint, fuzzyZero = dp === 0) {
   const p = { id, label, ask: `${ask}${dpWord(dp)}`, answerType: "number", answer: roundTo(val, dp), tolerance: tolOf(dp), hint };
   if (fuzzyZero) p.fuzzyNumber = 0;
+  if (["bear"].includes(id)) { p.inputModes = ["type", "dial"]; p.dial = { north: p.answer === 360 ? 360 : 0 }; }
   return p;
 }
 function timePart(id, label, ask, mins, hint) {
@@ -40,7 +41,7 @@ function timePart(id, label, ask, mins, hint) {
   const accepts = [];
   if (t.startsWith("0")) accepts.push(t.slice(1));
   accepts.push(t.replace(":", "."));
-  return { id, label, ask: `${ask} (24-hour, HH:MM)`, answerType: "text", answer: t, accepts, fuzzy: false, hint };
+  return { id, label, ask: `${ask} (24-hour, HH:MM)`, answerType: "text", answer: t, accepts, format: "time24", fuzzy: false, hint };
 }
 const yesNo = (id, label, ask, ok, hint) => ({ id, label, ask, answerType: "choice", answer: ok ? "Yes" : "No", choices: ["Yes", "No"], hint });
 // Segmented part: all combinations of two small value lists (2 x 2).

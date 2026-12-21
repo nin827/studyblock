@@ -989,7 +989,7 @@ function stateWhole(q) {
   return q;
 }
 
-export function generate({ subtopic, difficulty, rng }) {
+function generateDrawn({ subtopic, difficulty, rng }) {
   if (difficulty === "expert") return stateWhole(genExpert(subtopic, rng));
   if (!["easy", "medium", "hard"].includes(difficulty)) throw new Error(`Unknown difficulty: ${difficulty}`);
   if (subtopic === "images") return stateWhole(genImages(difficulty, rng));
@@ -1554,4 +1554,24 @@ function verifyExpert(p, q, answer) {
     return xnum(answer, "bytes") === pairs * 2 && rounded2Ok(xnum(answer, "ratio"), pairs * 2, row.length);
   }
   return false;
+}
+
+// Answer formats (ticket 035), added after drawing (no rng, nothing else changes): an answer whose
+// prompt states its width goes into a fixed field: "8-bit binary (all 8 digits)" and "2 hex
+// digits". RLE codes and variable-length answers keep the plain field.
+function formatFor(p, ctx) {
+  if (p.answerType !== "text" || typeof p.answer !== "string") return null;
+  const where = `${p.ask || ""} ${ctx || ""}`;
+  if (/^[01]{8}$/.test(p.answer) && /8-bit binary|all 8 digits|exactly 8 bits/.test(where)) return { kind: "bits", digits: 8 };
+  if (/^[0-9A-F]{2}$/.test(p.answer) && /2 hex digits/.test(where)) return { kind: "hex", digits: 2 };
+  return null;
+}
+export function generate(args) {
+  const q = generateDrawn(args);
+  if (!q) return q;
+  if (q.answerType === "multi" && Array.isArray(q.parts)) {
+    return { ...q, parts: q.parts.map((p) => { const f = formatFor(p, p.ask); return f ? { ...p, format: f } : p; }) };
+  }
+  const f = formatFor(q, q.prompt);
+  return f ? { ...q, format: f } : q;
 }

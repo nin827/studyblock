@@ -644,7 +644,7 @@ function genShapes(difficulty, rng) {
 
 // ======================================================================
 
-export function generate({ subtopic, difficulty, rng }) {
+function generateDrawn({ subtopic, difficulty, rng }) {
   if (!DIST[difficulty]) throw new Error(`Unknown difficulty: ${difficulty}`);
   if (subtopic === "numbers") return genNumbers(difficulty, rng);
   if (subtopic === "letters") return genLetters(difficulty, rng);
@@ -877,4 +877,13 @@ export function verify(question, answer) {
     return false;
   }
   return false;
+}
+
+// Answer masks (ticket 035), added after drawing (no rng, nothing else changes): a letter answer is
+// as long as the terms or word the prompt shows (one letter for `?`, a pair for a pair sequence, a
+// word as long as the coded word), so its slots give nothing away.
+export function generate(args) {
+  const q = generateDrawn(args);
+  if (!q || args.subtopic !== "letters" || q.answerType !== "text" || typeof q.answer !== "string" || q.blocks) return q;
+  return /^[A-Z]{1,12}$/.test(q.answer) ? { ...q, mask: { pattern: "A".repeat(q.answer.length) } } : q;
 }

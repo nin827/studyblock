@@ -455,7 +455,7 @@ function generateRaw(subtopic, difficulty, rng) {
   throw new Error(`Unknown subtopic: ${subtopic}`);
 }
 
-export function generate({ subtopic, difficulty, rng }) {
+function generateDrawn({ subtopic, difficulty, rng }) {
   if (difficulty === "expert") return genExpert(subtopic, rng);
   return withHints(generateRaw(subtopic, difficulty, rng));
 }
@@ -1304,4 +1304,17 @@ function verifyExpert(p, question, answer) {
     return parseAnswer(xPart(answer, "val"), "dec") === a - b;
   }
   return false;
+}
+
+// Answer formats (ticket 035), added after drawing (no rng, nothing else changes): answers whose
+// prompt fixes the width ("exactly 8 bits, keeping any leading zeros") go into an 8-bit field.
+// Conversions "without leading zeros" keep a plain field: their length would give hints away.
+const fixedBits = (p, ctx) => p.answerType === "text" && typeof p.answer === "string" && /^[01]{8}$/.test(p.answer) && /exactly 8 bits/.test(`${p.ask || ""} ${ctx || ""}`);
+export function generate(args) {
+  const q = generateDrawn(args);
+  if (!q) return q;
+  if (q.answerType === "multi" && Array.isArray(q.parts)) {
+    return { ...q, parts: q.parts.map((p) => (fixedBits(p, p.ask) ? { ...p, format: { kind: "bits", digits: 8 } } : p)) };
+  }
+  return fixedBits(q, q.prompt) ? { ...q, format: { kind: "bits", digits: 8 } } : q;
 }

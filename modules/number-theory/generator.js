@@ -2507,7 +2507,7 @@ function genExpert(subtopic, rng) {
 
 // ---------------------------------------------------------------------------------------------
 
-export function generate({ subtopic, difficulty, rng }) {
+function generateDrawn({ subtopic, difficulty, rng }) {
   if (difficulty === "expert") return genExpert(subtopic, rng);
   if (!["easy", "medium", "hard"].includes(difficulty)) throw new Error(`Unknown difficulty: ${difficulty}`);
   if (subtopic === "primes-factors") return genPrimes(difficulty, rng);
@@ -2897,4 +2897,18 @@ function verifyExpert(q, answer) {
   } catch {
     return false;
   }
+}
+
+// Answer masks (ticket 035), added after drawing (no rng, nothing else changes): a cipher word or
+// key is as long as the word or key the prompt already shows, so its slots (AAAAAA) give nothing
+// away and stop a missed or extra letter before Check.
+const cipherWord = (p) => p.answerType === "text" && typeof p.answer === "string" && /^[A-Z]{3,12}$/.test(p.answer);
+const letterMask = (p) => ({ ...p, mask: { pattern: "A".repeat(p.answer.length) } });
+export function generate(args) {
+  const q = generateDrawn(args);
+  if (!q || args.subtopic !== "ciphers") return q;
+  if (q.answerType === "multi" && Array.isArray(q.parts)) {
+    return { ...q, parts: q.parts.map((p) => (cipherWord(p) ? letterMask(p) : p)) };
+  }
+  return cipherWord(q) ? letterMask(q) : q;
 }

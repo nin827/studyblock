@@ -1,6 +1,6 @@
 # 035 — Typed-answer UX and History by region
 
-**Status:** open
+**Status:** resolved
 **Raised:** 2026-12-21
 
 ## 1. Typed answers
@@ -47,3 +47,27 @@ Every typed field already turns off autocorrect, auto-capitals and spellcheck.
   - SQL result lists of a known count.
 
   No mask where its length would hint at the answer, such as names in fact lists.
+
+## Resolution
+Done 2026-12-21, in 3 commits:
+- **Wave 1:** looser text and number checking, the CSV `accepts`/`nearMisses`/`fuzzy`/`surname` columns, and the Linguist, SQL and Business Analyst fixes. World History is now split by region.
+- **Wave 2a:** masked formats (`time24`, `duration`, `ipv4`, `gridref`, `bits`, `hex`), text masks, input modes (slider, dial, choice), the CSV `modes` column, and per-part grader notes.
+- **Wave 2b:** the formats, masks and modes are now in use:
+  - times: 11 roles, Map Skills, Time & Dates, Travel and Recipes;
+  - durations: Sports Analyst;
+  - IPv4, bits and hex: Networking, Number Bases, Data Representation, Network Engineer and Electrical Engineer;
+  - cipher masks: Number Theory and Network Engineer;
+  - letter masks: Number Patterns;
+  - dials: map, role and trigonometry bearings;
+  - sliders: Timelines years, percentages and statistics shares;
+  - Choice on name rows in capitals, physical geography, biology and the World History Europe years.
+- **Checks:**
+  - the full sweep (2,355 cells) found no new failure kinds;
+  - CSV loading is clean;
+  - roles: 0 problems;
+  - fingerprints are identical once the new fields are stripped;
+  - the browser smoke test showed 0 errors.
+- **Left as is:**
+  - Inventions has no Choice mode: its names are of mixed kinds.
+  - Genetics lists have no mask, because the count isn't stated in the prompt.
+  - "Without leading zeros" conversions have no mask, because the length would hint at the answer.

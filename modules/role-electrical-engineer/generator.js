@@ -332,7 +332,7 @@ function genStatus(rng, tier) {
       parts.push({ id: "dec", label: "Decimal", ask: "The register value in decimal", answerType: "number", answer: dec, tolerance: 0, fuzzyNumber: 0, hint: "Hex digits are worth 16 and 1: value = 16 × (first digit) + (second digit), with A=10 … F=15." });
       parts.push({ id: "ones", label: "Bits set", ask: "How many of the 8 bits are 1", answerType: "number", answer: bits, tolerance: 0, fuzzyNumber: 0, hint: "Write each hex digit as four bits and count the ones." });
     } else {
-      parts.push({ id: "bin", label: "Binary", ask: "The register as 8 binary digits", answerType: "text", answer: binOf(val), accepts: binAccepts(val), fuzzy: false, hint: "Each hex digit becomes exactly four bits: 8 = 1000, 4 = 0100, 2 = 0010, 1 = 0001; add them." });
+      parts.push({ id: "bin", label: "Binary", ask: "The register as 8 binary digits", answerType: "text", answer: binOf(val), accepts: binAccepts(val), format: { kind: "bits", digits: 8, group: 4 }, fuzzy: false, hint: "Each hex digit becomes exactly four bits: 8 = 1000, 4 = 0100, 2 = 0010, 1 = 0001; add them." });
       if (tier === "hard") {
         parts.push({ id: "ones", label: "Bits set", ask: "How many of the 8 bits are 1", answerType: "number", answer: bits, tolerance: 0, fuzzyNumber: 0, hint: "Count the ones in your binary number." });
         parts.push(yesNo("flag", `${names[a]} flag`, `Is the ${names[a]} flag (bit ${a}) set?`, !!bitOf(val, a), `Find bit ${a} counting from the right, starting at bit 0.`));
@@ -381,9 +381,9 @@ function genMask(rng) {
       const pk = ks[4];
       const out = bitOf(fin, set[0]) === 1 && bitOf(fin, clr[0]) === 0;
       const parts = [
-        { id: "andmask", label: "AND mask", ask: "The hex mask to AND with the register so that the cleared flags become 0 and all others stay (2 hex digits)", answerType: "text", answer: hexOf(andMask), accepts: hexAccepts(andMask), fuzzy: false, hint: "A mask for clearing has 0 in each flag to clear and 1 everywhere else; write its 8 bits, then convert to hex." },
-        { id: "mid", label: "After clearing", ask: "Register after the AND (2 hex digits)", answerType: "text", answer: hexOf(mid), accepts: hexAccepts(mid), fuzzy: false, hint: "Write the old value in binary and AND it with the mask bit by bit: 1 AND 1 = 1, anything else 0." },
-        { id: "final", label: "After setting", ask: "Register after the OR (2 hex digits)", answerType: "text", answer: hexOf(fin), accepts: hexAccepts(fin), fuzzy: false, hint: "OR with a mask that has 1 in each flag to set: 1 OR anything = 1, 0 OR 0 = 0." },
+        { id: "andmask", label: "AND mask", ask: "The hex mask to AND with the register so that the cleared flags become 0 and all others stay (2 hex digits)", answerType: "text", answer: hexOf(andMask), accepts: hexAccepts(andMask), format: { kind: "hex", digits: 2 }, fuzzy: false, hint: "A mask for clearing has 0 in each flag to clear and 1 everywhere else; write its 8 bits, then convert to hex." },
+        { id: "mid", label: "After clearing", ask: "Register after the AND (2 hex digits)", answerType: "text", answer: hexOf(mid), accepts: hexAccepts(mid), format: { kind: "hex", digits: 2 }, fuzzy: false, hint: "Write the old value in binary and AND it with the mask bit by bit: 1 AND 1 = 1, anything else 0." },
+        { id: "final", label: "After setting", ask: "Register after the OR (2 hex digits)", answerType: "text", answer: hexOf(fin), accepts: hexAccepts(fin), format: { kind: "hex", digits: 2 }, fuzzy: false, hint: "OR with a mask that has 1 in each flag to set: 1 OR anything = 1, 0 OR 0 = 0." },
         yesNo("out", "Output line", `The output line is ${names[set[0]]} AND NOT ${names[clr[0]]}. Is it high (1) in the final register?`, out, "Read the two flags from the final register's bits; the output is high only for 1 AND NOT 0."),
       ];
       const ex = [
@@ -409,8 +409,8 @@ function genMask(rng) {
     const ans = [bitOf(old, a) ? "Set" : "Clear", bitOf(old, b) ? "Set" : "Clear"];
     const changed = popcount(mask);
     const parts = [
-      { id: "before", label: "Before", ask: "The register before the XOR (2 hex digits)", answerType: "text", answer: hexOf(old), accepts: hexAccepts(old), fuzzy: false, hint: "XOR undoes itself: applying the same mask again restores the original. XOR the current value with the mask bit by bit." },
-      { id: "bin", label: "Binary", ask: "The register before the XOR, as 8 binary digits", answerType: "text", answer: binOf(old), accepts: binAccepts(old), fuzzy: false, hint: "Each hex digit becomes four bits." },
+      { id: "before", label: "Before", ask: "The register before the XOR (2 hex digits)", answerType: "text", answer: hexOf(old), accepts: hexAccepts(old), format: { kind: "hex", digits: 2 }, fuzzy: false, hint: "XOR undoes itself: applying the same mask again restores the original. XOR the current value with the mask bit by bit." },
+      { id: "bin", label: "Binary", ask: "The register before the XOR, as 8 binary digits", answerType: "text", answer: binOf(old), accepts: binAccepts(old), format: { kind: "bits", digits: 8, group: 4 }, fuzzy: false, hint: "Each hex digit becomes four bits." },
       segPart(rng, { id: "flags", label: "Earlier flags", ask: `State of the ${names[a]} and ${names[b]} flags before the XOR`, cols, answer: ans, opts, n: 4, hint: "Read the named bits from the earlier value's binary form, counting from the right." }),
       { id: "toggled", label: "Bits toggled", ask: "How many bits the XOR toggled", answerType: "number", answer: changed, tolerance: 0, fuzzyNumber: 0, hint: "A bit toggles exactly where the mask has a 1." },
     ];

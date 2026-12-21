@@ -1577,7 +1577,7 @@ function genExpert(subtopic, rng) {
   throw new Error(`Unknown subtopic: ${subtopic}`);
 }
 
-export function generate({ subtopic, difficulty, rng }) {
+function generateDrawn({ subtopic, difficulty, rng }) {
   if (difficulty === "expert") return genExpert(subtopic, rng);
   if (subtopic === "mean-median-mode") return genCentral(difficulty, rng);
   if (subtopic === "range-iqr") return genSpread(difficulty, rng);
@@ -1887,4 +1887,23 @@ function verifyExpert(p, question, answer) {
     return y0 > 0 && near(pct, (100 * k.x) / (k.x + y0), 0.005);
   }
   return false;
+}
+
+// Input modes (ticket 035), added after drawing (no rng, nothing else changes): the two percentage
+// parts of the Expert cells that state their precision (a whole percent, or 1 decimal place) also
+// offer a slider whose step equals that precision.
+const SLIDERS = {
+  weight: { min: 0, max: 100, step: 1, unit: "%" },
+  share: { min: 0, max: 100, step: 0.1, unit: "%" },
+};
+const onGrid = (v, step) => Math.abs(v / step - Math.round(v / step)) < 1e-6;
+export function generate(args) {
+  const q = generateDrawn(args);
+  if (!q || args.difficulty !== "expert" || q.answerType !== "multi" || !Array.isArray(q.parts)) return q;
+  const ok = (p) => {
+    const s = SLIDERS[p.id];
+    return s && p.answerType === "number" && /percentage/.test(p.ask || "") && p.answer >= 0 && p.answer <= 100 && onGrid(p.answer, s.step);
+  };
+  if (!q.parts.some(ok)) return q;
+  return { ...q, parts: q.parts.map((p) => (ok(p) ? { ...p, inputModes: ["type", "slider"], slider: SLIDERS[p.id] } : p)) };
 }

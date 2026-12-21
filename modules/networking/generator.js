@@ -1224,12 +1224,30 @@ function verifyTransfer(q, answer) {
 
 // =============================================================================================
 
-// Answer formats (ticket 035), added after drawing (no rng): Network and broadcast Easy answers are
-// IPv4 addresses typed into a masked ___.___.___.___ field.
+// Answer formats (ticket 035), added after drawing (no rng, nothing else changes): every IPv4 address
+// or mask answer is typed into a masked ___.___.___.___ field, 8-bit octets and dotted-binary
+// addresses (4 groups of 8) into bit fields, and the 8-hex-digit address into a hex field. The
+// prompts already state each width, so the template gives nothing away.
+const FMT_BITS8 = { kind: "bits", digits: 8 };
+const FMT_BITS32 = { kind: "bits", digits: 32, group: 8, join: "." };
+const FMT_HEX8 = { kind: "hex", digits: 8 };
+function formatFor(p) {
+  if (!p || p.answerType !== "text" || typeof p.answer !== "string") return null;
+  const a = p.answer;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(a)) return "ipv4";
+  if (/^[01]{8}$/.test(a)) return FMT_BITS8;
+  if (/^[01]{8}(\.[01]{8}){3}$/.test(a)) return FMT_BITS32;
+  if (p.id === "hex" && /^[0-9A-F]{8}$/.test(a)) return FMT_HEX8;
+  return null;
+}
 export function generate(args) {
   const q = generateDrawn(args);
-  if (args.subtopic === "network-broadcast" && args.difficulty === "easy" && q && q.answerType === "text") return { ...q, format: "ipv4" };
-  return q;
+  if (!q) return q;
+  if (q.answerType === "multi" && Array.isArray(q.parts)) {
+    return { ...q, parts: q.parts.map((p) => { const f = formatFor(p); return f ? { ...p, format: f } : p; }) };
+  }
+  const f = formatFor(q);
+  return f ? { ...q, format: f } : q;
 }
 
 function generateDrawn({ subtopic, difficulty, rng }) {

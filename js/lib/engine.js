@@ -653,7 +653,12 @@ function csvPool(rows, subtopic, difficulty) {
 // text question's nearMisses never hold "↑ Increase ; …" tuples or multiple-choice answers.
 function csvAnswers(rows, subtopic) {
   const freeText = r => !String(r.cols ?? '').trim() && !r._seg && !String(r.choices ?? '').trim();
-  return [...new Set(rows.filter(r => (r.subtopic || '').trim() === subtopic && freeText(r)).map(r => (r.answer ?? '').trim()).filter(Boolean))];
+  const inSub = rows.filter(r => (r.subtopic || '').trim() === subtopic && freeText(r));
+  const out = [...new Set(inSub.map(r => (r.answer ?? '').trim()).filter(Boolean))];
+  // Choice-mode options come only from rows that opted into modes themselves (same kind of answer),
+  // so a subtopic that mixes names with years or concepts can still offer Choice on its name rows.
+  out.modeAnswers = [...new Set(inSub.filter(r => r._modes && String(r.type ?? '').trim() === '').map(r => (r.answer ?? '').trim()).filter(Boolean))];
+  return out;
 }
 
 // `near` (optional): the subtopic's answers; the other ones become the question's `nearMisses`.
@@ -703,7 +708,7 @@ function csvQuestion(pool, seed, near = null) {
     // CSV input modes: the options are drawn in decorate() (it knows the difficulty), from a
     // separate rng seeded by the question seed, so the question itself never changes.
     ...(!choices && !isDate && !isTiles && !blocks && row._modes && near
-      ? { inputModes: row._modes.slice(), modePool: near.filter(a => foldText(a) !== foldText(answer)) } : {}),
+      ? { inputModes: row._modes.slice(), modePool: (near.modeAnswers ?? near).filter(a => foldText(a) !== foldText(answer)) } : {}),
   };
 }
 

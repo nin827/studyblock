@@ -1447,7 +1447,7 @@ function genExpert(subtopic, rng) {
 
 const GENS = { "exact-values": genExact, "right-sides": genRightSides, "right-angles": genRightAngles, "non-right": genNonRight };
 
-export function generate({ subtopic, difficulty, rng }) {
+function generateDrawn({ subtopic, difficulty, rng }) {
   if (difficulty === "expert") return genExpert(subtopic, rng);
   const fn = GENS[subtopic];
   if (!fn) throw new Error(`Unknown subtopic: ${subtopic}`);
@@ -1742,4 +1742,15 @@ function verifyExpert(p, answer, question) {
     } else if (Math.abs(x - v) > 0.005 + 1e-9) return false;
   }
   return true;
+}
+
+// Input modes (ticket 035), added after drawing (no rng, nothing else changes): the computed
+// bearing parts of the Expert bearing problems (whole degrees, clockwise from north) also offer a
+// compass dial. The estimate-the-angle parts are choice parts already and are left alone.
+export function generate(args) {
+  const q = generateDrawn(args);
+  if (!q || q.answerType !== "multi" || !Array.isArray(q.parts)) return q;
+  const ok = (p) => p.id === "bearing" && p.answerType === "number" && Number.isInteger(p.answer) && p.answer >= 0 && p.answer < 360;
+  if (!q.parts.some(ok)) return q;
+  return { ...q, parts: q.parts.map((p) => (ok(p) ? { ...p, inputModes: ["type", "dial"], dial: { north: 0 } } : p)) };
 }

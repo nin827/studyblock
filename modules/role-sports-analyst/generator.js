@@ -58,7 +58,7 @@ function timePart(id, label, ask, s, unit, hint) {
   const t = fmtT(s), m = Math.floor((s % 3600) / 60), x = s % 60, acc = [];
   if (s < 3600) { if (m < 10) acc.push(`0${t}`); acc.push(`0:${pad2(m)}:${pad2(x)}`); }
   else acc.push(`0${t}`);
-  return { id, label, ask: `${ask} (${unit})`, answerType: "text", answer: t, accepts: acc, fuzzy: false, hint };
+  return { id, label, ask: `${ask} (${unit})`, answerType: "text", answer: t, accepts: acc, format: s >= 3600 ? { kind: "duration", hours: true } : { kind: "duration" }, fuzzy: false, hint };
 }
 const U_PACE = "m:ss per km", U_TIME = "m:ss, or h:mm:ss from one hour";
 function finish(prompt, parts, explanation, kind, params, given, hints) {

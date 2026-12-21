@@ -46,6 +46,7 @@ const hm = (m) => `${Math.floor(m / 60)} h ${pad2(m % 60)} min`;
 function numPart(id, label, ask, val, dp, hint, rnd = false) {
   const p = { id, label, ask: `${ask}${dpWord(dp, rnd)}`, answerType: "number", answer: roundTo(val, dp), tolerance: tolOf(dp), hint };
   if (dp === 0) p.fuzzyNumber = 0;
+  if (["hdg", "rb", "b", "trk"].includes(id)) { p.inputModes = ["type", "dial"]; p.dial = { north: p.answer === 360 ? 360 : 0 }; }
   return p;
 }
 function timePart(id, label, ask, mins, hint) {
@@ -53,7 +54,7 @@ function timePart(id, label, ask, mins, hint) {
   const accepts = [];
   if (t.startsWith("0")) accepts.push(t.slice(1));
   accepts.push(t.replace(":", "."), t.replace(":", ""));
-  return { id, label, ask: `${ask} (24-hour, HH:MM)`, answerType: "text", answer: t, accepts, fuzzy: false, hint };
+  return { id, label, ask: `${ask} (24-hour, HH:MM)`, answerType: "text", answer: t, accepts, format: "time24", fuzzy: false, hint };
 }
 const yesNo = (id, label, ask, ok, hint) => ({ id, label, ask, answerType: "choice", answer: YN(ok), choices: ["Yes", "No"], hint });
 // Segmented part: all combinations of two small value lists (2 x 2), shuffled by the caller's rng.

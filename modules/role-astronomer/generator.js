@@ -47,7 +47,7 @@ function timePart(id, label, ask, mins, hint) {
   const accepts = [];
   if (t.startsWith("0")) accepts.push(t.slice(1));
   accepts.push(t.replace(":", "."));
-  return { id, label, ask: `${ask} (24-hour, HH:MM)`, answerType: "text", answer: t, accepts, fuzzy: false, hint };
+  return { id, label, ask: `${ask} (24-hour, HH:MM)`, answerType: "text", answer: t, accepts, format: "time24", fuzzy: false, hint };
 }
 const yesNo = (id, label, ask, ok, hint) => ({ id, label, ask, answerType: "choice", answer: YN(ok), choices: ["Yes", "No"], hint });
 const pick2 = (id, label, ask, a, b, ans, hint) => ({ id, label, ask, answerType: "choice", answer: ans, choices: [a, b], hint });

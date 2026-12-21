@@ -56,7 +56,7 @@ function timePart(id, label, ask, mins, hint) {
   const accepts = [];
   if (t.startsWith("0")) accepts.push(t.slice(1));
   accepts.push(t.replace(":", "."));
-  return { id, label, ask: `${ask} (24-hour, HH:MM)`, answerType: "text", answer: t, accepts, fuzzy: false, hint };
+  return { id, label, ask: `${ask} (24-hour, HH:MM)`, answerType: "text", answer: t, accepts, format: "time24", fuzzy: false, hint };
 }
 function finish(prompt, parts, explanation, kind, params, given, hints) {
   return { prompt, answerType: "multi", parts, explanation, params: { kind, ...params }, given: givenRows(given), hints };
