@@ -3,7 +3,7 @@
 ## General
 - Picture the map: find the country's neighbours, then the continent they share.
 - Use seven continents: Africa, Antarctica, Asia, Europe, North America, Oceania (Australia and the Pacific), South America.
-- Typed answers ignore capitals and extra spaces, but spelling counts. For oceans, type the name only when the question says "Leave out the word 'Ocean'".
+- Typed answers ignore capitals and extra spaces, but spelling counts. For oceans the name alone is asked for, but `Indian Ocean` counts as well as `Indian`.
 
 ## Africa and Europe
 1. Locate the country: south of the Mediterranean or Sahara points to **Africa**; north of it points to **Europe**.

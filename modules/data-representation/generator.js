@@ -747,7 +747,7 @@ function genCompression(difficulty, rng) {
       if (kind === "enc") {
         return {
           prompt: `Compress \`${s}\` with run-length encoding. ${RLE_NOTE} Type the encoded text.`,
-          answerType: "text", answer: code,
+          answerType: "text", answer: code, accepts: [runs.map(([n, c]) => `${n}${c}`).join(" ")],
           explanation: `Split the text into runs of the same character and write count + character for each.\n\n${runs.map(([n, c]) => `- ${c.repeat(n)} → ${n}${c}`).join("\n")}\n\nEncoded: **${code}**`,
           hints: [`Split \`${s}\` into groups of the same character next to each other.`, "Write each group as its length followed by the character, and join them with no spaces."],
           params: { kind: "r-enc", s },
@@ -894,7 +894,7 @@ function genCompression(difficulty, rng) {
         prompt: `A row of pixels is stored as the text \`${s}\` (${s.length} characters, one per pixel). ${RLE_NOTE} Compression ratio here means original characters ÷ encoded characters.`,
         answerType: "multi",
         parts: [
-          { id: "code", label: "Encoded", ask: "Write the run-length encoding.", answerType: "text", answer: code,
+          { id: "code", label: "Encoded", ask: "Write the run-length encoding.", answerType: "text", answer: code, accepts: [runs.map(([n, c]) => `${n}${c}`).join(" ")],
             hint: "Split the row into runs of the same character; write each as count then character." },
           { id: "ratio", label: "Ratio", ask: `What is the compression ratio? ${ROUND}`, answerType: "number", answer: round2(exact), tolerance: 0.005,
             hint: `The original has ${s.length} characters. Count the characters in your encoding and divide (calculator: \`_orig / _enc\`, adding a row \`_enc\`).` },

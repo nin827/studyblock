@@ -3,7 +3,7 @@
 ## General
 - The capital is the seat of government, which is **not always the biggest or most famous city** (Canberra, not Sydney; Ottawa, not Toronto).
 - Many capitals were chosen as a compromise between rival cities, or moved inland to a planned new city.
-- Typed answers ignore capitals and extra spaces, but spelling counts. Accents are part of the name (Brasília, Bogotá).
+- Typed answers ignore capitals, extra spaces, accents and hyphens (`Bogota`, `Port au Prince`), but spelling counts. Well-known English spellings also count (`Teheran`, `Dacca`, `Ha Noi`), and so does the local name where English speakers use it too (`Ciudad de Mexico`).
 - On a choice question, rule out the famous port or business city first, then pick between the rest.
 
 ## Europe

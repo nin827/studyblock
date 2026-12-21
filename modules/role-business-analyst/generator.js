@@ -12,7 +12,7 @@
 // verify() rechecks every part from params with its own arithmetic: SQL answers (and every
 // accepted form) are tokenized, parsed and run by a separate mini SQL engine over the raw rows.
 
-import { execQuery } from "../../js/lib/sql.js";
+import { execQuery, parseQuery, tokenize, SqlError } from "../../js/lib/sql.js";
 
 // ---------------------------------------------------------------------------------------------
 // Shared helpers
@@ -281,7 +281,7 @@ function genSalesReview(rng) {
     prompt,
     answerType: "multi",
     parts: [
-      { id: "sql", label: "Query", ask: "Your SQL query", answerType: "text", answer: sql, accepts, fuzzy: false, hint: T.hint },
+      { id: "sql", label: "Query", ask: "Your SQL query", answerType: "text", answer: sql, accepts, fuzzy: false, gradeByOutput: true, hint: T.hint },
       { id: "growth", label: "Market growth", ask: "Market growth from 2025 to 2026, in % (1 decimal place, negative if it shrank)", answerType: "number", answer: g1, tolerance: 0.05, hint: "Growth = (size_2026 − size_2025) ÷ size_2025 × 100, using the row for the product's own category." },
       bcgPart,
       { id: "rec", label: "Strategy", ask: "Which strategy fits the product?", answerType: "choice", answer: STRATEGY[cat], choices: recChoices, hint: "A firm uses its cash cows' cash to build question marks and hold stars, and it divests dogs." },
@@ -689,7 +689,7 @@ function genSalesHardExpert(rng, tier) {
       { id: "bcg", label: "Boston matrix", ask: "The product's Boston matrix category", answerType: "choice", answer: cat, choices: bcgChoices, hint: "Relative market share = the product's 2026 sales ÷ `rival_2026`; compare it with 1, and compare the market growth with 10%." },
     ]
     : [
-      { id: "sql", label: "Query", ask: "Your SQL query", answerType: "text", answer: sql, accepts: acceptsFor(sql, T.alts(X)), fuzzy: false, hint: T.hint },
+      { id: "sql", label: "Query", ask: "Your SQL query", answerType: "text", answer: sql, accepts: acceptsFor(sql, T.alts(X)), fuzzy: false, gradeByOutput: true, hint: T.hint },
       growthPart,
       { id: "share", label: "Relative share", ask: "The product's relative market share (2 decimal places)", answerType: "number", answer: rs2, tolerance: 0.005, hint: "Relative market share = the product's 2026 sales ÷ its largest rival's 2026 sales (`rival_2026`)." },
       { id: "rec", label: "Strategy", ask: "Which strategy fits the product?", answerType: "choice", answer: STRATEGY[cat], choices: recChoices, hint: "Place it in the Boston matrix first. A firm uses its cash cows' cash to build question marks and hold stars, and it divests dogs." },
@@ -1187,5 +1187,119 @@ export function verify(question, answer) {
     }
   } catch {
     return false;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// grade(): output grading for the typed SQL part (engine hook for a part with `gradeByOutput`,
+// called as grade(question, answerString, part) only when the text and accepts check fails).
+// Same rules as SQL Queries: the query must run to the intended result (in order only when the
+// answer has ORDER BY), use no literal the task didn't state, and still match the expected query
+// on reshuffled / shifted copies of the table. Returns { correct, note } or null. Never throws.
+
+const gCellEq = (a, b) => (typeof a === "number" && typeof b === "number" ? Math.abs(a - b) < 1e-9 : a === b);
+const gRowEq = (a, b) => a.length === b.length && a.every((v, i) => gCellEq(v, b[i]));
+function gSame(a, b, ordered) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  if (ordered) return a.every((r, i) => gRowEq(r, b[i]));
+  const left = b.slice();
+  for (const r of a) {
+    const i = left.findIndex((x) => gRowEq(r, x));
+    if (i < 0) return false;
+    left.splice(i, 1);
+  }
+  return true;
+}
+function gLiterals(q) {
+  const out = [];
+  const opd = (o) => { if (o && "lit" in o) out.push({ v: o.lit }); };
+  const cond = (c) => {
+    if (!c) return;
+    if (c.not) return cond(c.not);
+    if (c.and || c.or) return (c.and || c.or).forEach(cond);
+    opd(c.left); opd(c.right);
+    (c.between || []).forEach(opd);
+    (c.inVals || []).forEach((v) => out.push({ v }));
+    if (c.like !== undefined) out.push({ v: c.like, like: true });
+  };
+  cond(q.where); cond(q.having);
+  if (q.limit !== undefined) out.push({ v: q.limit, limit: true });
+  if (q.offset !== undefined && q.offset !== 0) out.push({ v: q.offset });
+  return out;
+}
+// Deterministic variants of the table: reversed, non-key columns rotated, number columns shifted
+// so each number the task gives sits at the quarter marks.
+function gVariants(tables, givenNums) {
+  const names = Object.keys(tables);
+  const longest = Math.max(...names.map((n) => tables[n].rows.length));
+  const make = (shiftOf, rev, add = () => 0) => Object.fromEntries(names.map((n) => {
+    const src = rev ? tables[n].rows.slice().reverse() : tables[n].rows;
+    const len = src.length;
+    return [n, { cols: tables[n].cols.slice(), rows: src.map((r, i) => r.map((v, j) => {
+      const x = j === 0 || !len ? v : src[(i + shiftOf(j)) % len][j];
+      return typeof x === "number" ? x + add(n, j) : x;
+    })) }];
+  }));
+  const out = [make(() => 0, true)];
+  for (let k = 1; k < longest; k++) {
+    out.push(make((j) => j * k, false), make((j) => j * k, true));
+    for (let c = 1; c < 4; c++) out.push(make((j) => (j === c ? k : 0), false));
+  }
+  for (const n of names) {
+    const t = tables[n];
+    t.cols.forEach((col, j) => {
+      if (j === 0 || !t.rows.length || !t.rows.every((r) => typeof r[j] === "number")) return;
+      const vals = t.rows.map((r) => r[j]).sort((a, b) => a - b);
+      const marks = [...new Set([1, 2, 3].map((x) => vals[Math.floor((vals.length * x) / 4)]))];
+      for (const L of givenNums) for (const m of marks) {
+        const add = (tn, jj) => (tn === n && jj === j ? L - m : 0);
+        out.push(make(() => 0, false, add), make((jj) => jj, false, add));
+      }
+    });
+  }
+  return out;
+}
+
+export function grade(question, answerString, part) {
+  try {
+    const p = question && question.params;
+    const sp = part || (question && Array.isArray(question.parts) ? question.parts.find((x) => x.id === "sql") : null);
+    if (!p || !sp || sp.id !== "sql" || sp.answerType !== "text" || typeof sp.answer !== "string" || !p.sales) return null;
+    const tables = { sales: p.sales };
+    const src = typeof answerString === "string" ? answerString : "";
+    if (!src.trim()) return { correct: false, note: "Type a query first." };
+    if (src.length > 2000) return { correct: false, note: "That query is too long (2000 characters at most)." };
+    const ordered = /\bORDER\s+BY\b/i.test(sp.answer);
+    let parsed, got;
+    try {
+      parsed = parseQuery(src);
+      got = execQuery(src, tables).rows;
+    } catch (e) {
+      return { correct: false, note: `Your query didn't run: ${e instanceof SqlError ? e.message : "it couldn't be read"}.` };
+    }
+    const want = execQuery(sp.answer, tables).rows;
+    if (!gSame(got, want, ordered)) {
+      const head = "Your query runs, but its result isn't what the task asks for:";
+      if (got.length && want.length && got[0].length !== want[0].length) return { correct: false, note: `${head} it shows ${got[0].length} column(s), and the task asks for ${want[0].length}.` };
+      if (got.length !== want.length) return { correct: false, note: `${head} it returns ${got.length} row(s), and the task's result has ${want.length}.` };
+      if (ordered && gSame(got, want, false)) return { correct: false, note: `${head} the rows are right, but not in the order the task asks for.` };
+      return { correct: false, note: `${head} some of the values are different.` };
+    }
+    const given = tokenize(sp.answer).filter((x) => x.k === "num" || x.k === "str").map((x) => x.v);
+    const givenLimit = parseQuery(sp.answer).limit;
+    const isGiven = (l) => (l.limit ? l.v === givenLimit : given.some((g) => (typeof g === "number"
+      ? typeof l.v === "number" && Math.abs(g - l.v) < 1e-9
+      : typeof l.v === "string" && (l.like ? g.toLowerCase() === l.v.toLowerCase() : g === l.v))));
+    const extra = gLiterals(parsed).filter((l) => !isGiven(l));
+    if (extra.length) return { correct: false, note: "Hard-coded values: use only the values the task states. The output matches this table, but not because the query does what the task asks." };
+    for (const v of gVariants(tables, given.filter((x) => typeof x === "number"))) {
+      const ref = execQuery(sp.answer, v).rows;
+      let mine = null;
+      try { mine = execQuery(src, v).rows; } catch { mine = null; }
+      if (!mine || !gSame(mine, ref, ordered)) return { correct: false, note: "The output matches this table only by coincidence: with the same values reshuffled between rows it gives a different result. Check that each condition uses the column and comparison the task describes." };
+    }
+    return { correct: true, note: "Output matches the expected result." };
+  } catch {
+    return null;
   }
 }

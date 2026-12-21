@@ -107,6 +107,8 @@ Domain ids follow the same `^[a-z0-9-]+$` rule. A domain with an empty `modules`
 
 **Domain aliases:** `domainAliases` maps a retired domain id to the domain that absorbed it (Game Dev → Computing, Everyday Math → Math, ticket 024). Drafts and user presets are translated through it on load, so their old weights carry over (a domain that was off keeps its subjects off). Old mixed attempts keep their stored `domain`, so the retired tints stay in CSS.
 
+**Retired subtopics:** `module.json` may list `"retiredSubtopics": [{ id, title }]` so History and Home can still title old attempts (World History's eras, ticket 035). Practise-mistakes counts skip subtopics or levels a module no longer offers (`getMistakes({ keep })`).
+
 **Archived modules:** an optional top-level `"archived": [{ "id", "title" }]` lists retired subjects. Their folders stay in `modules/`, but they are never loaded, shown or sampled, and `tools/bundle.py` skips them. `loadArchived()` / `titleLookup()` in `engine.js` give old attempts their title. History groups them under "Archived", and Home "Recent" tags them. An id that is still listed in a domain stays active, with a warning. Restoring a subject means moving its id back into a domain.
 
 ## Multi-domain mix
@@ -337,14 +339,32 @@ Header: `subtopic,difficulty,prompt,answer,choices,explanation`
 - `choices` is `|`-separated; empty means free-text answer.
 - `difficulty` may be empty (applies to all).
 - Optional `type` column: empty = as above, `date` = a date answer (see Date answers), `tiles` = a pure blocks question.
+- Optional checking columns (ticket 035), each empty when not set; a bad value is dropped with one warning per module and the row is kept:
+  - `accepts`: `|`-separated, ≤ 20, on free-text and tiles rows;
+  - `nearMisses`: `|`-separated lookalikes that earn 0, merged with the subtopic's other answers;
+  - `fuzzy`: this row's text leniency, 0–5 or true/false;
+  - `surname`: `1` turns on the surname rule.
 - Optional `hints` column: 1–4 `|`-separated hint steps (same rules as generator hints); empty = the explanation-split fallback.
 - Optional `tiles` (`|`-separated; label = value, no nesting) and `joiner` columns. An empty joiner means `" "`, and `(none)` means no joiner (`bio` + `logy`). With `type` empty and a free-text answer, `tiles` makes a dual Type | Blocks row that uses the module's `tilesMultiplier`. `useAll` is set only when the answer needs every tile. A row whose answer the tiles can't build, or that has tiles together with choices or a date, is skipped with one warning per module.
 The engine samples rows with the seeded rng and shuffles choices.
 
 ### Answer checking
 
-- number: parse float, `|user - answer| <= tolerance` (default 1e-9).
+- number: `parseNumberAnswer` (`engine.js`; `diagnose.js` uses it too) reads a plain decimal (or `1e3`). It also accepts:
+  - one currency symbol before or after the number (`$ £ €`; `-$5` works);
+  - a trailing `%` or `°`;
+  - thousands grouped in 3s by commas or spaces (`12,500`, `12 500`).
+
+  `1,23`, `0x10` and `Infinity` fail. The answer is right when `|user - answer| <= tolerance` (default 1e-9).
 - text: `−` read as `-`, trim, collapse whitespace, case-insensitive, and spaces around `:` and `,` ignored (so `2 : 7` matches `2:7`, `2,4` matches `2, 4`).
+  - **Loose rules (ticket 035):** these apply to text answers (not tiles) whose leniency is above 0 and that aren't `caseSensitive`, on both sides and on `accepts` and `nearMisses`:
+    - accents are folded (Río = Rio, ø = o);
+    - a hyphen or dash between letters reads as a space;
+    - a leading "the", "a" or "an" is dropped;
+    - trailing `.`, `!` and `?` are stripped.
+
+    They only apply when the answer is word-like (no digits or `= + * / ^ ( ) [ ] _ # $ % & ;`). A match is fully correct (`foldText` in `engine.js`).
+  - **`surname: true`** (CSV column): a typed name whose last word or words equal the answer is correct ("John Logie Baird" for "Baird"); a typo in those words earns close credit.
   - **Equivalent fractions:** when the answer is a plain fraction `a/b`, any equal plain fraction is accepted (`2/6` for `1/3`), and the feedback adds "In simplest form: 1/3". Whole-number answers don't accept `4/2`, and mixed numbers are compared as text. A generator sets `exactForm: true` on a question (or part) to require the exact form; Fractions → Simplifying does.
 
 **Answer-format notes.** Trailing sentences of a prompt that only say how to write the answer ("Give your answer as…", "Round to 2 decimal places.", "Type the number without the % sign.") are split off at display time (`splitAnswerNote` in `quiz.js`) and shown as a small muted note with an `info` icon under the question. Only the last paragraph is looked at (never code, tables or lists), and sentences that are the task itself ("Give the x-coordinate of that point.") stay in the question. Generators keep writing notes at the end of the prompt; stored prompts are unchanged.
@@ -405,6 +425,7 @@ A near miss earns part credit; `correct` stays false. This applies to single que
 - **`grade()`:** a generator may export `grade(question, answerString) → { correct, note? } | null`. For text questions with `gradeByOutput: true`, in Type or Blocks mode, the engine calls it only when the text/accepts check fails.
   - Its verdict is final: correct earns credit (with the Blocks multiplier) and stores `gradedBy: "output"`; false earns 0 with no close credit; `null` means no opinion.
   - The `note` (≤ 300 chars, escaped) shows in feedback, guided and review.
+  - A multi-part text part with `gradeByOutput: true` is offered to `grade(question, answer, part)` in the same way; the verdict and note go on that part (`parts[i].gradedBy`, `note`). Role Business Analyst's SQL part uses it.
   - Used by SQL *Write the query* (same output by running the query, no hard-coded literals or unasked-for LIMIT, and re-run on reshuffled and shifted copies of the tables to catch chance matches) and Boolean Logic *Write the expression* (same truth table).
 - **`caseSensitive: true`** (text/tiles questions and parts): no lowercasing when checking, and no close credit. Used by Genetics *Write gametes & genotypes*.
 
@@ -787,6 +808,8 @@ Uses the File System Access API (`showDirectoryPicker`), which only Chromium bro
 
 ## Subject notes
 
+- **World History by region (ticket 035):** its subtopics are regions, not eras: Europe, Asia, Middle East & North Africa, Sub-Saharan Africa, the Americas, and World & connections, which also holds the Pacific. Each region × level has at least 12 rows, and Medium and Hard rows have 5–6 options. Names are mostly choices. Only well-established facts are used: nothing disputed and nothing after 2000. Geography stays whole-world.
+- **Typed text exactness (ticket 035):** SQL result names are fuzzy 1 (the prompt says your typed answer can use any capitals); element name rows are fuzzy 1, while symbols stay exact. Linguist agreement-edit and word-building parts are exact (`fuzzy: 0`), and their `nearMisses` hold the original wrong word and the join that misses the spelling rule.
 - **Domain merges (ticket 024):** Game Dev became Computing's *Game development* group and Everyday Math became Math's *Everyday maths* group. Module ids are unchanged, so old attempts still count.
 - **Biology domain:** the fact-list `biology` module (title "Biology Basics") moved from Science into its own Biology domain; its id is unchanged, so old attempts still count.
 - **Trimmed subjects (ticket 015):** Balancing & Progression, Pixels & Colour, Collision, Vital Signs and Health Statistics are archived. Cryptography Basics was merged into Number Theory (Ciphers, Keys & RSA, worked by hand), and Anatomy into Biology Basics (Skeleton, Organs and body systems).

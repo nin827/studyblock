@@ -8,7 +8,7 @@
   "mix": {
     "radioactivity": { "weight": 3, "subtopics": ["half-life"] },
     "timelines": { "weight": 3, "subtopics": ["years-between", "centuries", "spans"] },
-    "world-history": { "weight": 2, "subtopics": ["ancient"] },
+    "world-history": { "weight": 2 },
     "geometry": { "weight": 2, "subtopics": ["perimeter-area", "volume"] },
     "ratios-percentages": { "weight": 2, "subtopics": ["percentages", "proportion"] },
     "statistics": { "weight": 1, "subtopics": ["mean-median-mode"] },

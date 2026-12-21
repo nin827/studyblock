@@ -53,7 +53,7 @@
       "icon": "amphora",
       "description": "The ancient and medieval worlds, counted across BC and AD with no year 0.",
       "mix": {
-        "world-history": { "weight": 4, "subtopics": ["ancient", "medieval-early-modern"] },
+        "world-history": { "weight": 4 },
         "timelines": { "weight": 4, "subtopics": ["years-between", "centuries", "spans"] },
         "inventions": { "weight": 1, "subtopics": ["communication", "transport"] }
       },
@@ -70,7 +70,7 @@
       "mix": {
         "inventions": { "weight": 4 },
         "timelines": { "weight": 3, "subtopics": ["years-between", "ordering", "spans"] },
-        "world-history": { "weight": 1, "subtopics": ["modern", "20th-century"] },
+        "world-history": { "weight": 1 },
         "statistics": { "weight": 1, "subtopics": ["mean-median-mode"] }
       },
       "exclusiveSubtopics": [

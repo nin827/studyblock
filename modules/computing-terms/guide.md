@@ -3,7 +3,7 @@
 ## General
 - Many terms are acronyms: expand them word by word (RAM = Random Access Memory).
 - Ask what job the thing does: process, store, connect or protect.
-- Typed answers ignore capital letters, but spelling counts. For numbers, type digits only, e.g. `1000`, not `1,000`.
+- Typed answers ignore capital letters, but spelling counts; a well-known spelling of a term also counts (`Worldwide Web`). For numbers, type digits only, e.g. `1000`, not `1,000`.
 
 ## Hardware
 1. Sort the part by role: **CPU** runs instructions, **GPU** does many simple sums in parallel (graphics), **motherboard** connects everything.

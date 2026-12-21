@@ -3,7 +3,7 @@
 ## General
 - Picture the map: name the continent first, then the feature on it.
 - "Longest", "highest", "largest" questions are about one continent at a time, so learn one record per continent.
-- Typed answers ignore capitals, but spelling counts. Follow the question on whether to include words like "River" or "Mount".
+- Typed answers ignore capitals, accents, hyphens and a leading "the", but spelling counts. A feature's name counts with or without its feature word: `Thames`, `River Thames` or `Thames River`; `Everest`, `Mount Everest` or `Mt Everest`; `Atlas`, `Atlas Mountains` or `Atlas Mts`; `Namib` or `Namib Desert`.
 
 ## Rivers
 1. Longest per continent: Africa **Nile**, South America **Amazon**, Asia **Yangtze**, Europe **Volga**, North America Missouri–Mississippi.

@@ -4,7 +4,7 @@
 - Link each structure to its **job**: most questions describe a job and ask for the name.
 - Look for clue words in the question ("green", "iron-containing", "away from the heart") and match them to one part.
 - Check the requested form: one word, two words, a ratio like `3:1`, or a fraction like `1/2`.
-- Spelling counts for typed answers; British spellings (haemoglobin) follow the question.
+- Spelling counts for typed answers; British spellings (haemoglobin) follow the question. Singular or plural both count for a term (`Gamete` or `Gametes`), and so do standard synonyms (`Thrombocytes` for platelets).
 
 ## Cells
 1. Ask what the structure *does*, then name it (see the table below).

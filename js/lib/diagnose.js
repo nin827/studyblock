@@ -1,3 +1,4 @@
+import { parseNumberAnswer } from './engine.js';
 // "What to improve": a short, kind hint about a likely mistake in a wrong or close answer.
 // Pure (no DOM, no eval, no rng). It works from stored fields only (prompt, answer, userAnswer,
 // optional answerType / tolerance / caseSensitive / choiceWhy), so History can recompute it; the
@@ -30,10 +31,7 @@ const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
 
 // Same number reading as the engine: "−" as "-", thousands commas allowed.
 export function parseNum(v) {
-  let s = String(v ?? '').trim().replace(/−/g, '-');
-  if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) s = s.replace(/,/g, '');
-  if (!/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(s)) return NaN;
-  return Number(s);
+  return parseNumberAnswer(v);
 }
 // Decimal places as typed ("3.10" -> 2, "12" -> 0).
 const typedDp = s => {

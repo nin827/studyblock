@@ -74,7 +74,8 @@ export async function render(root, params, ctx) {
       href: `#/roles/${hashPart(r.id)}${sr ? `/${hashPart(sr.id)}` : ''}`,
     };
   };
-  const subTitle = (mid, sid) => subtopicLabel(sid, byId[mid]?.subtopics.find(s => s.id === sid)?.title);
+  const subTitle = (mid, sid) => subtopicLabel(sid, byId[mid]?.subtopics.find(s => s.id === sid)?.title
+    ?? (Array.isArray(byId[mid]?.retiredSubtopics) ? byId[mid].retiredSubtopics.find(s => s?.id === sid)?.title : undefined));
 
   const badgesLink = gameOn() ? `<p class="page-head-link"><a href="#/badges">${icon('award')} Badges, level and streak</a></p>` : '';
   if (!attempts.length) {

@@ -1,15 +1,86 @@
 {
   "id": "world-history",
   "title": "World History",
-  "description": "Key events, empires and dates from the ancient world to the end of the 20th century.",
+  "description": "Key events, empires and people from every region, from the ancient world to the end of the 20th century.",
   "icon": "scroll",
   "type": "csv",
-  "fuzzyNumber": { "mode": "years", "level": 1 },
+  "fuzzyNumber": {
+    "mode": "years",
+    "level": 1
+  },
   "questionsPerQuiz": 4,
   "subtopics": [
-    { "id": "ancient", "title": "Ancient world", "difficulties": ["easy", "medium", "hard"] },
-    { "id": "medieval-early-modern", "title": "Medieval and early modern", "difficulties": ["easy", "medium", "hard"] },
-    { "id": "modern", "title": "Revolutions and the 19th century", "difficulties": ["easy", "medium", "hard"] },
-    { "id": "20th-century", "title": "20th century", "difficulties": ["easy", "medium", "hard"] }
+    {
+      "id": "europe",
+      "title": "Europe",
+      "difficulties": [
+        "easy",
+        "medium",
+        "hard"
+      ]
+    },
+    {
+      "id": "asia",
+      "title": "Asia",
+      "difficulties": [
+        "easy",
+        "medium",
+        "hard"
+      ]
+    },
+    {
+      "id": "middle-east",
+      "title": "Middle East & North Africa",
+      "difficulties": [
+        "easy",
+        "medium",
+        "hard"
+      ]
+    },
+    {
+      "id": "africa",
+      "title": "Sub-Saharan Africa",
+      "difficulties": [
+        "easy",
+        "medium",
+        "hard"
+      ]
+    },
+    {
+      "id": "americas",
+      "title": "The Americas",
+      "difficulties": [
+        "easy",
+        "medium",
+        "hard"
+      ]
+    },
+    {
+      "id": "global",
+      "title": "World & connections",
+      "difficulties": [
+        "easy",
+        "medium",
+        "hard"
+      ]
+    }
+  ],
+  "retiredSubtopics": [
+    {
+      "id": "ancient",
+      "title": "Ancient world (old era topic)"
+    },
+    {
+      "id": "medieval-early-modern",
+      "title": "Medieval & early modern (old era topic)"
+    },
+    {
+      "id": "modern",
+      "title": "Modern era (old era topic)"
+    },
+    {
+      "id": "20th-century",
+      "title": "20th century (old era topic)"
+    }
   ]
 }

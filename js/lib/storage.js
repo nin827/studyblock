@@ -710,7 +710,7 @@ export function cellReadiness(module, subtopic, difficulty, levels) {
  *   `module` keeps only questions from that module.
  * @returns {{ attemptId: string, ts: number, module: string, subtopic: string, difficulty: string, seed: number, credit: number, lang?: string, weight?: number, role?: string, roleOnly?: true }[]}
  */
-export function getMistakes({ limit = 20, module } = {}) {
+export function getMistakes({ limit = 20, module, keep } = {}) {
   const max = Number(limit);
   if (!(max > 0)) return [];
   const attempts = scoredOnly(load().attempts).sort((a, b) => b.ts - a.ts);
@@ -731,6 +731,7 @@ export function getMistakes({ limit = 20, module } = {}) {
       const credit = creditOf(q);
       if (credit >= 1) continue;
       if (module !== undefined && mod !== module) continue;
+      if (typeof keep === 'function' && !keep(mod, sub, diff)) continue;
       out.push({
         attemptId: a.id, ts: a.ts, module: mod, subtopic: sub, difficulty: diff, seed: q.seed, credit,
         ...(lang ? { lang } : {}),

@@ -3,7 +3,7 @@
 ## General
 - A symbol is one capital letter, or a capital plus a lower-case letter (`Co` is cobalt, `CO` is carbon monoxide).
 - Most symbols come from the English name; the odd ones come from **Latin** (or German) names.
-- Typed answers ignore capital letters, so `fe` and `Fe` both count, but spelling of names still counts.
+- Typed answers ignore capital letters, so `fe` and `Fe` both count. Symbols must be exact; an element name with one small typo (`Mercry`) earns part credit.
 
 ## Symbols
 1. Try the first letter of the name (C carbon, O oxygen, N nitrogen, H hydrogen).

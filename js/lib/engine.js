@@ -566,7 +566,51 @@ function csvRowPrepare(r, warnKey) {
   }
   const hintsRaw = String(r.hints ?? '').trim();
   const hints = hintsRaw ? sanitizeHints(hintsRaw.split('|'), warnKey) : undefined;
-  return { ...r, ...(hints ? { _hints: hints } : {}), ...(blocks ? { _blocks: blocks } : {}), ...(seg ? { _seg: seg } : {}) };
+  const extras = csvCheckExtras(r, !choices && (type === '' || type === 'tiles'), !choices && type === '', !choices, warnKey);
+  return { ...r, ...(hints ? { _hints: hints } : {}), ...(blocks ? { _blocks: blocks } : {}), ...(seg ? { _seg: seg } : {}), ...extras };
+}
+
+// Optional checking columns (ticket 035); an empty cell = not set. A bad value is dropped (the row
+// stays), one warning per module.
+//   accepts     extra correct answers, "|"-separated, at most 20 (free-text and tiles rows)
+//   nearMisses  lookalike wrong answers, "|"-separated: an exact match earns 0 (free-text rows)
+//   fuzzy       this row's text leniency: 0-5, or true / false (overrides the module's)
+//   surname     1 = the answer is a surname: a typed name whose last word(s) match it is correct
+const csvColWarned = new Set();
+const CSV_YES = ['1', 'true', 'yes'];
+const CSV_NO = ['0', 'false', 'no'];
+function csvStrList(raw, max) {
+  const list = raw.split('|').map(t => t.trim()).filter(Boolean);
+  return list.length && list.length <= max && list.every(t => t.length <= 300) ? list : null;
+}
+function csvCheckExtras(r, acceptsOk, freeText, notChoice, warnKey) {
+  const id = warnKey?.csv ?? '?';
+  const bad = [];
+  const out = {};
+  const cell = k => String(r[k] ?? '').trim();
+  if (cell('accepts')) {
+    const v = acceptsOk ? csvStrList(cell('accepts'), ACCEPTS_MAX) : null;
+    if (v) out._accepts = v; else bad.push('accepts');
+  }
+  if (cell('nearMisses')) {
+    const v = freeText ? csvStrList(cell('nearMisses'), NEAR_MISSES_MAX) : null;
+    if (v) out._near = v; else bad.push('nearMisses');
+  }
+  if (cell('fuzzy')) {
+    const raw = cell('fuzzy').toLowerCase();
+    const n = raw === 'false' ? 0 : raw === 'true' ? 1 : /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : NaN;
+    if (notChoice && Number.isFinite(n) && n >= 0 && n <= LEVEL_MAX) out._fuzzy = n; else bad.push('fuzzy');
+  }
+  if (cell('surname')) {
+    const raw = cell('surname').toLowerCase();
+    if (CSV_YES.includes(raw) && freeText) out._surname = true;
+    else if (!CSV_NO.includes(raw)) bad.push('surname');
+  }
+  if (bad.length && !csvColWarned.has(id)) {
+    csvColWarned.add(id);
+    console.warn(`StudyBlock: module ${id}: ignoring invalid questions.csv value(s) in ${[...new Set(bad)].join(', ')}`);
+  }
+  return out;
 }
 
 // A canonical date answer: parses, and BC only at year precision. -> its precision, or null.
@@ -609,7 +653,19 @@ function csvQuestion(pool, seed, near = null) {
   const isTiles = !choices && csvType(row) === 'tiles' && !!row._blocks;
   const blocks = !choices && !isDate && row._blocks
     ? { ...row._blocks, tiles: rng.shuffle(row._blocks.tiles.map(t => ({ ...t }))) } : null;
-  const nearMisses = !choices && !isDate && !isTiles && near ? near.filter(a => normText(a) !== normText(answer)) : [];
+  const accepts = !choices && !isDate && row._accepts ? row._accepts.slice() : null;
+  let nearMisses = !choices && !isDate && !isTiles && near ? near.filter(a => normText(a) !== normText(answer)) : [];
+  // The row's own lookalikes join the subtopic's; nothing that is itself accepted counts as one.
+  if (!choices && !isDate && !isTiles && (row._near || accepts)) {
+    const ok = new Set([answer, ...(accepts || [])].map(normText));
+    const seen = new Set();
+    nearMisses = [...nearMisses, ...(row._near || [])].filter(a => {
+      const k = normText(a);
+      if (ok.has(k) || seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    }).slice(0, NEAR_MISSES_MAX);
+  }
   return {
     seed,
     prompt: row.prompt ?? '',
@@ -623,6 +679,9 @@ function csvQuestion(pool, seed, near = null) {
     explanation: row.explanation || '',
     ...(row._hints ? { hints: row._hints.slice() } : {}),
     ...(nearMisses.length ? { nearMisses } : {}),
+    ...(accepts ? { accepts } : {}),
+    ...(!choices && row._fuzzy !== undefined ? { fuzzy: row._fuzzy } : {}),
+    ...(!choices && !isDate && !isTiles && row._surname ? { surname: true } : {}),
   };
 }
 
@@ -805,6 +864,7 @@ function normalizePart(p, warnKey) {
     tolerance: typeof p?.tolerance === 'number' ? p.tolerance : undefined,
     ...(answerType === 'date' ? { answer: String(p?.answer ?? '').trim(), precision: datePrecisionFor(p) } : {}),
     ...(p?.exactForm === true ? { exactForm: true } : {}),
+    ...(answerType === 'text' && p?.gradeByOutput === true ? { gradeByOutput: true } : {}),
     ...(hint ? { hint } : {}),
     ...closeExtras(p, answerType),
   };
@@ -1142,6 +1202,9 @@ function normalizeGenerated(q, seed, warnKey, lang = null) {
       tolerance: undefined,
       explanation: q.explanation ? String(q.explanation) : '',
       ...extra,
+      // A part graded by output keeps the generator's `params` (what its grade() rebuilds the
+      // tables from); in memory only, never stored.
+      ...(parts.some(p => p.gradeByOutput) && q.params && typeof q.params === 'object' ? { params: q.params } : {}),
     };
   }
   if (q.answerType === 'journal') {
@@ -2178,6 +2241,37 @@ const normText = s => normCase(s).toLowerCase();
 // The text rules for one question: `caseSensitive: true` keeps letter case (e.g. genotypes Tt vs tt).
 const normFor = q => (q?.caseSensitive === true ? normCase : normText);
 
+// ---- loose text rules (ticket 035): word answers only ----
+// On top of the text rules, for typed text answers whose leniency is above 0 and that aren't
+// case-sensitive: accents folded (Río = Rio, København = Kobenhavn), a hyphen or dash between
+// letters read as a space, a leading "the", "a" or "an" dropped, trailing . ! ? stripped. A match
+// is fully correct. Only for "word-like" targets (no digits or maths/code symbols), so negative
+// numbers, "5!", fractions, times and expressions keep the plain text rules.
+const FOLD_EXTRA = { 'ø': 'o', 'æ': 'ae', 'œ': 'oe', 'ß': 'ss', 'ł': 'l', 'đ': 'd', 'ð': 'd', 'þ': 'th', 'ı': 'i' };
+const WORDLIKE_BAD = /[\d=+*/^<>()[\]{}\\|_#@~`$%&;]/;
+const isWordLike = t => !WORDLIKE_BAD.test(normText(t));
+export function foldText(s) {
+  return normText(s)
+    .normalize('NFD').replace(/\p{M}/gu, '').normalize('NFC')
+    .replace(/[øæœßłđðþı]/g, c => FOLD_EXTRA[c])
+    .replace(/[\u2018\u2019\u02BC]/g, "'")
+    .replace(/(?<=\p{L})\s*[-\u2010-\u2015]\s*(?=\p{L})/gu, ' ')
+    .replace(/[.!?]+$/, '').trim()
+    .replace(/^(?:the|an|a) (?=\S)/, '')
+    .replace(/\s+/g, ' ').trim();
+}
+// Loose rules apply to this text question or part (`owner` = its question): leniency > 0, not
+// case-sensitive.
+const looseOn = (q, owner = q) => q?.answerType === 'text' && q.caseSensitive !== true && textLevelOf(q, owner) > 0;
+// `surname: true`: the typed name's last word(s) match the answer ("John Logie Baird" for "Baird").
+const surnameMatch = (u, t) => !!t && (u === t || u.endsWith(` ${t}`));
+// The forms one typed answer is compared in against one target: [user, target] after the text
+// rules, or after the loose rules when they apply to this question and the target is word-like.
+function textPair(q, owner, user, target) {
+  if (looseOn(q, owner) && isWordLike(target)) return [foldText(user), foldText(target)];
+  return [normText(user), normText(target)];
+}
+
 // ---- close answers (partial credit for near misses) ----
 
 // Damerau-Levenshtein distance (optimal string alignment: an adjacent swap counts as 1 edit),
@@ -2239,11 +2333,29 @@ export function offTier(d, level = 1) {
   return Math.max(0, Math.round((1 - d / (level + 1)) * 100) / 100);
 }
 
-const parseNumber = v => {
-  let str = String(v ?? '').trim().replace(/−/g, '-');
-  if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(str)) str = str.replace(/,/g, ''); // thousands separators
-  return str ? Number(str) : NaN;
-};
+/*
+ * A typed number answer -> a number, or NaN. Beyond a plain number ("−" read as "-"), it accepts one
+ * currency symbol ($ £ €) before or after the number ("$12", "-$5", "12 €"), or a trailing % or °
+ * ("12%", "045°"), and thousands grouped by commas or spaces in groups of 3 ("12,500", "12 500";
+ * "1,23" fails). Anything else fails as before.
+ */
+export function parseNumberAnswer(v) {
+  const str = String(v ?? '').trim().replace(/−/g, '-').replace(/[\u00A0\u2009\u202F]/g, ' ');
+  if (!str) return NaN;
+  const m = /^([-+]?)\s*([$£€]?)\s*([-+]?)(.+?)\s*([$£€%°]?)$/u.exec(str);
+  if (!m) return NaN;
+  const [, sign1, cur, sign2, rawBody, tail] = m;
+  if (sign1 && sign2) return NaN;
+  if (sign2 && !cur) return NaN; // "--5" style
+  if (cur && tail) return NaN; // one symbol only
+  let body = rawBody;
+  const g = /^\d{1,3}([ ,])\d{3}(?:\1\d{3})*(\.\d+)?$/.exec(body);
+  if (g) body = body.split(g[1]).join('');
+  if (!/^(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(body)) return NaN; // plain decimal only (no 0x10, Infinity)
+  const n = Number(body);
+  return (sign1 || sign2) === '-' ? -n : n;
+}
+const parseNumber = parseNumberAnswer;
 
 // ---- leniency of one question or part (`owner` = the question a part belongs to) ----
 const firstDefined = (...vs) => vs.find(v => v !== undefined && v !== null);
@@ -2274,7 +2386,7 @@ function dateLevelOf(q, owner = q) {
 const yearsMode = (q, owner) => numberSpecOf(q, owner).mode === 'years';
 
 // Lookalike rule: typed text that exactly matches another real answer earns nothing.
-const isLookalike = (q, u) => Array.isArray(q.nearMisses) && q.nearMisses.some(n => normText(n) === u);
+const isLookalike = (q, userAnswer, owner = q) => Array.isArray(q.nearMisses) && q.nearMisses.some(n => { const [u, t] = textPair(q, owner, userAnswer, n); return u === t; });
 
 function closeYears(q, a, userAnswer, spec) {
   const u = parseYear(userAnswer);
@@ -2287,7 +2399,7 @@ function closeYears(q, a, userAnswer, spec) {
 
 function closeText(q, userAnswer, owner) {
   const u = normText(userAnswer);
-  if (!u || isLookalike(q, u)) return null;
+  if (!u || isLookalike(q, userAnswer, owner)) return null;
   // Year answers in a years-mode module (CSV "1066", "44 BC"): off-by-years credit.
   const spec = numberSpecOf(q, owner);
   if (spec.mode === 'years' && Number.isFinite(parseYear(q.answer))) return closeYears(q, parseYear(q.answer), userAnswer, spec);
@@ -2295,11 +2407,18 @@ function closeText(q, userAnswer, owner) {
   const maxTypos = Math.floor(level);
   if (maxTypos < 1) return null;
   let best = null;
-  for (const target of [q.answer, ...(Array.isArray(q.accepts) ? q.accepts : [])].map(normText)) {
+  for (const raw of [q.answer, ...(Array.isArray(q.accepts) ? q.accepts : [])]) {
+    let [uu, target] = textPair(q, owner, userAnswer, raw);
     // Answers with digits (years, fractions, times, codes) are never "close": a changed digit is a
     // different answer, not a typo.
-    if (/\d/.test(target)) continue;
-    const typos = dlDistance(u, target, maxTypos);
+    if (!target || /\d/.test(target)) continue;
+    // Surnames: compare the same number of trailing words ("John Logie Bard" is close to "Baird").
+    if (q.surname === true) {
+      const n = target.split(' ').length;
+      const w = uu.split(' ');
+      if (w.length > n) uu = w.slice(-n).join(' ');
+    }
+    const typos = dlDistance(uu, target, maxTypos);
     const factor = textCredit(Array.from(target).length, typos, level);
     if (factor > 0 && (!best || factor > best.factor)) best = { kind: 'text', typos, factor, level };
   }
@@ -2362,9 +2481,12 @@ export function checkAnswer(question, userAnswer) {
     const given = userAnswer && typeof userAnswer === 'object' ? userAnswer : {};
     const parts = (question.parts || []).map(p => {
       const has = Object.prototype.hasOwnProperty.call(given, p.id);
-      const correct = has && checkSingle(p, given[p.id], question);
-      const close = has && !correct ? closeOf(p, given[p.id], question) : null;
-      return { id: p.id, label: p.label, correct, ...(close ? { close } : {}) };
+      let correct = has && checkSingle(p, given[p.id], question);
+      // A text part with `gradeByOutput`: the module's grade(question, answer, part) has the last word.
+      const g = has && !correct ? gradeByModule(question, given[p.id], p) : null;
+      if (g) correct = g.correct;
+      const close = has && !correct && !g ? closeOf(p, given[p.id], question) : null;
+      return { id: p.id, label: p.label, correct, ...(close ? { close } : {}), ...gradeExtras(g) };
     });
     const right = parts.filter(p => p.correct).length;
     const sum = parts.reduce((s, p) => s + (p.correct ? 1 : p.close ? p.close.factor : 0), 0);
@@ -2391,7 +2513,7 @@ export function gradeAnswer(q, userAnswer, mode = 'type') {
     return { correct: r.correct, credit: r.credit, journal: { matched: r.matched, total: r.total, lines: r.lines } };
   }
   if (mode === 'blocks' && q.blocks) {
-    let correct = checkSingle({ answerType: 'text', answer: q.answer, accepts: q.accepts, ...(q.caseSensitive === true ? { caseSensitive: true } : {}), ...(q.exactForm === true ? { exactForm: true } : {}) }, userAnswer);
+    let correct = checkSingle({ answerType: 'text', answer: q.answer, accepts: q.accepts, fuzzy: q.fuzzy, modFuzzy: q.modFuzzy, ...(q.caseSensitive === true ? { caseSensitive: true } : {}), ...(q.exactForm === true ? { exactForm: true } : {}) }, userAnswer);
     const m = typeof q.blocks.multiplier === 'number' ? Math.min(1, Math.max(0, q.blocks.multiplier)) : 1;
     const g = correct ? null : gradeByModule(q, userAnswer);
     if (g) correct = g.correct;
@@ -2419,16 +2541,18 @@ const gradeExtras = g => (g ? { ...(g.correct ? { gradedBy: 'output' } : {}), ..
 /*
  * Module grading hook: a generator may export grade(question, answerString) ->
  * { correct: boolean, note?: string } | null. Called only for text questions with
- * `gradeByOutput: true` whose plain text/accepts check failed. Returns { correct, note? } or null
+ * `gradeByOutput: true` whose plain text/accepts check failed, and for multi-part text parts with
+ * `gradeByOutput: true` as grade(question, answerString, part). Returns { correct, note? } or null
  * (no opinion, or the generator isn't loaded / has no grade() / threw / returned a bad shape).
  */
-export function gradeByModule(q, userAnswer) {
-  if (!q || q.gradeByOutput !== true || q.answerType !== 'text') return null;
+export function gradeByModule(q, userAnswer, part = null) {
+  const target = part || q;
+  if (!q || !target || target.gradeByOutput !== true || target.answerType !== 'text') return null;
   const id = q.srcModule ?? q.module;
   const gen = isValidId(id) ? loadedGenerators.get(id) : null;
   if (!gen || typeof gen.grade !== 'function') return null;
   try {
-    const r = gen.grade(q, String(userAnswer ?? ''));
+    const r = part ? gen.grade(q, String(userAnswer ?? ''), part) : gen.grade(q, String(userAnswer ?? ''));
     if (!r || typeof r !== 'object' || typeof r.correct !== 'boolean') return null;
     const note = typeof r.note === 'string' ? r.note.trim().slice(0, GRADE_NOTE_MAX) : '';
     return { correct: r.correct, ...(note ? { note } : {}) };
@@ -2465,7 +2589,15 @@ function checkSingle(question, userAnswer, owner = question) {
     default: {
       const norm = normFor(question);
       const u = norm(userAnswer);
-      if (u === norm(question.answer) || (Array.isArray(question.accepts) && question.accepts.some(a => norm(a) === u))) return true;
+      const targets = [question.answer, ...(Array.isArray(question.accepts) ? question.accepts : [])];
+      if (targets.some(a => norm(a) === u)) return true;
+      // Loose rules (accents, dashes, a leading article, trailing punctuation) and surnames.
+      if (question.answerType === 'text' && question.caseSensitive !== true) {
+        for (const a of targets) {
+          const [uu, t] = textPair(question, owner, userAnswer, a);
+          if (uu === t || (question.surname === true && surnameMatch(uu, t))) return true;
+        }
+      }
       // Years mode: a year answer also matches the same year written another way ("AD 1066").
       if (question.answerType === 'text' && yearsMode(question, owner)) {
         const a = parseYear(question.answer);

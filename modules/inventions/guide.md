@@ -3,7 +3,7 @@
 ## General
 - Hang each invention on a timeline and a place: which century, which country, which problem it solved.
 - Names often hide in words we still use: Morse code, the diesel engine, the watt, the volt, pasteurisation, the Nobel Prize.
-- For years, type the year only. Check whether the question wants a full name, a surname only, or one word.
+- For years, type the year only. Where the question asks for a surname, the full name counts too (`John Logie Baird` for Baird), and a plural or fuller form of a one-word answer counts (`Volts`, `Morse code`).
 - Date questions say how much to give: the year, the month and year, or the full date. `July 1969`, `Jul 1969`, `20 July 1969`, `July 20, 1969` and `20/7/1969` all work; numeric dates are read day first, so check the "Read as" line. One unit off (a year, a month or a day, at the level asked) earns half credit, so a close guess is worth giving.
 
 ## Communication

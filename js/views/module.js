@@ -64,7 +64,8 @@ export async function render(root, { moduleId }, ctx) {
   let count = readCount(mod.id, defCount);
   const cellHref = (stId, d, m = mode) => `#/${m === GUIDED ? 'g' : 'q'}/${hashPart(mod.id)}/${hashPart(stId)}/${hashPart(d)}${count !== defCount ? `?n=${count}` : ''}`;
   const sum = getStatsForModules([mod.id]);
-  const mistakeCount = getMistakes({ limit: Infinity, module: mod.id }).length;
+  const mistakeCount = getMistakes({ limit: Infinity, module: mod.id, keep: (m, s, d) => {
+    const st = mod.subtopics.find(x => x.id === s); return !!st && (st.difficulties || ['medium']).includes(d); } }).length;
   const cellLabel = (stTitle, d, m = mode) => `Start ${m === GUIDED ? 'guided ' : ''}${stTitle}, ${difficultyLabel(d).toLowerCase()}`;
 
   const cell = (stId, stTitle, d, levels) => {

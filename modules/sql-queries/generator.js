@@ -125,14 +125,15 @@ const mdTable = (t) => `**${t.name}**\n\n| ${t.cols.join(" | ")} |\n| ${t.cols.m
 // Prompt pieces
 
 const NOTE = "The tables have no NULL (empty) values, and text matches exactly, including capitals.";
+const NOTE_NAMES = "The tables have no NULL (empty) values, and text inside the query matches exactly, including capitals. Your typed answer can use any capitals.";
 const NOTE_SET = "Options list the values in alphabetical order; without ORDER BY, the order of rows doesn't matter.";
 const NOTE_AVG = "AVG gives the exact mean (it doesn't round down).";
 const NOTE_LIMIT = "LIMIT works as in SQLite, MySQL and PostgreSQL.";
 const NOTE_OFFSET = "LIMIT and OFFSET work as in SQLite, MySQL and PostgreSQL: OFFSET skips that many rows first.";
 const NOTE_BETWEEN = "BETWEEN includes both end values.";
 
-function buildPrompt(tables, sql, ask, notes) {
-  return `${tables.map(mdTable).join("\n\n")}\n\n\`\`\`sql\n${sql}\n\`\`\`\n\n${ask} ${[NOTE, ...notes].join(" ")}`;
+function buildPrompt(tables, sql, ask, notes, note = NOTE) {
+  return `${tables.map(mdTable).join("\n\n")}\n\n\`\`\`sql\n${sql}\n\`\`\`\n\n${ask} ${[note, ...notes].join(" ")}`;
 }
 
 // Short description of which rows pass, for explanations.
@@ -198,16 +199,16 @@ function wrongSets(rng, t, where, correctKeys) {
 // ---------------------------------------------------------------------------------------------
 // Question builders
 
-function finish({ tables, q, ask, notes = [], answerType, answer, choices, tolerance, explanation, hints, check, parts, tiles, joiner, useAll }) {
+function finish({ tables, q, ask, notes = [], answerType, answer, choices, tolerance, explanation, hints, check, parts, tiles, joiner, useAll, fuzzy }) {
   const sql = renderSql(q);
   const base = {
-    prompt: buildPrompt(tables, sql, ask ?? "Answer each part below.", notes),
+    prompt: buildPrompt(tables, sql, ask ?? "Answer each part below.", notes, fuzzy !== undefined || (parts && parts.some((x) => x.fuzzy === 1)) ? NOTE_NAMES : NOTE),
     explanation,
     params: { sql, tables: Object.fromEntries(tables.map((t) => [t.name, rawTable(t)])), check },
   };
   if (parts) return { ...base, answerType: "multi", parts };
   if (answerType === "tiles") return { ...base, answerType, answer, tiles, joiner, useAll, hints };
-  return { ...base, answerType, answer, ...(choices ? { choices } : {}), ...(answerType === "number" ? { tolerance: tolerance ?? 0 } : {}), hints };
+  return { ...base, answerType, answer, ...(fuzzy !== undefined ? { fuzzy } : {}), ...(choices ? { choices } : {}), ...(answerType === "number" ? { tolerance: tolerance ?? 0 } : {}), hints };
 }
 
 function randomTheme(rng) { return rng.pick(THEMES); }
@@ -242,7 +243,7 @@ function genSelectWhere(difficulty, rng) {
         return finish({
           tables: [t], q, check: { type: "cell", row: 0, col: 0, only: true },
           ask: `Which ${K} does this query return? Type it.`,
-          answerType: "text", answer: String(r[K]),
+          answerType: "text", fuzzy: 1, answer: String(r[K]),
           explanation: `Only one row has ${col} = ${r[col]}, so the query returns its ${K}.\n\nAnswer: **${r[K]}**`,
           hints: [`Look down the ${col} column for the value ${r[col]}.`, `Read the ${K} in that row.`],
         });
@@ -464,7 +465,7 @@ function genOrderLimit(difficulty, rng) {
       return finish({
         tables: [t], q, notes: ["Text sorts alphabetically (A to Z) with ASC."], check: { type: "cell", row: pos - 1, col: 0 },
         ask: `Which ${K} is in **row ${pos}** of the result (counting the first row as 1)? Type it.`,
-        answerType: "text", answer: res[pos - 1],
+        answerType: "text", fuzzy: 1, answer: res[pos - 1],
         explanation: `Sort by ${C} A to Z first; within the same ${C}, sort by ${col} ${d2 === "ASC" ? "smallest" : "largest"} first.\n\n- Result order: ${res.map((x, i) => `${i + 1}. ${x}`).join(", ")}\n\nRow ${pos}: **${res[pos - 1]}**`,
         hints: [`The first ORDER BY column decides first: group the rows by ${C}, A to Z.`, `Only rows with the same ${C} are then ordered by ${col} (${d2 === "ASC" ? "smallest" : "largest"} first). Count down to row ${pos}.`],
       });
@@ -481,7 +482,7 @@ function genOrderLimit(difficulty, rng) {
       tables: [t], q, notes: [NOTE_LIMIT],
       check: { parts: { first: { type: "cell", row: 0, col: 0 }, rows: { type: "count" } } },
       parts: [
-        { id: "first", label: "First row", ask: `Which ${K} is in the first row? Type it.`, answerType: "text", answer: res[0],
+        { id: "first", label: "First row", ask: `Which ${K} is in the first row? Type it.`, answerType: "text", fuzzy: 1, answer: res[0],
           hint: `Filter with WHERE first, then sort what's left by ${col} (${dir === "ASC" ? "smallest" : "largest"} first).` },
         { id: "rows", label: "Row count", ask: "How many rows does it return?", answerType: "number", answer: res.length, tolerance: 0,
           hint: `LIMIT ${k} is a maximum: if fewer rows pass the WHERE, you get fewer.` },
@@ -1297,12 +1298,12 @@ function xPagination(rng) {
     const ch = choicesFrom(right, wrong, rng);
     if (!ch) continue;
     return {
-      prompt: `${mdTable(t)}\n\nAn app shows this query's results **${k} rows per page**, pages numbered from 1:\n\n\`\`\`sql\n${base}\n\`\`\`\n\n${NOTE} ${NOTE_OFFSET}`,
+      prompt: `${mdTable(t)}\n\nAn app shows this query's results **${k} rows per page**, pages numbered from 1:\n\n\`\`\`sql\n${base}\n\`\`\`\n\n${NOTE_NAMES} ${NOTE_OFFSET}`,
       answerType: "multi",
       parts: [
         { id: "clause", label: "Clause", ask: `Which clause, added to the end, gives **page ${page}**?`, answerType: "choice", ...ch,
           hint: `Page ${page} skips the rows of the ${page - 1} page${page === 2 ? "" : "s"} before it.` },
-        { id: "first", label: "First row", ask: `Which ${K} is the first row on page ${page}? Type it.`, answerType: "text", answer: pageRows[0],
+        { id: "first", label: "First row", ask: `Which ${K} is the first row on page ${page}? Type it.`, answerType: "text", fuzzy: 1, answer: pageRows[0],
           hint: `Sort all rows by ${col} (${dir === "ASC" ? "smallest" : "largest"} first) and count past the earlier pages.` },
       ],
       explanation: `Page p starts after (p − 1) × ${k} rows, so page ${page} is **${right}**.\n\n- Sorted: ${order.join(", ")}\n- Skip ${(page - 1) * k}, take ${k}: ${pageRows.join(", ")}\n\nFirst row on page ${page}: **${pageRows[0]}**.`,
@@ -1383,7 +1384,7 @@ function xOrderCombo(rng) {
       parts: [
         { id: "rows", label: "Row count", ask: "How many rows does it return?", answerType: "number", answer: res.length, tolerance: 0,
           hint: `After WHERE, skip ${off} sorted row${off === 1 ? "" : "s"}; LIMIT ${k} is a maximum, so you may get fewer.` },
-        { id: "last", label: "Last row", ask: `Which ${K} is in the **last** row of the result? Type it.`, answerType: "text", answer: res[res.length - 1],
+        { id: "last", label: "Last row", ask: `Which ${K} is in the **last** row of the result? Type it.`, answerType: "text", fuzzy: 1, answer: res[res.length - 1],
           hint: `Sort by ${C} first, then by ${col} inside each ${C}.` },
       ],
       explanation: `WHERE, then ORDER BY, then OFFSET and LIMIT.\n\n- Rows passing \`${renderCond(where)}\`: ${passList(t, passing, [C, col])}\n- Sorted (${C} ${d1}, then ${col} ${d2}): ${sorted.join(", ")}\n- Skip ${off}, keep at most ${k}: ${res.join(", ")}\n\n**Row count:** **${res.length}**\n\n**Last row:** **${res[res.length - 1]}**`,

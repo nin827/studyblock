@@ -27,7 +27,7 @@ const N = (v) => fmtNum(r6(v), 4);
 
 const numPart = (id, label, ask, answer, hint) => ({ id, label, ask, answerType: "number", answer: r6(answer), tolerance: 0, hint });
 const choicePart = (id, label, ask, answer, choices, hint) => ({ id, label, ask, answerType: "choice", answer, choices, hint });
-const textPart = (id, label, ask, answer, accepts, hint) => ({ id, label, ask, answerType: "text", answer, ...(accepts && accepts.length ? { accepts } : {}), hint });
+const textPart = (id, label, ask, answer, accepts, hint, exact) => ({ id, label, ask, answerType: "text", answer, ...(accepts && accepts.length ? { accepts } : {}), ...(exact ? { fuzzy: 0, nearMisses: exact.filter((w) => w && w !== answer) } : {}), hint });
 const segPart = (id, label, ask, cols, answer, choices, hint) => ({ id, label, ask, answerType: "choice", choiceCols: cols, choices, answer, hint });
 
 // Five segmented options: the answer, plus wrong ones of which one differs in both columns and one
@@ -227,7 +227,7 @@ function genAgree(rng, tier) {
   const wordPart = choicePart("word", "Faulty word", tier === "expert-plus" ? "In that sentence, which word is wrong?" : "Which word is wrong?", wc.answer, wc.choices,
     "Check each verb, determiner and pronoun against the word it goes with, and each time word against the verb.");
   const fixPart = textPart("fix", "Corrected form", "Type the corrected word", E.fix, [E.fix + "."],
-    "Keep the meaning and change only the form, so the word agrees with the one it depends on.");
+    "Keep the meaning and change only the form, so the word agrees with the one it depends on.", [E.wrong]);
   const ruleChoice = choicePart("rule", "Rule", "Which rule was broken?", RULE[E.rule], rng.shuffle(RULE_LIST),
     "Name the relationship that failed: verb and subject, time and verb, determiner and noun, pronoun and noun, or a stray apostrophe.");
   const ansPair = [RULE[E.rule], FIXD[E.dir]];
@@ -487,12 +487,12 @@ function genWord(rng, tier) {
     if (!rootLines.some((l) => l.startsWith(`- **${R2.r}**`))) lines.push(`- **${R2.r}** (root, ${R2.pos})`);
   }
   const piece = [pre ? `**${pre}-**` : null, `**${R.r}**`, suf ? `**-${suf}**` : null].filter(Boolean).join(" + ");
-  const parts = [textPart("word", "Word", "Type the word you build", word, hy, "Join the pieces in order: prefix, root, suffix" + (tier === "expert" ? ", then apply the spelling rules." : "."))];
+  const parts = [textPart("word", "Word", "Type the word you build", word, hy, "Join the pieces in order: prefix, root, suffix" + (tier === "expert" ? ", then apply the spelling rules." : "."), [plainJoin(R, pre, suf)])];
   parts.push(meaningPart);
   if (tier === "expert") parts.push(choicePart("pos", "Word class", "Which word class is the word?", pos, POS_CH, posHint));
   if (tier !== "medium") {
     const hy2 = pre ? [pre + "-" + joinW(R2, null, suf)] : [];
-    parts.push(textPart("word2", "Second word", tier === "expert" ? `Now build the word from the root **${R2.r}** with the same ${pre ? `prefix (${pre}-) and ` : ""}suffix (-${suf}) (apply the spelling rules)` : `Using the same suffix (-${suf}), build the word from the root **${R2.r}** (apply the spelling rules)`, word2, hy2, "Join the pieces in order, then apply the spelling rules to the new root: its ending may behave differently."));
+    parts.push(textPart("word2", "Second word", tier === "expert" ? `Now build the word from the root **${R2.r}** with the same ${pre ? `prefix (${pre}-) and ` : ""}suffix (-${suf}) (apply the spelling rules)` : `Using the same suffix (-${suf}), build the word from the root **${R2.r}** (apply the spelling rules)`, word2, hy2, "Join the pieces in order, then apply the spelling rules to the new root: its ending may behave differently.", [plainJoin(R2, pre, suf)]));
   }
   return {
     prompt: `Glossary for this exercise:\n\n${lines.join("\n")}\n\n${tier !== "medium" ? SPELL + "\n\n" : ""}Build the word ${piece} (prefix, root, suffix in that order).${tier === "hard" ? ` Then build a second word from the root **${R2.r}** with the same suffix.` : tier === "expert" ? ` Then build a second word from the root **${R2.r}** with the same ${pre ? "prefix and " : ""}suffix.` : ""}`,

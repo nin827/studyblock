@@ -81,7 +81,8 @@ export async function render(root, params, ctx) {
   const modById = new Map(modules.map(m => [m.id, m]));
   const domainOfModule = new Map(domains.flatMap(d => d.modules.map(mid => [mid, d])));
   const modTitle = titleLookup(modules, archived);
-  const subTitle = (mid, sid) => subtopicLabel(sid, modById.get(mid)?.subtopics.find(s => s.id === sid)?.title);
+  const subTitle = (mid, sid) => subtopicLabel(sid, modById.get(mid)?.subtopics.find(s => s.id === sid)?.title
+    ?? (Array.isArray(modById.get(mid)?.retiredSubtopics) ? modById.get(mid).retiredSubtopics.find(s => s?.id === sid)?.title : undefined));
 
   // ---- continue card ----
   const lastId = getCookie('lastModule');
@@ -223,7 +224,9 @@ export async function render(root, params, ctx) {
         <a class="btn btn-small" href="#/q/${hashPart(w.mid)}/${hashPart(w.sid)}/${hashPart(w.did)}" aria-label="${esc(`Practise ${modTitle(w.mid)}, ${subTitle(w.mid, w.sid)}, ${difficultyLabel(w.did)}`)}">${icon('play')} Practise</a>
       </li>`).join('')}</ul>
     </section>` : '';
-  const mistakeN = getMistakes({ limit: Infinity }).length;
+  // A known module whose subtopic or level is gone (e.g. World History's old eras) can't be rebuilt.
+  const mistakeN = getMistakes({ limit: Infinity, keep: (m, s, d) => { const mo = modById.get(m); if (!mo) return true;
+    const st = mo.subtopics.find(x => x.id === s); return !!st && (st.difficulties || ['medium']).includes(d); } }).length;
   const mistakeCard = mistakeN ? `<a class="tool-card" href="#/mistakes">
       <span class="icon-tile">${icon('rotate-ccw')}</span>
       <span class="tool-card-text">
