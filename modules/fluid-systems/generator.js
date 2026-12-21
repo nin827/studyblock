@@ -638,22 +638,22 @@ function genPump(difficulty, rng) {
   }
 
   if (difficulty === "medium") {
-    const kind = rng.pick(["kw", "input", "pq-bar"]);
-    if (kind === "kw") {
+    const kind = rng.pick(["flow-back", "input", "pq-bar"]);
+    if (kind === "flow-back") {
       const use = rng.pick(PUMP_USES);
       const v = redraw(() => {
-        const QL = rng.int(2, 80), H = rng.int(5, 60);
-        const P = hydW(QL, H) / 1000;
-        return !isTie(P, 2) ? { QL, H, P: rk(P, 2) } : null;
+        const P = rk(0.1 * rng.int(5, 80), 1), H = rng.int(5, 60);
+        const QL = (P * 1000) / (9.81 * H);
+        return QL >= 1 && QL <= 120 && !isTie(QL, 1) ? { P, H, QL: rk(QL, 1) } : null;
       });
-      const { QL, H, P } = v;
+      const { P, H, QL } = v;
       return {
-        prompt: `${use[0].toUpperCase() + use.slice(1)} delivers **${QL} L/s** of water against a head of **${H} m**. What is the hydraulic power, in kW? ${G_TEXT} (1 m³ = 1000 L.) Round to 2 decimal places.`,
-        answerType: "number", answer: P, tolerance: 0.005,
-        given: [{ label: "_flow_ls", value: QL }, { label: "_head", value: H }],
-        explanation: `Q = ${QL} L/s = ${num(QL / 1000)} m³/s. P = ρgQH = 1000 × 9.81 × ${num(QL / 1000)} × ${H} = ${num(hydW(QL, H))} W, so \`9.81 * _flow_ls * _head / 1000\` ≈ **${num(P)} kW**.`,
-        hints: ["Convert the flow to m³/s first (÷ 1000).", "P = ρ × g × Q × H gives watts; ÷ 1000 for kW."],
-        params: { kind, QL, H, P },
+        prompt: `${use[0].toUpperCase() + use.slice(1)} gives **${num(P)} kW** of hydraulic power to the water while lifting it through a head of **${H} m**. What flow rate is it delivering, in L/s? ${G_TEXT} (1 m³ = 1000 L.) Round to 1 decimal place.`,
+        answerType: "number", answer: QL, tolerance: 0.05,
+        given: [{ label: "_p_kw", value: P }, { label: "_head", value: H }],
+        explanation: `P = ρgQH, so Q = P ÷ (ρgH) = ${num(P * 1000)} W ÷ (1000 × 9.81 × ${H}) = ${fmtNum(P * 1000 / (9810 * H), 6)} m³/s. In litres: \`_p_kw * 1000 / (9.81 * _head)\` ≈ **${num(QL)} L/s**.`,
+        hints: ["Rearrange P = ρ × g × Q × H for the flow rate Q. Put the power in watts first.", "That Q is in m³/s: × 1000 for litres per second."],
+        params: { kind, P, H, QL },
       };
     }
     if (kind === "input") {
@@ -797,7 +797,7 @@ function verifyPump(q, ans) {
     case "hyd": return Number.isInteger(x) && brackets(x, 0, (P) => P / (1000 * 9.81 * p.Q), p.H);
     case "pq": return near(x / p.QL, p.pk, 1e-9);
     case "eff": return near((x / 100) * p.Pin, p.Pout, 1e-9);
-    case "kw": return brackets(x, 2, (P) => (P * 1000) / (9.81 * p.QL), p.H);
+    case "flow-back": return brackets(x, 1, (Q) => liftW(Q, p.H) / 1000, p.P);
     case "input": return brackets(x, 2, (P) => P * (p.eff / 100), p.Ph);
     case "pq-bar": return brackets(x, 2, (P) => (P * 1000) / ((p.Qm / 60000) * 1e5), p.pb);
     case "chain": {
@@ -974,6 +974,7 @@ function genTanks(difficulty, rng) {
       const T = rng.pick([20, 30, 40, 45, 60, 90, 120]), Qout = rk(0.5 * rng.int(0, 10), 1), H = rng.int(5, 30);
       const V = circ(D) * (h2 - h1), Q = (V * 1000) / (T * 60) + Qout, P = hydW(Q, H) / 1000;
       if (isTie(V, 2) || isTie(Q, 2) || isTie(P, 2)) return null;
+      if (isTie((rk(V, 2) * 1000) / (T * 60) + Qout, 2)) return null; // worked from the rounded volume, the flow must not sit on a half-step
       const Qr = rk((rk(V, 2) * 1000) / (T * 60) + Qout, 2);
       if (Qr !== rk(Q, 2) || rk(hydW(Qr, H) / 1000, 2) !== rk(P, 2)) return null;
       return { D, h1, h2, T, Qout, H, V: rk(V, 2), Q: rk(Q, 2), P: rk(P, 2) };

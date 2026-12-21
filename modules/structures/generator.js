@@ -340,7 +340,7 @@ function genStress(difficulty, rng) {
   }
 
   if (difficulty === "medium") {
-    const kind = rng.pick(["mpa", "area-m2", "rod-stress", "strain-pct"]);
+    const kind = rng.pick(["mpa", "cm2-stress", "rod-stress", "strain-pct"]);
     if (kind === "mpa") {
       const { F, A, sigma } = redraw(() => {
         const F = rng.int(5, 200), A = 25 * rng.int(4, 80);
@@ -356,15 +356,19 @@ function genStress(difficulty, rng) {
         params: { kind, F, A, sigma },
       };
     }
-    if (kind === "area-m2") {
-      const A = 5 * rng.int(4, 400);
+    if (kind === "cm2-stress") {
+      const { F, A, sigma } = redraw(() => {
+        const F = rng.int(5, 200), A = rng.int(2, 60);
+        const sigma = (10 * F) / A;
+        return exactDp(sigma, 1) && sigma >= 10 && sigma <= 400 ? { F, A, sigma } : null;
+      });
       return {
-        prompt: `A steel section has a cross-sectional area of **${A} mm²**. Write this area in m². (1 m² = 1 000 000 mm²; give it as a decimal.)`,
-        answerType: "number", answer: rk(A / 1e6, 6), tolerance: 1e-9,
-        given: [{ label: "_area_mm2", value: A }],
-        explanation: `1 m² = 10⁶ mm², so divide by 1 000 000: \`_area_mm2 / 1000000\` = **${num(A / 1e6)} m²**.`,
-        hints: ["1 m = 1000 mm, so 1 m² = 1000 × 1000 mm².", "Divide the mm² figure by that."],
-        params: { kind, A },
+        prompt: `A steel plate has a cross-sectional area of **${A} cm²** and carries a tensile force of **${F} kN**. What is the stress in it, in MPa (N/mm²)? (1 cm² = 100 mm².)`,
+        answerType: "number", answer: sigma, tolerance: 1e-9,
+        given: [{ label: "_force_kn", value: F }, { label: "_area_cm2", value: A }],
+        explanation: `${A} cm² = ${A * 100} mm² and ${F} kN = ${F * 1000} N. Stress = \`_force_kn * 1000 / (_area_cm2 * 100)\` = ${F * 1000} / ${A * 100} = **${num(sigma)} MPa**.`,
+        hints: ["Both units need converting: kN to N, and cm² to mm² (1 cm = 10 mm, so 1 cm² = 100 mm²).", "Then stress = force in N ÷ area in mm², which is MPa."],
+        params: { kind, F, A, sigma },
       };
     }
     if (kind === "rod-stress") {
@@ -505,7 +509,7 @@ function verifyStress(q, ans) {
     case "strain": return near(x * p.L, p.dL, 1e-9 * p.L);
     case "ext": return near(x / p.L, p.eps, 1e-9);
     case "mpa": return near(x * p.A, p.F * 1000, 1e-6);
-    case "area-m2": return near(x * 1e6, p.A, 1e-6);
+    case "cm2-stress": return near(x * p.A * 100, p.F * 1000, 1e-6);
     case "rod-stress": {
       const A = (Math.PI * p.d ** 2) / 4;
       return exactDp(x, 1) && Math.abs(x * A - p.F * 1000) <= 0.05 * A + 1e-6;
@@ -577,24 +581,46 @@ function genBeams(difficulty, rng) {
   }
 
   if (difficulty === "medium") {
+    const kind = rng.pick(["self-weight", "find-load"]);
+    if (kind === "self-weight") {
+      const ask = rng.pick(["ra", "rb"]);
+      const v = redraw(() => {
+        const L = rng.pick([4, 6, 8, 10]), a = rng.int(1, L - 1), Wt = 2 * rng.int(2, 15), P = 5 * rng.int(2, 16);
+        const { ra, rb } = reactions([{ x: L / 2, P: Wt }, { x: a, P }], 0, L);
+        return a !== L / 2 && exactDp(ra, 1) && exactDp(rb, 1) ? { L, a, Wt, P, ra: rk(ra, 1), rb: rk(rb, 1) } : null;
+      });
+      const { L, a, Wt, P, ra, rb } = v;
+      const ans = ask === "rb" ? rb : ra;
+      return {
+        prompt: `A uniform beam AB of weight **${Wt} kN** rests on a support at A and a support at B, **${L} m** apart. Its weight acts at its midpoint. A load of **${P} kN** acts **${a} m** from A. What is the reaction at ${ask === "rb" ? "B" : "A"}, in kN?`,
+        answerType: "number", answer: ans, tolerance: 0.05,
+        given: [{ label: "_w", value: Wt }, { label: "_p", value: P }, { label: "_a", value: a }, { label: "_span", value: L }],
+        explanation: ask === "rb"
+          ? `The weight acts ${num(L / 2)} m from A. Moments about A: RB × ${L} = ${Wt} × ${num(L / 2)} + ${P} × ${a} = ${num(Wt * L / 2 + P * a)}, so RB = **${num(rb)} kN**. (Check: RA = ${Wt + P} − ${num(rb)} = ${num(ra)} kN.)`
+          : `The weight acts ${num(L / 2)} m from B. Moments about B: RA × ${L} = ${Wt} × ${num(L / 2)} + ${P} × ${L - a} = ${num(Wt * L / 2 + P * (L - a))}, so RA = **${num(ra)} kN**. (Check: RB = ${Wt + P} − ${num(ra)} = ${num(rb)} kN.)`,
+        hints: ["The beam's own weight is a load too: it acts at the midpoint of the beam.", ask === "rb" ? "Take moments about A so that RA drops out." : "Take moments about B so that RB drops out.", "Check with RA + RB = beam weight + point load."],
+        params: { kind: "self-weight", L, a, Wt, P, ask, ra, rb },
+      };
+    }
+    // find-load: a reaction is given; work back to the unknown point load.
     const ask = rng.pick(["ra", "rb"]);
     const v = redraw(() => {
-      const L = rng.pick([6, 8, 10, 12]), x1 = rng.int(1, L - 2), x2 = rng.int(x1 + 1, L - 1);
-      const P1 = 5 * rng.int(2, 16), P2 = 5 * rng.int(2, 16);
-      const { ra, rb } = reactions([{ x: x1, P: P1 }, { x: x2, P: P2 }], 0, L);
-      return exactDp(ra, 1) && exactDp(rb, 1) && ra > 0 && rb > 0 ? { L, x1, x2, P1, P2, ra: rk(ra, 1), rb: rk(rb, 1) } : null;
+      const L = rng.pick([4, 5, 6, 8, 10]), a = rng.int(1, L - 1), P = 5 * rng.int(2, 24);
+      const rb = (P * a) / L, ra = P - rb;
+      return L / 2 !== a && exactDp(ra, 1) && exactDp(rb, 1) ? { L, a, P, ra: rk(ra, 1), rb: rk(rb, 1) } : null;
     });
-    const { L, x1, x2, P1, P2, ra, rb } = v;
-    const ans = ask === "rb" ? rb : ra;
+    const { L, a, P, ra, rb } = v;
+    const known = ask === "rb" ? rb : ra;
+    const dist = ask === "rb" ? a : L - a;
     return {
-      prompt: `${BEAM_INTRO} The span AB is **${L} m**. It carries a load of **${P1} kN** at **${x1} m** from A and a load of **${P2} kN** at **${x2} m** from A. What is the reaction at ${ask === "rb" ? "B" : "A"}, in kN?`,
-      answerType: "number", answer: ans, tolerance: 0.05,
-      given: [{ label: "_p1", value: P1 }, { label: "_x1", value: x1 }, { label: "_p2", value: P2 }, { label: "_x2", value: x2 }, { label: "_span", value: L }],
+      prompt: `${BEAM_INTRO} The span AB is **${L} m**. An unknown load acts **${a} m** from A. The reaction at ${ask === "rb" ? "B" : "A"} is measured as **${num(known)} kN**. What is the load, in kN?`,
+      answerType: "number", answer: P, tolerance: 0.05,
+      given: [{ label: "_react", value: known }, { label: "_span", value: L }, { label: "_a", value: a }],
       explanation: ask === "rb"
-        ? `Moments about A: RB × ${L} = ${P1} × ${x1} + ${P2} × ${x2} = ${P1 * x1 + P2 * x2}, so RB = **${num(rb)} kN**. (Check: RA = ${P1 + P2} − ${num(rb)} = ${num(ra)} kN.)`
-        : `Moments about B: RA × ${L} = ${P1} × ${L - x1} + ${P2} × ${L - x2} = ${P1 * (L - x1) + P2 * (L - x2)}, so RA = **${num(ra)} kN**. (Check: RB = ${P1 + P2} − ${num(ra)} = ${num(rb)} kN.)`,
-      hints: [ask === "rb" ? "Take moments about A so that RA drops out." : "Take moments about B so that RB drops out.", "Add the moments of both loads about that support, then divide by the span.", "Check with RA + RB = total load."],
-      params: { kind: "two", L, x1, x2, P1, P2, ask, ra, rb },
+        ? `Moments about A: RB × ${L} = P × ${a}, so P = \`_react * _span / _a\` = ${num(known)} × ${L} / ${a} = **${num(P)} kN**.`
+        : `Moments about B: RA × ${L} = P × ${L - a} (the load is ${L - a} m from B), so P = ${num(known)} × ${L} / ${L - a} = **${num(P)} kN**.`,
+      hints: [ask === "rb" ? "Take moments about A: RB × span equals the load times its distance from A." : "Take moments about B: RA × span equals the load times its distance from B.", "Rearrange that moment equation for the load."],
+      params: { kind: "find-load", L, a, P, ask, ra, rb, known, dist },
     };
   }
 
@@ -679,6 +705,18 @@ function genBeams(difficulty, rng) {
 
 function verifyBeams(q, ans) {
   const p = q.params;
+  if (p.kind === "self-weight") {
+    const x = toNum(ans);
+    if (!Number.isFinite(x) || !exactDp(x, 1)) return false;
+    const [ra, rb] = p.ask === "ra" ? [x, p.Wt + p.P - x] : [p.Wt + p.P - x, x];
+    return equilibrium([{ x: p.L / 2, P: p.Wt }, { x: p.a, P: p.P }], 0, p.L, ra, rb, p.L);
+  }
+  if (p.kind === "find-load") {
+    const x = toNum(ans);
+    if (!Number.isFinite(x) || !exactDp(x, 1)) return false;
+    const rb = (x * p.a) / p.L, ra = x - rb;
+    return near(p.ask === "rb" ? rb : ra, p.known, 0.05 + 1e-9);
+  }
   if (p.kind === "mid" || p.kind === "offset" || p.kind === "two") {
     const loads = p.kind === "two" ? [{ x: p.x1, P: p.P1 }, { x: p.x2, P: p.P2 }] : [{ x: p.a, P: p.P }];
     const total = loads.reduce((s, l) => s + l.P, 0);
@@ -751,16 +789,17 @@ function genFos(difficulty, rng) {
   }
 
   if (difficulty === "medium") {
-    const kind = rng.pick(["fos-load", "safe-load", "cables"]);
-    if (kind === "fos-load") {
-      const f = rng.pick([1.5, 2, 2.5, 3, 4, 5, 6]), W = 2 * rng.int(3, 50), B = f * W;
+    const kind = rng.pick(["stress-fos", "safe-load", "cables"]);
+    if (kind === "stress-fos") {
+      const f = rng.pick([1.5, 2, 2.5, 3, 4, 5, 6]), sw = 10 * rng.int(4, 40), A = 10 * rng.int(5, 80);
+      const su = f * sw, F = (sw * A) / 1000;
       return {
-        prompt: `A lifting chain breaks under a load of **${B} kN**. The load it is used to carry is **${W} kN**. What is the factor of safety?`,
+        prompt: `A tie rod with a cross-sectional area of **${A} mm²** carries a tensile force of **${num(F)} kN**. The material fails at a stress of **${su} MPa**. What is the factor of safety?`,
         answerType: "number", answer: f, tolerance: 0,
-        given: [{ label: "_breaking", value: B }, { label: "_working", value: W }],
-        explanation: `Factor of safety = failure load ÷ working load: \`_breaking / _working\` = ${B} / ${W} = **${num(f)}**.`,
-        hints: ["The same ratio works for loads: factor of safety = failure load ÷ working load."],
-        params: { kind, f, W, B },
+        given: [{ label: "_force_kn", value: F }, { label: "_area", value: A }, { label: "_failure", value: su }],
+        explanation: `Working stress = \`_force_kn * 1000 / _area\` = ${num(F * 1000)} / ${A} = ${sw} MPa. Factor of safety = failure stress ÷ working stress = ${su} / ${sw} = **${num(f)}**.`,
+        hints: ["Find the working stress first: force in N ÷ area in mm² gives MPa.", "Then factor of safety = failure stress ÷ working stress."],
+        params: { kind, f, F, A, su },
       };
     }
     if (kind === "safe-load") {
@@ -898,7 +937,7 @@ function verifyFos(q, ans) {
     case "fos": return near(p.su / x, p.sw, 1e-9);
     case "working": return near(x * p.f, p.su, 1e-9);
     case "ultimate": return near(x / p.f, p.sw, 1e-9);
-    case "fos-load": return near(p.W * x, p.B, 1e-9);
+    case "stress-fos": return near((p.F * 1000 / p.A) * x, p.su, 1e-9);
     case "safe-load": return exactDp(x, 1) && Math.abs(((x * 1000) / p.A) * p.f - p.su) <= ((0.05 * 1000) / p.A) * p.f + 1e-9;
     case "cables": return Number.isInteger(x) && (x * p.B) / p.W >= p.f - 1e-9 && ((x - 1) * p.B) / p.W < p.f - 1e-9;
     case "check": {

@@ -12,7 +12,7 @@
 1. Upper limit = nominal + upper deviation. Lower limit = nominal + lower deviation (both keep their signs).
 2. Tolerance = upper limit − lower limit = upper deviation − lower deviation.
 3. Bilateral: the band spreads on both sides of nominal (one + and one − deviation). Unilateral: it sits on one side (a deviation of 0 counts as that side).
-4. A part is in spec if lower limit ≤ size ≤ upper limit.
+4. A part is in spec if lower limit ≤ size ≤ upper limit. With deviations, work out both limits first; then the part is in spec, too large (above the upper limit) or too small (below the lower).
 5. Mean (mid) size = (upper + lower) ÷ 2; the equal ± tolerance is half the band.
 6. To rework an oversize shaft to the middle of the band, the diameter drops by measured − mid size, and the depth of cut is half that.
 
@@ -51,7 +51,7 @@ Example: parts ±0.02, ±0.03 and ±0.05 give a worst case of `±0.10` and an RS
 1. Absolute error = |measured − true|. Percentage error = absolute error ÷ true × 100.
 2. Reading uncertainty = ± half the smallest division. Percentage uncertainty = that ÷ the reading × 100.
 3. Zero error or offset = what it reads on a known size − the true size. Corrected size = reading − offset.
-4. Repeated readings: report the mean ± half the range.
+4. Repeated readings: report the mean ± half the range. For two lengths added together, the absolute uncertainties add (each is half a division of its own tool); the percentage uncertainty is the total ± ÷ the total length × 100.
 5. With uncertainty u, the true size is somewhere in corrected size ± u. It is certainly in spec only if that whole range is inside the limits.
 6. A common workshop rule: the instrument's uncertainty should be no more than a tenth of the tolerance band.
 

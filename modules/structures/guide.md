@@ -25,7 +25,7 @@ Example: 300 N at 2 m on one side balances a force F at 1.5 m on the other: `F =
 2. Strain = change in length ÷ original length, in the same unit for both. Multiply by 100 for a percentage.
 3. Young's modulus E = stress ÷ strain. With stress in MPa and E in GPa, remember E × 1000 to get MPa.
 4. Extension ΔL = F × L ÷ (A × E).
-5. A circular bar has area π × d² ÷ 4.
+5. A circular bar has area π × d² ÷ 4. 1 cm² = 100 mm², so convert the area to mm² (and the force to N) before dividing.
 6. For a minimum area, use the allowed stress: A = F ÷ allowed stress. For a limit on both stress and extension, work out the load each allows and take the **smaller**.
 
 Example: 20 kN on 100 mm² is `20000 ÷ 100 = 200` MPa.
@@ -39,7 +39,8 @@ Example: 20 kN on 100 mm² is `20000 ÷ 100 = 200` MPa.
 3. Check by taking moments about B instead.
 4. A UDL acts as w × length at the middle of its length.
 5. Shear at a section = RA − all the downward loads to the left of it (a UDL counts only the part to the left). Check it by working from the right: shear = −(RB − the loads to the right).
-6. If the answer for one reaction comes out negative, the beam would lift off that support: re-check the distances.
+6. A uniform beam's own weight is a load too: it acts at the midpoint. To find an unknown load, write the moment equation with the load as the unknown and solve for it.
+7. If the answer for one reaction comes out negative, the beam would lift off that support: re-check the distances.
 
 Example: a 10 kN load 2 m from A on a 5 m beam gives `RB = 10 × 2 ÷ 5 = 4` kN and `RA = 6` kN.
 
@@ -48,7 +49,7 @@ Example: a 10 kN load 2 m from A on a 5 m beam gives `RB = 10 × 2 ÷ 5 = 4` kN 
 ## Factor of safety
 
 1. Factor of safety (FoS) = failure (ultimate) stress ÷ working stress, or failure load ÷ working load.
-2. Working (allowed) stress = failure stress ÷ FoS, and safe load = working stress × area.
+2. Working (allowed) stress = failure stress ÷ FoS, and safe load = working stress × area. If you are given the load and the area instead, the working stress = force ÷ area first.
 3. If a load is shared by several parts, divide it first.
 4. To pick a section, find the minimum area (load × FoS ÷ failure stress), then take the **smallest** standard section whose area is at least that. The FoS it actually gives is then a little higher than required.
 5. For a number of cables or bolts, round **up**.

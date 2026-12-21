@@ -37,7 +37,7 @@ Example: yellow, violet, red, gold is 47 with two zeros: `4700` Ω = 4.7 kΩ, ±
 ## Voltage dividers
 
 1. R1 is the top resistor (supply to output) and R2 the bottom one (output to 0 V). Vout is across R2.
-2. Vout = Vin × R2 ÷ (R1 + R2). The resistors only need the same unit as each other.
+2. Vout = Vin × R2 ÷ (R1 + R2). The resistors only need the same unit as each other. R1 and R2 are in series, so the supply current is I = Vin ÷ (R1 + R2): use ohms for amps, and kΩ for mA.
 3. The voltages split in the same ratio as the resistances: R1 ÷ R2 = (Vin − Vout) ÷ Vout. Use this to find a missing resistor.
 4. A load across the output is in parallel with R2: combine them first (R2 × RL ÷ (R2 + RL)), then use that in place of R2. The output always drops.
 5. For a sensor (LDR or thermistor), work out Vout for each of its resistances.

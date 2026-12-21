@@ -107,20 +107,21 @@ function genLevers(difficulty, rng) {
   }
 
   if (difficulty === "medium") {
-    const kind = rng.pick(["vr", "efficiency", "mass"]);
-    if (kind === "vr") {
-      const { a, b, h, de } = redraw(() => {
-        const a = rng.int(10, 40), b = rng.int(40, 150), h = rng.int(2, 12);
-        const de = (h * b) / a;
-        return b >= 1.5 * a && !isTie(de, 1) ? { a, b, h, de: rk(de, 1) } : null;
+    const kind = rng.pick(["bar-pivot", "efficiency", "mass"]);
+    if (kind === "bar-pivot") {
+      const { T, a, W, E } = redraw(() => {
+        const T = 10 * rng.int(8, 20), a = 5 * rng.int(2, 12), W = 10 * rng.int(5, 60);
+        const E = (W * a) / (T - a);
+        return T - a > a && exactDp(E, 1) && E >= 5 ? { T, a, W, E: rk(E, 1) } : null;
       });
+      const b = T - a;
       return {
-        prompt: `On a lever, the load is **${a} cm** from the pivot and the effort is applied **${b} cm** from the pivot. When the load rises **${h} cm**, how far does the effort end move, in cm? Round to 1 decimal place.`,
-        answerType: "number", answer: de, tolerance: 0.05,
-        given: [{ label: "_a", value: a }, { label: "_b", value: b }, { label: "_h", value: h }],
-        explanation: `Both ends turn through the same angle, so the distances moved are in the ratio of the arms. Velocity ratio = \`_b / _a\` = ${b} / ${a} = ${num(b / a)}. Effort distance = \`_h * _b / _a\` = ${h} × ${num(b / a)} ≈ **${num(de)} cm**.`,
-        hints: ["Both ends of the lever turn through the same angle, so the distance each end moves is proportional to its distance from the pivot.", "Velocity ratio = effort arm ÷ load arm. Multiply the load's rise by it."],
-        params: { kind, a, b, h, de },
+        prompt: `A straight bar **${T} cm** long is used as a lever. A load of **${W} N** hangs from one end, and the pivot is placed **${a} cm** from that end. The effort pushes down at the other end of the bar. Ignore friction and the weight of the bar. What effort just balances the load, in N? Give the answer to 1 decimal place if needed.`,
+        answerType: "number", answer: E, tolerance: 0.05,
+        given: [{ label: "_len", value: T }, { label: "_a", value: a }, { label: "_load", value: W }],
+        explanation: `The effort arm is the rest of the bar: ${T} − ${a} = ${b} cm. Moments about the pivot: E × ${b} = ${W} × ${a}, so E = \`_load * _a / (_len - _a)\` = ${W * a} / ${b} = **${num(E)} N**.`,
+        hints: ["Only one end carries the load; the effort arm is the rest of the bar's length beyond the pivot.", "Then balance moments: effort × effort arm = load × load arm. The cm can stay as cm."],
+        params: { kind, T, a, W, E },
       };
     }
     if (kind === "efficiency") {
@@ -251,7 +252,7 @@ function verifyLevers(q, ans) {
       const c = mid === "Pivot" ? 1 : mid === "Load" ? 2 : mid === "Effort" ? 3 : 0;
       return ans === `Class ${c}`;
     }
-    case "vr": return exactDp(x, 1) && Math.abs(x * p.a - p.h * p.b) <= 0.05 * p.a + 1e-9;
+    case "bar-pivot": return exactDp(x, 1) && Math.abs(x * (p.T - p.a) - p.W * p.a) <= 0.05 * (p.T - p.a) + 1e-9;
     case "efficiency": return exactDp(x, 1) && Math.abs((x / 100) * p.VR * p.E - p.L) <= (0.05 / 100) * p.VR * p.E + 1e-9;
     case "mass": return exactDp(x, 1) && Math.abs(x * p.b - p.m * 10 * p.a) <= 0.05 * p.b + 1e-9;
     case "real": return exactDp(x, 1) && Math.abs(x * (p.eta / 100) * p.b - p.L * p.a) <= 0.05 * (p.eta / 100) * p.b + 1e-9;
@@ -627,7 +628,7 @@ function genPulleys(difficulty, rng) {
   }
 
   if (difficulty === "hard") {
-    const kind = rng.pick(["system", "belt-speed"]);
+    const kind = rng.pick(["system", "belt-chain"]);
     if (kind === "system") {
       const v = redraw(() => {
         const m = 5 * rng.int(4, 60), n = rng.int(2, 6), E = 5 * rng.int(4, 100), hh = rng.int(1, 8);
@@ -651,21 +652,23 @@ function genPulleys(difficulty, rng) {
       };
     }
     const v = redraw(() => {
-      const N1 = rng.pick(MOTOR_RPM), D1 = rng.pick(PULLEY_D), D2 = rng.pick(PULLEY_D);
-      const N2 = (N1 * D1) / D2, vb = (Math.PI * D1 * N1) / 60000;
-      return D1 !== D2 && Number.isInteger(N2) && !isTie(vb, 2) ? { N1, D1, D2, N2, vb: rk(vb, 2) } : null;
+      const N1 = rng.pick(MOTOR_RPM), D1 = rng.pick(PULLEY_D), D2 = rng.pick(PULLEY_D), D3 = rng.pick(PULLEY_D), D4 = rng.pick(PULLEY_D);
+      const N2 = (N1 * D1) / D2, N3 = (N2 * D3) / D4;
+      const ratio = (D2 * D4) / (D1 * D3);
+      return D1 !== D2 && D3 !== D4 && Number.isInteger(N2) && Number.isInteger(N3) && !isTie(ratio, 2) ? { N1, D1, D2, D3, D4, N2, N3, ratio: rk(ratio, 2) } : null;
     });
-    const { N1, D1, D2, N2, vb } = v;
+    const { N1, D1, D2, D3, D4, N2, N3, ratio } = v;
     return {
-      prompt: `A belt drive has a **${D1} mm** driver pulley turning at **${N1} rpm** and a **${D2} mm** driven pulley. The belt does not slip.`,
+      prompt: `A two-stage belt drive: a **${D1} mm** pulley on the motor shaft (**${N1} rpm**) drives a **${D2} mm** pulley on a countershaft. A **${D3} mm** pulley on the same countershaft drives a **${D4} mm** pulley on the machine. No belt slips.`,
       answerType: "multi",
-      given: [{ label: "_n1", value: N1 }, { label: "_d1", value: D1 }, { label: "_d2", value: D2 }],
+      given: [{ label: "_n1", value: N1 }, { label: "_d1", value: D1 }, { label: "_d2", value: D2 }, { label: "_d3", value: D3 }, { label: "_d4", value: D4 }],
       parts: [
-        partNum("speed", "Driven speed", "Speed of the driven pulley, in rpm", N2, 0, "Diameter × rpm is the same for both pulleys."),
-        partNum("belt", "Belt speed", "Linear speed of the belt, in m/s (2 decimal places)", vb, 0.005, "Each turn moves the belt one circumference, π × D. Use D in metres and turns per second (rpm ÷ 60)."),
+        partNum("counter", "Countershaft", "Speed of the countershaft, in rpm", N2, 0, "The first belt: diameter × rpm is the same on both of its pulleys."),
+        partNum("speed", "Machine speed", "Speed of the machine shaft, in rpm", N3, 0, "The two pulleys on the countershaft turn together, so start the second belt from the countershaft's speed."),
+        partNum("ratio", "Overall ratio", "Overall speed ratio (motor rpm ÷ machine rpm), 2 decimal places", ratio, 0.005, "Divide the motor speed by the machine speed you found."),
       ],
-      explanation: `Driven speed = \`_n1 * _d1 / _d2\` = ${N1} × ${D1} / ${D2} = **${N2} rpm**.\n\nBelt speed = π × D × N ÷ 60 with D in m: \`pi * _d1 / 1000 * _n1 / 60\` = π × ${num(D1 / 1000)} × ${N1} / 60 ≈ **${num(vb)} m/s**. (The driven pulley gives the same: π × ${num(D2 / 1000)} × ${N2} / 60.)`,
-      params: { kind, N1, D1, D2, N2, vb },
+      explanation: `Countershaft: \`_n1 * _d1 / _d2\` = ${N1} × ${D1} / ${D2} = **${N2} rpm**.\n\nMachine shaft: ${N2} × ${D3} / ${D4} = **${N3} rpm**.\n\nOverall ratio = ${N1} / ${N3} ≈ **${num(ratio)}** (the same as ${D2} × ${D4} ÷ (${D1} × ${D3})).`,
+      params: { kind, N1, D1, D2, D3, D4, N2, N3, ratio },
     };
   }
 
@@ -737,16 +740,19 @@ function verifyPulleys(q, ans) {
       const effOk = exactDp(eff, 1) && Math.abs(eff - ((p.m * 10 * p.h) / (p.E * rope)) * 100) <= 0.05 + 1e-9;
       return maOk && ropeOk && effOk;
     }
-    case "belt-speed":
+    case "belt-chain": {
+      // Overall: each belt keeps diameter × rpm; the ratio from the diameters alone.
+      const c = toNum(ans.counter), m = toNum(ans.speed), r = toNum(ans.ratio);
+      const cOk = near(c * p.D2, p.N1 * p.D1, 1e-6), mOk = near(m * p.D4, c * p.D3, 1e-6);
+      const rOk = exactDp(r, 2) && near(r, (p.D2 * p.D4) / (p.D1 * p.D3), 0.005 + 1e-9);
+      return cOk && mOk && rOk;
+    }
     case "belt-design": {
       // Belt speed checked at the driven pulley (same belt, other pulley).
-      const s = p.kind === "belt-speed" ? toNum(ans.speed) : p.N2;
-      const d2 = p.kind === "belt-speed" ? p.D2 : toNum(ans.d2);
-      const b = toNum(ans.belt);
-      const sOk = near(s * d2, p.N1 * p.D1, 1e-6);
-      const vb = (Math.PI * (d2 / 1000) * s) / 60;
+      const d2 = toNum(ans.d2), b = toNum(ans.belt);
+      const sOk = near(p.N2 * d2, p.N1 * p.D1, 1e-6);
+      const vb = (Math.PI * (d2 / 1000) * p.N2) / 60;
       const bOk = exactDp(b, 2) && near(b, vb, 0.005 + 1e-9);
-      if (p.kind === "belt-speed") return sOk && bOk;
       return isInt(d2) && sOk && bOk && ans.ok === (vb <= p.Vmax ? "Yes" : "No");
     }
     case "min-ropes": {

@@ -285,17 +285,18 @@ function genDividers(difficulty, rng) {
   if (difficulty === "medium") {
     const kind = rng.pick(["find-r2", "find-r1", "mixed"]);
     if (kind === "mixed") {
-      const { vin, r1, r2, vo } = redraw(() => {
+      const { vin, r1, r2, I } = redraw(() => {
         const vin = rng.pick([5, 9, 12, 15]), r1 = rng.pick(E12ALL.filter((x) => x >= 100 && x <= 8200)), r2 = e12k(rng, 0, 1);
         const vo = (vin * r2 * 1000) / (r1 + r2 * 1000);
-        return vo / vin > 0.08 && vo / vin < 0.92 && !isTie(vo, 2) ? { vin, r1, r2, vo: rk(vo, 2) } : null;
+        const I = (vin / (r1 + r2 * 1000)) * 1000; // mA
+        return vo / vin > 0.08 && vo / vin < 0.92 && I >= 0.05 && !isTie(I, 2) ? { vin, r1, r2, I: rk(I, 2) } : null;
       });
       return {
-        prompt: `A voltage divider runs from a **${vin} V** supply. ${SETUP}: R1 = **${num(r1)} Ω**, R2 = **${kohm(r2)}**. What is the output voltage Vout (across R2), in V? Round to 2 decimal places.`,
-        answerType: "number", answer: vo, tolerance: 0.005,
+        prompt: `A voltage divider runs from a **${vin} V** supply. ${SETUP}: R1 = **${num(r1)} Ω**, R2 = **${kohm(r2)}**. What current does the supply deliver to the divider (the output is unloaded), in mA? Round to 2 decimal places.`,
+        answerType: "number", answer: I, tolerance: 0.005,
         given: [{ label: "_vin", value: vin }, { label: "_r1_ohm", value: r1 }, { label: "_r2_kohm", value: r2 }],
-        explanation: `Put both in ohms: R2 = ${num(r2)} × 1000 = ${num(r2 * 1000)} Ω. Vout = \`_vin * _r2_kohm * 1000 / (_r1_ohm + _r2_kohm * 1000)\` = ${vin} × ${num(r2 * 1000)} ÷ ${num(r1 + r2 * 1000)} ≈ **${num(vo)} V**.`,
-        hints: ["The two resistors are in different units: convert kΩ to Ω (× 1000) first.", "Then Vout = Vin × R2 ÷ (R1 + R2)."],
+        explanation: `Put both in ohms: R2 = ${num(r2)} × 1000 = ${num(r2 * 1000)} Ω. The two resistors are in series, so I = Vin ÷ (R1 + R2) = \`_vin / (_r1_ohm + _r2_kohm * 1000)\` = ${vin} ÷ ${num(r1 + r2 * 1000)} A. In mA (× 1000): ≈ **${num(I)} mA**.`,
+        hints: ["The two resistors are in different units: convert kΩ to Ω (× 1000) first.", "They are in series, so the same current flows through both: I = Vin ÷ (R1 + R2), in A. × 1000 for mA."],
         params: { kind, vin, r1, r2 },
       };
     }
@@ -950,7 +951,7 @@ function verifyDividers(q, ans) {
   switch (p.kind) {
     case "vout": { const I = p.vin / (p.r1 + p.r2); return roundsTo(x, I * p.r2, 2); }
     case "vr1": { const I = p.vin / (p.r1 + p.r2); return roundsTo(x, I * p.r1, 2); }
-    case "mixed": { const I = p.vin / (p.r1 / 1000 + p.r2); return roundsTo(x, I * p.r2, 2); }
+    case "mixed": { const v2 = (p.vin * p.r2 * 1000) / (p.r1 + p.r2 * 1000); return roundsTo(x, v2 / p.r2, 2); } // V across R2 ÷ R2 in kΩ = mA
     case "find-r2": return brackets((r2) => (p.vin * r2) / (p.known + r2), x, 2, p.vout);
     case "find-r1": return brackets((r1) => (p.vin * p.known) / (r1 + p.known), x, 2, p.vout);
     case "e12": {

@@ -14,7 +14,7 @@
 2. MA = load ÷ effort. VR = effort distance ÷ load distance (the arms, or the distances the two ends move).
 3. With an efficiency: real effort = ideal effort ÷ efficiency.
 4. Lever class depends on what is in the middle: pivot (class 1), load (class 2) or effort (class 3).
-5. Levers in series (a compound lever) multiply their MAs.
+5. Levers in series (a compound lever) multiply their MAs. When the whole bar's length is given, the effort arm is the length minus the load arm.
 6. To find the shortest arm for a limited effort, solve for the arm, then round **up**: a shorter arm would need too much effort.
 
 Example: a 600 N load 0.2 m from the pivot, effort 1.2 m away: `E = 600 × 0.2 ÷ 1.2 = 100` N.
@@ -41,6 +41,7 @@ Example: a 20-tooth gear at 1500 rpm drives a 60-tooth gear: `1500 × 20 ÷ 60 =
 3. Efficiency = MA ÷ VR = (load × height) ÷ (effort × rope pulled).
 4. A belt moves at one speed over both pulleys, so diameter × rpm is the same for both.
 5. Belt speed = π × D × rpm ÷ 60, with D in metres, gives m/s.
+   In a two-stage drive, two pulleys on one shaft turn at the same rpm: work stage by stage. The overall ratio = (D2 × D4) ÷ (D1 × D3), or input rpm ÷ output rpm.
 6. For the fewest rope sections with a limited effort, solve for the number, then round **up**.
 
 Example: 4 supporting sections, 800 N load: `effort = 800 ÷ 4 = 200` N, and raising it 1 m pulls 4 m of rope.

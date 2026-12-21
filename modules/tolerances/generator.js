@@ -101,7 +101,7 @@ function genLimits(d, rng) {
   }
 
   if (d === "medium") {
-    const kind = rng.pick(["asym", "type", "mean"]);
+    const kind = rng.pick(["asym", "dev-check", "mean"]);
     const what = rng.pick(ITEMS);
     if (kind === "asym") {
       const { N, es, ei } = redraw(() => {
@@ -122,19 +122,21 @@ function genLimits(d, rng) {
         params: { kind, N, es, ei },
       };
     }
-    if (kind === "type") {
-      const bi = rng.pick([true, false]);
-      const { N, es, ei } = redraw(() => {
-        const N = rng.pick(NOMS), es = 5 * rng.int(-8, 10), T = rng.pick(BANDS), ei = es - T;
-        return (es > 0 && ei < 0) === bi ? { N, es, ei } : null;
+    if (kind === "dev-check") {
+      const verdict = rng.pick(["In spec", "Out of spec: too large", "Out of spec: too small"]);
+      const { N, es, ei, m } = redraw(() => {
+        const N = rng.pick(NOMS), es = 5 * rng.int(-4, 8), T = rng.pick(BANDS), ei = es - T;
+        const m = verdict === "In spec" ? N + ei + rng.int(1, T - 1) : verdict === "Out of spec: too large" ? N + es + rng.int(2, 25) : N + ei - rng.int(2, 25);
+        return { N, es, ei, m };
       });
-      const choices = rng.shuffle(["Unilateral", "Bilateral"]);
+      const choices = rng.shuffle(["In spec", "Out of spec: too large", "Out of spec: too small"]);
       return {
-        prompt: `A ${what} is drawn as **${sizeDev(N, es, ei)}** (nominal size, then the upper and lower deviations). Is this a unilateral or a bilateral tolerance?`,
-        answerType: "choice", answer: bi ? "Bilateral" : "Unilateral", choices,
-        explanation: `The limits are ${mm(N + ei)} mm and ${mm(N + es)} mm. ${bi ? `The nominal size ${nomTxt(N)} mm lies between them: the band spreads on both sides of it, so the tolerance is **bilateral**.` : `The whole band lies on one side of the nominal size ${nomTxt(N)} mm${es === 0 || ei === 0 ? " (one deviation is zero)" : ""}, so the tolerance is **unilateral**.`}`,
-        hints: ["Look at the signs of the two deviations.", "Bilateral: the band spreads on both sides of the nominal size. Unilateral: the band sits on one side only (a deviation of 0 counts as that side)."],
-        params: { kind, N, es, ei },
+        prompt: `A ${what} is drawn as **${sizeDev(N, es, ei)}** (nominal size, then the upper and lower deviations). One is measured at **${mm(m)} mm**. Is it in spec? (A size exactly on a limit counts as in spec.)`,
+        answerType: "choice", answer: verdict, choices,
+        given: [{ label: "_nominal", value: v(N) }, { label: "_upper_dev", value: v(es) }, { label: "_lower_dev", value: v(ei) }, { label: "_measured", value: v(m) }],
+        explanation: `Limits: upper = \`_nominal + _upper_dev\` = ${mm(N + es)} mm, lower = \`_nominal + _lower_dev\` = ${mm(N + ei)} mm. ${mm(m)} mm is ${verdict === "In spec" ? "between them" : verdict.endsWith("large") ? "above the upper limit" : "below the lower limit"}, so it is **${verdict === "In spec" ? "in spec" : "out of spec (" + verdict.slice(13) + ")"}**.`,
+        hints: ["Add each deviation to the nominal size, keeping its sign, to get the two limits.", "Compare the measured size with both limits: inside, above the upper, or below the lower."],
+        params: { kind, N, es, ei, m },
       };
     }
     const { L, T } = redraw(() => {
@@ -257,9 +259,9 @@ function verifyLimits(q, ans) {
       const U = toUm(ans.upper), L = toUm(ans.lower), b = toUm(ans.band);
       return U - p.es === p.N && L - p.ei === p.N && U - b === L;
     }
-    case "type": {
+    case "dev-check": {
       const U = p.N + p.es, L = p.N + p.ei;
-      return ans === (L < p.N && p.N < U ? "Bilateral" : "Unilateral");
+      return ans === (p.m > U ? "Out of spec: too large" : p.m < L ? "Out of spec: too small" : "In spec");
     }
     case "mean": {
       const m = toUm(ans.mean), t = toUm(ans.pm);
@@ -834,24 +836,25 @@ function genMeasure(d, rng) {
     const kind = rng.pick(["pctunc", "repeat"]);
     if (kind === "pctunc") {
       const r0 = redraw(() => {
-        const [tool, r] = rng.pick(HALF_TOOLS.slice(1));
-        const R = 1000 * rng.int(1, 30) + r * rng.int(0, Math.floor(999 / r));
-        if (R < 1000) return null;
-        const pct = (r / 2 / R) * 100;
-        return !isHalfStep(pct, 3, 1e-6) && pct >= 0.005 ? { tool, r, R, pct } : null;
+        const [t1, r1] = rng.pick(HALF_TOOLS), [t2, r2] = rng.pick(HALF_TOOLS.slice(1));
+        const R1 = 1000 * rng.int(5, 40) + r1 * rng.int(0, Math.floor(999 / r1)), R2 = 1000 * rng.int(1, 20) + r2 * rng.int(0, Math.floor(999 / r2));
+        if (t1 === t2 || R1 + R2 > 70000) return null;
+        const pct = ((r1 / 2 + r2 / 2) / (R1 + R2)) * 100;
+        return !isHalfStep(pct, 3, 1e-6) && pct >= 0.005 ? { t1, r1, t2, r2, R1, R2, pct } : null;
       });
-      const { tool, r, R, pct } = r0;
-      const ans = Math.round(pct * 1000) / 1000;
+      const { t1, r1, t2, r2, R1, R2, pct } = r0;
+      const ans = Math.round(pct * 1000) / 1000, tot = R1 + R2, u = r1 / 2 + r2 / 2;
       return {
-        prompt: `A wire is measured with a ${tool} that reads to **${mm(r)} mm**, giving **${mm(R)} mm**. Take the uncertainty as half a division.`,
+        prompt: `Two bars are placed end to end. Bar A is measured with a ${t1} that reads to **${mm(r1)} mm**, giving **${mm(R1)} mm**. Bar B is measured with a ${t2} that reads to **${mm(r2)} mm**, giving **${mm(R2)} mm**. Take each uncertainty as half a division of its own tool, and add the uncertainties of the two bars.`,
         answerType: "multi",
-        given: [{ label: "_reading", value: v(R) }, { label: "_resolution", value: v(r) }],
+        given: [{ label: "_len_a", value: v(R1) }, { label: "_res_a", value: v(r1) }, { label: "_len_b", value: v(R2) }, { label: "_res_b", value: v(r2) }],
         parts: [
-          partNum("abs", "Uncertainty", "Absolute uncertainty (the ± value), in mm to 3 decimal places", r / 2, "Half a division = resolution ÷ 2."),
-          { id: "pct", label: "% uncertainty", ask: "Percentage uncertainty, to 3 decimal places (without the % sign)", answerType: "number", answer: ans, tolerance: 0.0005, hint: "Divide the absolute uncertainty by the reading, then × 100." },
+          partNum("total", "Total length", "Total length of the two bars, in mm to 3 decimal places", tot, "Add the two readings."),
+          partNum("abs", "Uncertainty", "Absolute uncertainty of the total (the ± value), in mm to 3 decimal places", u, "Each bar has its own half-division uncertainty; for a total they add."),
+          { id: "pct", label: "% uncertainty", ask: "Percentage uncertainty of the total, to 3 decimal places (without the % sign)", answerType: "number", answer: ans, tolerance: 0.0005, hint: "Divide the total's absolute uncertainty by the total length, then × 100." },
         ],
-        explanation: `Absolute uncertainty = \`_resolution / 2\` = **± ${mm(r / 2)} mm**.\n\nPercentage uncertainty = \`_resolution / 2 / _reading * 100\` = ${mm(r / 2)} ÷ ${mm(R)} × 100 ≈ **${fmtNum(ans, 3)} %**. A small part measured with a coarse tool gives a large percentage uncertainty.`,
-        params: { kind, r, R },
+        explanation: `Total length = \`_len_a + _len_b\` = ${mm(R1)} + ${mm(R2)} = **${mm(tot)} mm**.\n\nUncertainties add: \`_res_a / 2 + _res_b / 2\` = ${mm(r1 / 2)} + ${mm(r2 / 2)} = **± ${mm(u)} mm**.\n\nPercentage uncertainty = ${mm(u)} ÷ ${mm(tot)} × 100 ≈ **${fmtNum(ans, 3)} %**.`,
+        params: { kind, r1, r2, R1, R2 },
       };
     }
     const r0 = redraw(() => {
@@ -949,8 +952,8 @@ function verifyMeasure(q, ans) {
       return p.G + off === p.Gr && size + off === p.R;
     }
     case "pctunc": {
-      const a = toUm(ans.abs), x = toNum(ans.pct);
-      return 2 * a === p.r && exactDp(x, 3) && Math.abs((x / 100) * p.R - p.r / 2) <= (0.0005 / 100) * p.R + 1e-9;
+      const t = toUm(ans.total), a = toUm(ans.abs), x = toNum(ans.pct);
+      return t === p.R1 + p.R2 && 2 * a === p.r1 + p.r2 && exactDp(x, 3) && Math.abs((x / 100) * t - a) <= (0.0005 / 100) * t + 1e-9;
     }
     case "repeat": {
       const mean = toUm(ans.mean), pm = toUm(ans.pm);

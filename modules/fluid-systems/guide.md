@@ -41,7 +41,7 @@ Example: 100 bar on a 50 mm bore gives `10 * pi * 50^2 / 4 = 19635` N, about 19.
 3. Efficiency = output ÷ input. So input = output ÷ efficiency, which is always bigger.
 4. Efficiencies in a chain multiply: overall = motor efficiency × pump efficiency.
 5. Energy in kWh = input power in kW × hours. Cost = kWh × price per kWh.
-6. Working back from a motor: available hydraulic power = motor power × efficiency, then Q = P ÷ (ρgH).
+6. Working back from a motor: available hydraulic power = motor power × efficiency, then Q = P ÷ (ρgH). The same rearrangement finds the flow from a given power and head: Q = P ÷ (ρgH) in m³/s, × 1000 for L/s.
 7. Payback = extra purchase price ÷ yearly saving.
 
 Example: 20 L/s up 15 m gives `9.81 * 20 * 15 = 2943` W. At 70% efficiency the pump takes in 2943 ÷ 0.7 = 4204 W.
