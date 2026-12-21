@@ -36,7 +36,9 @@ Example: 60% chance of +10%, 40% chance of −5%: 0.6 × 10 + 0.4 × (−5) = 4%
 | Inventory days | inventory ÷ cost of sales × 365 | lower |
 | ROCE | operating profit ÷ capital employed × 100 | higher |
 
-**Hard.** Gross margin unchanged but net margin moved → overheads changed relative to sales. Both moved by the same points → cost of sales or selling prices changed.
+**Hard.** Work both liquidity ratios out from the balance sheet (the acid test leaves inventory out), then compare each with last year: both up is better, both down is worse, and if they move in opposite directions the stock level is usually the reason.
+
+**Expert.** Gross margin unchanged but net margin moved → overheads changed relative to sales. Both moved by the same points → cost of sales or selling prices changed.
 
 ## Investment appraisal
 

@@ -50,7 +50,7 @@ Example: bought equipment for $1,200, paying $500 now and owing the rest to the 
 - **Business entity:** the owner's personal spending is drawings, and the owner paying a business bill personally is extra capital.
 - **Materiality:** tiny amounts need not be treated precisely (a cheap stapler is simply expensed).
 
-For a mistake, ask what the firm should have done instead; the rule that says so is the concept broken.
+At Medium the concept is not named: decide which concept applies, then choose the treatment it requires. At Hard there are two mistakes: for a mistake, ask what the firm should have done instead; the rule that says so is the concept broken. Take them one at a time.
 
 ## Classifying items
 
@@ -66,3 +66,5 @@ For a mistake, ask what the firm should have done instead; the rule that says so
 4. Check: change in assets = change in liabilities + change in equity.
 
 **Expert.** Opening assets = opening liabilities + opening equity. Apply each transaction's effect in turn, and check the closing totals still balance.
+
+**Medium.** You get opening totals and one transaction. Equity (or assets) afterwards = the opening figure ± the transaction's effect on that total. Derive the missing opening total from Assets = Liabilities + Equity first.

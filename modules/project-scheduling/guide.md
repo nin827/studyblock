@@ -28,6 +28,8 @@ Example: routes of 12, 15 and 9 days give a 15-day project.
 
 Example: a route with 3 days of float can absorb a 2-day delay with no change, but a 5-day delay costs 2 days.
 
+**Easy** uses the formula directly (LS − ES, or LF − EF); **Medium** needs the whole network (forward and backward pass) or a delay compared with the float.
+
 **Watch out:** crashing a non-critical activity wastes money.
 
 ## Working-day dates
@@ -38,6 +40,8 @@ Example: a route with 3 days of float can absorb a 2-day delay with no change, b
 4. For a deadline, count backwards: the deadline is the last day of the activity.
 5. A following task starts on the first working day after the previous one finishes. With two tasks feeding one, wait for the later finish.
 
+At Medium you may also be asked for the latest start before a deadline with no holidays: count back *n − 1* working days from the deadline.
+
 Example: 5 working days from Monday end on Friday of the same week; 6 end on the next Monday.
 
 ## Earned value
@@ -46,6 +50,7 @@ Example: 5 working days from Monday end on Friday of the same week; 6 end on the
 2. CV = EV − AC and SV = EV − PV. Positive is good: under budget, ahead of schedule.
 3. CPI = EV ÷ AC and SPI = EV ÷ PV. Above 1 is good.
 4. EAC = BAC ÷ CPI: the forecast final cost if cost efficiency stays the same. VAC = BAC − EAC. ETC = EAC − AC.
+5. If the question says the rest of the work will cost exactly its budget, EAC = AC + (BAC − EV).
 5. From percentages: EV = BAC × % done, PV = BAC × % planned.
 
 Example: EV 45000 and AC 50000 give CV −5000 (over budget) and CPI 0.9.

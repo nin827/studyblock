@@ -13,6 +13,8 @@
 3. **Place:** how it reaches customers: shops, websites, wholesalers, vending machines, delivery and warehouses.
 4. **Promotion:** how customers hear about it and are persuaded: adverts, influencers, sponsorship, free samples, newsletters, sales offers such as "buy one, get one free".
 
+**Hard.** Two of the three decisions are the tricky ones: a cheaper basic version is still **Product** (not Price), money-off coupons and "refer a friend" schemes are **Promotion**, and a "pay later" option is **Price**.
+
 **Watch out:** a "buy one, get one free" offer is a sales promotion, so it is Promotion, even though it changes what people pay. A logo on a team's shirts is sponsorship, also Promotion.
 
 ## Ansoff matrix
@@ -27,6 +29,8 @@
 | **New product** | Product development | Diversification |
 
 Risk grows with each new thing: market penetration is the safest, product and market development are in the middle, and diversification is the riskiest.
+
+**Medium.** Four plans are listed, one per box. Work out each plan's product (existing or new) and market (existing or new), then pick the one that is the named strategy.
 
 ## Boston matrix
 
@@ -67,6 +71,10 @@ Usual actions: build question marks, hold stars, harvest cash cows (use their ca
 Markup = profit per unit ÷ cost × 100; margin = profit per unit ÷ price × 100.
 
 **Expert.** Contribution = (price − variable cost) × units. When fixed costs are the same in both plans, the plan with the bigger total contribution earns the bigger profit.
+
+**Medium.** Either a cost-plus price, or a situation that you match to a strategy, its price level and its aim (no clue words are given: ask what the firm most wants).
+
+**Hard.** Margins are measured on the **price**, markups on the **cost**. If a margin of M% is wanted, the cost is (100 − M)% of the price, so price = cost ÷ (1 − M ÷ 100). In a sale, take the discount off the normal price first, then work out the margin on the sale price.
 
 ## Market segmentation
 

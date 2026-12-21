@@ -283,23 +283,33 @@ function genConcepts(diff, rng) {
       params: { diff, kind: "concept", idx },
     };
   }
-  const cands = [];
-  for (const c of CONCEPTS) for (const t of [s.right, ...s.wrong]) cands.push([c, t]);
   if (diff === "medium") {
+    // The concept is not named or asked for: apply it to choose the treatment.
+    const others = [...new Set(SCEN.filter((x) => x.c === s.c && x.right !== s.right).map((x) => x.right))];
+    const pool = [...new Set([...s.wrong, rng.pick(others)])];
     return {
-      prompt: `${s.sit(firm, a)} Which **accounting concept** applies, and how should ${firm} treat it?`,
-      ...segChoice(["Concept", "Treatment"], [concept, s.right], cands, rng, diff),
+      prompt: `${s.sit(firm, a)} How should ${firm} record or treat this?`,
+      ...plainChoice(s.right, pool, rng),
       explanation: `The concept is **${concept.toLowerCase()}**, so: **${s.right.toLowerCase()}**.`,
       hints: CONCEPT_HINTS,
       params: { diff, kind: "concepttreat", idx },
     };
   }
+  // Hard: two mistakes in one set of accounts, from different concepts; name what each one breaks
+  // and the correct treatment of each.
+  let idx2;
+  do idx2 = rng.int(0, SCEN.length - 1); while (SCEN[idx2].c === s.c);
+  const s2 = SCEN[idx2];
+  const a2 = amountFor(rng);
+  const concept2 = CONCEPTS[s2.c];
+  const cands = [];
+  for (const c1 of CONCEPTS) for (const t1 of [s.right, ...s.wrong]) for (const c2 of CONCEPTS) for (const t2 of [s2.right, ...s2.wrong]) cands.push([c1, t1, c2, t2]);
   return {
-    prompt: `${s.mistake(firm, a)} Which **accounting concept** does this break, and what is the correct treatment?`,
-    ...segChoice(["Concept broken", "Correct treatment"], [concept, s.right], cands, rng, diff),
-    explanation: `This breaks **${concept.toLowerCase()}**. The correct treatment: **${s.right.toLowerCase()}**.`,
-    hints: [...CONCEPT_HINTS, "First ask what the firm did wrong, then which rule tells it what to do instead."],
-    params: { diff, kind: "conceptfix", idx },
+    prompt: `An accountant finds two mistakes in ${firm}'s accounts.\n\n1. ${s.mistake(firm, a)}\n2. ${s2.mistake(firm, a2)}\n\nFor each mistake, which **accounting concept** does it break, and what is the correct treatment?`,
+    ...segChoice(["Mistake 1 breaks", "Fix for 1", "Mistake 2 breaks", "Fix for 2"], [concept, s.right, concept2, s2.right], cands, rng, diff),
+    explanation: `1. This breaks **${concept.toLowerCase()}**: **${s.right.toLowerCase()}**.\n2. This breaks **${concept2.toLowerCase()}**: **${s2.right.toLowerCase()}**.`,
+    hints: [...CONCEPT_HINTS, "Take the mistakes one at a time: ask what the firm did wrong, then which rule tells it what to do instead."],
+    params: { diff, kind: "conceptfix2", idx, idx2 },
   };
 }
 
@@ -405,6 +415,28 @@ const amt = (d, a) => (d > 0 ? `↑ ${money(a)}` : d < 0 ? `↓ ${money(a)}` : S
 
 function genEquation(diff, rng) {
   const firm = rng.pick(FIRMS);
+  if (diff === "medium") {
+    // From opening totals, one transaction: find a total after it (two steps).
+    const ask = rng.pick(["assets", "equity"]);
+    const col = ask === "assets" ? 0 : 2;
+    const t = rng.pick(TX.filter((x) => x.lvl === 1 && EQ_EFFECT[x.id][col] !== 0));
+    const a = amountFor(rng);
+    const L0 = rng.int(4, 40) * 100, E0 = rng.int(4, 40) * 100;
+    const open = ask === "assets" ? `liabilities of **${money(L0)}** and equity of **${money(E0)}**` : `assets of **${money(L0 + E0)}** and liabilities of **${money(L0)}**`;
+    const base = ask === "assets" ? L0 + E0 : E0;
+    const ans = base + EQ_EFFECT[t.id][col] * a;
+    if (ans <= 0) return genEquation(diff, rng);
+    return {
+      prompt: `${firm} has ${open}. It then ${t.text(a)}. What are its total **${ask}** afterwards? (Assets = Liabilities + Equity; number only)`,
+      answerType: "number", answer: ans, tolerance: 0,
+      explanation: ask === "assets"
+        ? `Opening assets = ${money(L0)} + ${money(E0)} = ${money(L0 + E0)}. The transaction ${EQ_EFFECT[t.id][0] > 0 ? "adds" : "takes away"} ${money(a)}: **${money(ans)}**.`
+        : `Opening equity = ${money(L0 + E0)} − ${money(L0)} = ${money(E0)}. The transaction ${EQ_EFFECT[t.id][2] > 0 ? "adds" : "takes away"} ${money(a)} of equity: **${money(ans)}**.`,
+      hints: EQ_HINTS.slice(0, 2).concat(["Work out the opening total you are missing from Assets = Liabilities + Equity first."]),
+      given: ask === "assets" ? [{ label: "_liab", value: L0 }, { label: "_equity", value: E0 }] : [{ label: "_assets", value: L0 + E0 }, { label: "_liab", value: L0 }],
+      params: { diff, kind: "eqnum", tx: t.id, amount: a, ask, L0, E0 },
+    };
+  }
   if (diff !== "expert") {
     const t = rng.pick(TX.filter((x) => x.lvl === LVL[diff]));
     const a = amountFor(rng);
@@ -696,8 +728,8 @@ function expected(p) {
   switch (p.kind) {
     case "de": { const e = vEntry(p.tx); return e ? [e.dr, e.cr] : null; }
     case "concept": return [V_CONCEPT[p.idx]];
-    case "concepttreat":
-    case "conceptfix": return SCEN[p.idx] ? [V_CONCEPT[p.idx], SCEN[p.idx].right] : null;
+    case "concepttreat": return SCEN[p.idx] ? [SCEN[p.idx].right] : null;
+    case "conceptfix2": return SCEN[p.idx] && SCEN[p.idx2] && V_CONCEPT[p.idx] !== V_CONCEPT[p.idx2] ? [V_CONCEPT[p.idx], SCEN[p.idx].right, V_CONCEPT[p.idx2], SCEN[p.idx2].right] : null;
     case "element": {
       const c = vCategory(p.i);
       if (!c) return null;
@@ -832,6 +864,13 @@ export function verify(question, answer) {
       if (pt.answerType === "choice") return Array.isArray(pt.choices) && pt.choices.filter((c) => c === exp[pt.id]).length === 1 && answer[pt.id] === exp[pt.id];
       return numEq(answer[pt.id], exp[pt.id]);
     });
+  }
+  if (question.answerType === "number" && p.kind === "eqnum") {
+    const d = vTotals(p.tx);
+    if (!d || !(p.amount > 0)) return false;
+    const base = p.ask === "assets" ? p.L0 + p.E0 : (p.L0 + p.E0) - p.L0;
+    const want = base + d[p.ask === "assets" ? 0 : 2] * p.amount;
+    return want > 0 && numEq(answer, want);
   }
   if (question.answerType === "choice") {
     const want = expected(p);

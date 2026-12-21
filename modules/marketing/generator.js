@@ -202,10 +202,10 @@ const MIX = {
 };
 // Harder items (Hard only): textbook calls that people often get wrong.
 const MIX_HARD = {
-  Product: ["adds an after-sales repair service for its {item}", "gives its {item} a new brand name"],
-  Price: ["offers a lower price on its {item} to customers who buy in bulk"],
-  Place: ["sells its {item} through vending machines in train stations"],
-  Promotion: ["runs a two-week 'buy one, get one free' offer on its {item}", "puts its logo on the shirts of a cycling team"],
+  Product: ["adds an after-sales repair service for its {item}", "gives its {item} a new brand name", "launches a cheaper, basic version of its {item}"],
+  Price: ["offers a lower price on its {item} to customers who buy in bulk", "adds a 'pay later' option at checkout for its {item}", "puts its {item} on a permanent half-price clearance"],
+  Place: ["sells its {item} through vending machines in train stations", "opens a second factory outlet shop for its {item}", "starts shipping its {item} to customers in 14 more countries"],
+  Promotion: ["runs a two-week 'buy one, get one free' offer on its {item}", "puts its logo on the shirts of a cycling team", "prints money-off coupons for its {item} in newspapers", "runs a 'refer a friend' reward scheme for its {item}"],
 };
 
 const fitsFirm = (t, food) => !(t.startsWith("f:") && !food) && !(t.startsWith("g:") && food);
@@ -219,7 +219,12 @@ function genMix(diff, rng) {
   const banks = diff === "hard" ? [MIX, MIX_HARD] : [MIX];
   const all = [];
   for (const b of banks) for (const P of PS) for (const t of b[P]) if (fitsFirm(t, food)) all.push({ P, t });
-  const picked = rng.shuffle(all).slice(0, n);
+  // Hard: two of the three decisions come from the trap list (textbook calls people often get wrong).
+  let picked;
+  if (diff === "hard") {
+    const trap = all.filter((x) => MIX_HARD[x.P].includes(x.t)), rest = all.filter((x) => !MIX_HARD[x.P].includes(x.t));
+    picked = rng.shuffle([...rng.shuffle(trap).slice(0, 2), ...rng.shuffle(rest).slice(0, 1)]);
+  } else picked = rng.shuffle(all).slice(0, n);
   const choices = n === 1 ? rng.shuffle(PS.slice()) : null;
 
   const items = picked.map((x) => fill(stripTag(x.t), f));
@@ -308,30 +313,25 @@ function genAnsoff(diff, rng) {
   checkDifficulty(diff, ["easy", "medium", "hard"]);
   const f = rng.pick(ANSOFF_FIRMS);
   const intro = `**${f.firm}** sells ${f.prod} to ${f.mkt}.`;
-  if (diff !== "hard") {
+  if (diff === "medium") {
+    // Reverse lookup: four plans, one per strategy; pick the one that is the named strategy.
+    const strat = rng.pick(ANSOFF);
+    const plans = rng.shuffle(ANSOFF.map((k) => rng.pick(ANSOFF_PLANS[k])));
+    const texts = plans.map((t) => `It ${fill(t, f)}`);
+    const want = plans.findIndex((t) => groupOf(ANSOFF_PLANS, t) === strat);
+    return plain(`${intro} It is considering four plans. Using the Ansoff matrix, which plan is **${strat.toLowerCase()}**?`, texts[want], texts,
+      {
+        explanation: plans.map((t, i) => { const k = groupOf(ANSOFF_PLANS, t), nw = PLAN_NEWNESS[k]; return `- ${texts[i]}: ${nw.prodNew ? "new" : "existing"} product, ${nw.mktNew ? "new" : "existing"} market, so **${k.toLowerCase()}**.`; }).join("\n"),
+        hints: ANSOFF_HINTS, params: { kind: "ansoffPick", firm: f.firm, strat, plans },
+      });
+  }
+  if (diff === "easy") {
     const strat = rng.pick(ANSOFF);
     const plan = rng.pick(ANSOFF_PLANS[strat]);
-    const params = { kind: "ansoff", firm: f.firm, plans: [plan], strats: [strat], seg: diff === "medium" };
+    const params = { kind: "ansoff", firm: f.firm, plans: [plan], strats: [strat], seg: false };
     const explanation = ansoffExplain(f, plan, strat);
-    if (diff === "easy") {
-      return plain(`${intro} Next year it ${fill(plan, f)}. Using the Ansoff matrix, which growth strategy is this?`,
-        strat, rng.shuffle(ANSOFF.slice()), { explanation, hints: ANSOFF_HINTS, params });
-    }
-    const nw = PLAN_NEWNESS[strat];
-    const ans = [nw.prodNew ? "New" : "Existing", nw.mktNew ? "New" : "Existing", strat];
-    const flip = (v) => (v === "New" ? "Existing" : "New");
-    const prefer = [
-      [flip(ans[0]), ans[1], ansoffOf(!nw.prodNew, nw.mktNew)],
-      [ans[0], flip(ans[1]), ansoffOf(nw.prodNew, !nw.mktNew)],
-      [ans[0], ans[1], ansoffOf(!nw.prodNew, !nw.mktNew)],
-    ];
-    return segQ(rng, diff, `${intro} Next year it ${fill(plan, f)}. Using the Ansoff matrix, is the product new, is the market new, and which growth strategy is this?`,
-      ["Product", "Market", "Strategy"], ans, [["Existing", "New"], ["Existing", "New"], ANSOFF], rng.shuffle(prefer), null, {
-        explanation, hints: ANSOFF_HINTS, params,
-        // Plausible: the strategy matches the product/market newness stated, or is the classic
-        // product-development / market-development mix-up.
-        plaus: (t) => ansoffOf(t[0] === "New", t[1] === "New") === t[2] || ((t[0] === "New") !== (t[1] === "New") && (t[2] === "Product development" || t[2] === "Market development")),
-      });
+    return plain(`${intro} Next year it ${fill(plan, f)}. Using the Ansoff matrix, which growth strategy is this?`,
+      strat, rng.shuffle(ANSOFF.slice()), { explanation, hints: ANSOFF_HINTS, params });
   }
   // Hard: two plans with different risk; which is riskier?
   let s1, s2;
@@ -716,6 +716,27 @@ function genPricing(diff, rng) {
     return plain(`${fill(t, vars)} Which pricing strategy is this?`, strat, plainChoices(rng, strat, STRATS),
       { explanation: `${PRICE_WHY[strat]} This is **${strat.toLowerCase()}**.`, hints: pricingHints, params: { kind: "priceEasy", t } });
   }
+  if (diff === "medium" && rng.next() < 0.5) {
+    // Situation to strategy, price level and aim (no clue words in the scenario).
+    const strat = rng.pick(Object.keys(PRICE_SCEN));
+    const t = rng.pick(PRICE_SCEN[strat]);
+    const ans = [strat, ...PRICE_ROWS[strat]];
+    const keys = Object.keys(PRICE_ROWS);
+    return segQ(rng, diff,`${fill(t, vars)} Which pricing strategy fits best, what price level does it set, and what is its main aim?`,
+      ["Strategy", "Price level", "Main aim"], ans, [keys, [...new Set(keys.map((k) => PRICE_ROWS[k][0]))], keys.map((k) => PRICE_ROWS[k][1])], [], [STRATS, [], []],
+      {
+        explanation: `${PRICE_WHY[strat]} So: **${ans.join(" · ")}**.`,
+        hints: ["Ask what the firm most wants: quick market share, early profit from keen buyers, an exclusive image, more shoppers, or not to lose sales to similar rivals.", pricingHints[1]],
+        params: { kind: "priceScen", t },
+        // Plausible: strategy, price level and aim all point into the same group of strategies a
+        // learner mixes up (skimming and premium are both high-priced; penetration, loss leader and
+        // competitive pricing all aim at winning buyers from rivals).
+        plaus: (t) => ["A", "B"].some((grp) => t.every((v, c) => {
+          const rows = keys.filter((k) => (c === 0 ? k === v : PRICE_ROWS[k][c - 1] === v));
+          return rows.length > 0 && rows.every((k) => PRICE_GROUP[k] === grp);
+        })),
+      });
+  }
   if (diff === "medium") {
     // Cost-plus price from variable cost, fixed costs and a markup on full unit cost.
     let v, fu, n, m, price;
@@ -741,25 +762,52 @@ function genPricing(diff, rng) {
     };
   }
   if (diff === "hard") {
-    if (rng.next() < 0.5) {
-      const strat = rng.pick(Object.keys(PRICE_SCEN));
-      const t = rng.pick(PRICE_SCEN[strat]);
-      const ans = [strat, ...PRICE_ROWS[strat]];
-      const keys = Object.keys(PRICE_ROWS);
-      return segQ(rng, diff,`${fill(t, vars)} Which pricing strategy fits best, what price level does it set, and what is its main aim?`,
-        ["Strategy", "Price level", "Main aim"], ans, [keys, [...new Set(keys.map((k) => PRICE_ROWS[k][0]))], keys.map((k) => PRICE_ROWS[k][1])], [], [STRATS, [], []],
-        {
-          explanation: `${PRICE_WHY[strat]} So: **${ans.join(" · ")}**.`,
-          hints: ["Ask what the firm most wants: quick market share, early profit from keen buyers, an exclusive image, more shoppers, or not to lose sales to similar rivals.", pricingHints[1]],
-          params: { kind: "priceScen", t },
-          // Plausible: strategy, price level and aim all point into the same group of strategies a
-          // learner mixes up (skimming and premium are both high-priced; penetration, loss leader and
-          // competitive pricing all aim at winning buyers from rivals).
-          plaus: (t) => ["A", "B"].some((grp) => t.every((v, c) => {
-            const rows = keys.filter((k) => (c === 0 ? k === v : PRICE_ROWS[k][c - 1] === v));
-            return rows.length > 0 && rows.every((k) => PRICE_GROUP[k] === grp);
-          })),
-        });
+    const hk = rng.pick(["markup", "target", "sale"]);
+    if (hk === "target") {
+      // Work back from a margin target to a price, then state the markup that price represents.
+      let c, M, p, mk;
+      do {
+        c = rng.int(8, 120);
+        M = rng.pick([20, 25, 30, 40, 50, 60]);
+        p = c / (1 - M / 100);
+        mk = ((p - c) / c) * 100;
+      } while (!safe2(p) || !safe2(mk));
+      return {
+        prompt: `${F} buys ${item} for ${money(c)} each and wants a profit margin of ${M}% **of the selling price**. What price must it charge, and what markup on cost is that? Round both to 2 decimal places.`,
+        answerType: "multi",
+        parts: [
+          { id: "price", label: "Price", ask: "Selling price ($)", answerType: "number", answer: round2(p), tolerance: 0.005, hint: "A margin is a share of the price, so the cost is what is left of the price after the margin: price = cost ÷ (1 − margin ÷ 100)." },
+          { id: "markup", label: "Markup", ask: "Markup on cost (%)", answerType: "number", answer: round2(mk), tolerance: 0.005, hint: "Markup = (price − cost) ÷ cost × 100, using your price." },
+        ],
+        explanation: `Margin is a share of the price, so the cost makes up ${100 - M}% of it.\n\n- Price = ${money(c)} ÷ ${fmt((100 - M) / 100)} = **${money(round2(p))}**\n- Markup = (${fmt(round2(p))} − ${fmt(c)}) ÷ ${fmt(c)} × 100 = **${fmt(round2(mk))}%**`,
+        hints: ["A margin is measured on the price, not the cost: if the margin is M%, the cost is (100 − M)% of the price."],
+        given: [{ label: "_cost", value: c }, { label: "_margin", value: M }],
+        params: { kind: "targetMargin", c, M },
+      };
+    }
+    if (hk === "sale") {
+      // A sale price after a % discount, then the profit and margin left at that price.
+      let c, p, d, sp, pr, mg;
+      do {
+        c = rng.int(8, 120);
+        p = c + rng.int(Math.ceil(c * 0.4), Math.floor(c * 1.2));
+        d = rng.pick([10, 15, 20, 25, 30]);
+        sp = p * (1 - d / 100);
+        pr = sp - c;
+        mg = (pr / sp) * 100;
+      } while (pr <= 0.05 * c || !safe2(sp) || !safe2(mg));
+      return {
+        prompt: `${F} buys ${item} for ${money(c)} each and normally sells them for ${money(p)}. In a sale it takes ${d}% off the normal price. Work out the sale price, and the profit margin on the sale price (as a % of the sale price). Round both to 2 decimal places.`,
+        answerType: "multi",
+        parts: [
+          { id: "sale", label: "Sale price", ask: "Sale price ($)", answerType: "number", answer: round2(sp), tolerance: 0.005, hint: `Multiply the normal price by (1 − ${d} ÷ 100).` },
+          { id: "margin", label: "Margin", ask: "Profit margin on the sale price (%)", answerType: "number", answer: round2(mg), tolerance: 0.005, hint: "Profit = sale price − cost; margin = profit ÷ sale price × 100." },
+        ],
+        explanation: `- Sale price = ${money(p)} × ${fmt(1 - d / 100)} = **${money(round2(sp))}**\n- Profit = ${fmt(round2(sp))} − ${fmt(c)} = ${money(round2(pr))}; margin = ${fmt(round2(pr))} ÷ ${fmt(round2(sp))} × 100 = **${fmt(round2(mg))}%**`,
+        hints: ["Take the discount off the normal price first; the cost does not change.", "Margin is always measured on the price actually charged."],
+        given: [{ label: "_cost", value: c }, { label: "_price", value: p }, { label: "_discount", value: d }],
+        params: { kind: "saleMargin", c, p, d },
+      };
     }
     // Markup and margin from cost and price.
     let c, p, mk, mg;
@@ -912,6 +960,16 @@ function expected(p) {
       if (out.includes(null)) return null;
       return out.length === 1 ? out[0] : out;
     }
+    case "ansoffPick": {
+      const fm = ANSOFF_FIRMS.filter((x) => x.firm === p.firm);
+      if (fm.length !== 1 || !Array.isArray(p.plans) || p.plans.length !== 4) return null;
+      const gs = p.plans.map((t) => {
+        const g = groupOf(ANSOFF_PLANS, t);
+        return g && ansoffOf(t.includes("{newProd}"), t.includes("{newMkt}")) === g ? g : null;
+      });
+      if (gs.includes(null) || new Set(gs).size !== 4) return null;
+      return `It ${fill(p.plans[gs.indexOf(p.strat)], fm[0])}`;
+    }
     case "ansoff": {
       // Find each plan's template group, then apply the matrix to its newness.
       const strats = p.plans.map((t) => {
@@ -962,6 +1020,15 @@ function expected(p) {
     }
     case "costplus": return round2(((p.v * p.n + p.Fc) / p.n) * ((100 + p.m) / 100));
     case "markup": return { markup: round2(((p.p - p.c) * 100) / p.c), margin: round2(100 - (p.c * 100) / p.p) };
+    case "targetMargin": {
+      const price = p.c / (1 - p.M / 100);
+      return { price: round2(price), markup: round2(((price - p.c) * 100) / p.c) };
+    }
+    case "saleMargin": {
+      const sale = (p.p * (100 - p.d)) / 100;
+      if (sale <= p.c) return null;
+      return { sale: round2(sale), margin: round2(100 - (p.c * 100) / sale) };
+    }
     case "skimpen": {
       const rev = p.p1 * p.q1 + p.p2 * p.q2, cost = p.v * (p.q1 + p.q2);
       const revP = p.pp * p.r1 + p.pp * p.r2, costP = p.v * p.r1 + p.v * p.r2;

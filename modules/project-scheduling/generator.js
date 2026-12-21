@@ -254,7 +254,7 @@ function genCritical(difficulty, rng) {
 // =====================================================================
 function genFloat(difficulty, rng) {
   if (difficulty === "easy") {
-    const kind = rng.pick(["es-ls", "ef-lf", "net"]);
+    const kind = rng.pick(["es-ls", "ef-lf"]);
     if (kind === "es-ls") {
       const es = rng.int(0, 12), f = rng.int(1, 8), d = rng.int(2, 9);
       return {
@@ -277,15 +277,6 @@ function genFloat(difficulty, rng) {
         params: { kind, es, d, lf: es + d + f, diff: difficulty },
       };
     }
-    const { acts, an } = drawNet(rng, 5, (a) => a.nonCrit.length >= 1);
-    const x = rng.pick(an.nonCrit);
-    return {
-      prompt: `A small project has these activities. ${NET_RULES}\n\n${netTable(acts)}\n\nWhat is the **total float** of activity **${x}**, in days? (Total float = latest start − earliest start, without delaying the project.)`,
-      answerType: "number", answer: an.TF[x], tolerance: 0, ...EXACT, given: givenDur(acts),
-      explanation: `Project duration ${an.D} days (critical path ${pathStr(an.crit)}).\n\n${passLines(an, acts)}\n\n${x}: LS − ES = ${an.LS[x]} − ${an.ES[x]} = **${an.TF[x]}** days.`,
-      hints: ["First find the project duration: the longest route.", `Float is how much longer than necessary the routes through ${x} could take: compare the longest route through ${x} with the project duration.`],
-      params: { kind, acts, x, diff: difficulty },
-    };
   }
 
   if (difficulty === "medium") {
@@ -514,8 +505,20 @@ function genDates(difficulty, rng) {
   }
 
   if (difficulty === "medium") {
-    const kind = rng.pick(["finish", "span", "next"]);
+    const kind = rng.pick(["latest", "span", "next"]);
     const z = randWorkday(rng);
+    if (kind === "latest") {
+      // Working backwards from a deadline (no holidays: those come at Hard).
+      const dead = z, n = rng.int(8, 25);
+      const st = backWork(dead, n, []);
+      return {
+        prompt: `${WORK_RULES} An activity of **${n} working days** must finish by the end of **${fmtWD(dead)}**. What is the **latest start date** that still meets the deadline?${ASK_DATE}`,
+        ...dateAns(st),
+        explanation: `Count backwards: ${fmtZ(dead)} is the last day (day ${n}), then step back ${n - 1} working days, skipping weekends. The latest start is **${fmtWD(st)}**.`,
+        hints: ["Work backwards from the deadline: it is the last working day of the activity.", `Step back ${n - 1} working days, skipping Saturdays and Sundays.`],
+        params: { kind, dead, n, hol: [], diff: difficulty },
+      };
+    }
     if (kind === "next") {
       const n = rng.int(8, 25);
       const fin = addWork(z, n, []);
@@ -715,9 +718,25 @@ function genEarned(difficulty, rng) {
   }
 
   if (difficulty === "medium") {
-    const kind = rng.pick(["cpi", "spi", "eac"]);
+    const kind = rng.pick(["eacrate", "vac", "eac"]);
     const d = drawEV(rng);
-    const base = { given: GIVEN_EV(d, kind === "spi" ? ["pv", "ev"] : kind === "eac" ? ["ev", "ac", "bac"] : ["ev", "ac"]), params: { kind, d, diff: difficulty } };
+    const base = { given: GIVEN_EV(d, ["ev", "ac", "bac"]), params: { kind, d, diff: difficulty } };
+    if (kind === "eacrate") {
+      return {
+        prompt: `${EV_TERMS} A project has a budget of BAC = **${money(d.bac)}**, EV = **${money(d.ev)}** and AC = **${money(d.ac)}**. Suppose the overspend so far will not repeat: the **rest of the work will cost exactly its budget**. The estimate at completion is then **EAC = AC + (BAC − EV)**. What is the EAC, in dollars?`,
+        answerType: "number", answer: d.ac + (d.bac - d.ev), tolerance: 0, ...base,
+        explanation: `Work still to do, at budget: BAC − EV = ${d.bac} − ${d.ev} = ${d.bac - d.ev}. EAC = AC + that = ${d.ac} + ${d.bac - d.ev} = **${d.ac + (d.bac - d.ev)}**.`,
+        hints: ["Find how much of the budget is still to be earned: BAC − EV.", "Add what has already been spent (AC) to that."],
+      };
+    }
+    if (kind === "vac") {
+      return {
+        prompt: `${EV_TERMS} A project has BAC = **${money(d.bac)}**, EV = **${money(d.ev)}** and AC = **${money(d.ac)}**. If cost efficiency stays the same, EAC = BAC ÷ CPI (CPI = EV ÷ AC), and the variance at completion is **VAC = BAC − EAC**. What is the VAC, in dollars? (A negative answer means a forecast overrun.)`,
+        answerType: "number", answer: d.bac - d.eac, tolerance: 0, ...base,
+        explanation: `CPI = ${d.ev} / ${d.ac} = ${d.cpi}. EAC = ${d.bac} / ${d.cpi} = ${d.eac}. VAC = BAC − EAC = ${d.bac} − ${d.eac} = **${d.bac - d.eac}**, a forecast ${d.bac - d.eac < 0 ? "overrun" : "saving"}.`,
+        hints: ["Find the CPI first: EV ÷ AC, then the EAC: BAC ÷ CPI.", "VAC is the budget minus the forecast total: the sign tells you over or under."],
+      };
+    }
     if (kind === "cpi") {
       return {
         prompt: `${EV_TERMS} A project has EV = **${money(d.ev)}** and AC = **${money(d.ac)}**. The cost performance index is **CPI = EV ÷ AC**. What is the CPI? (It works out exactly to 2 decimal places.)`,
@@ -919,6 +938,8 @@ function expected(p) {
     case "cpi": return p.d.ev / p.d.ac;
     case "spi": return p.d.ev / p.d.pv;
     case "eac": return p.d.bac / (p.d.ev / p.d.ac);
+    case "vac": return p.d.bac - p.d.bac / (p.d.ev / p.d.ac);
+    case "eacrate": return p.d.ac + (p.d.bac - p.d.ev);
     case "four": return { cv: p.d.ev - p.d.ac, sv: p.d.ev - p.d.pv, cpi: p.d.ev / p.d.ac, spi: p.d.ev / p.d.pv };
     case "forecast": { const cpi = p.d.ev / p.d.ac; const eac = p.d.bac / cpi; return { cpi, eac, etc: eac - p.d.ac }; }
     case "percent": {

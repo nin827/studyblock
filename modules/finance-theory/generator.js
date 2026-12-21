@@ -372,6 +372,31 @@ function genRatios(diff, rng) {
       params: { diff, kind: "ratiocalc", k, figs, v1, ri },
     };
   }
+  if (diff === "hard") {
+    // Liquidity from the balance sheet: current and acid test ratios, then what the two moves say.
+    const CL = rng.int(2, 8) * 10000;
+    const CA = Math.round((CL * rng.int(70, 190)) / 100 / 1000) * 1000;
+    const inv = Math.round((CA * rng.int(25, 65)) / 100 / 1000) * 1000;
+    const cur1 = r2(rng.int(80, 190) / 100), acid1 = r2(rng.int(40, 100) / 100);
+    const cur = CA / CL, acid = (CA - inv) / CL;
+    if (onHalf(cur, 2) || onHalf(acid, 2) || cur >= 1.95 || r2(cur) === cur1 || r2(acid) === acid1 || acid1 >= cur1 || inv <= 0 || CA - inv <= 0) return genRatios(diff, rng);
+    const dc = r2(cur) > cur1, da = r2(acid) > acid1;
+    const VIEWS = ["Better: both ratios improved", "Worse: both ratios fell", "Mixed: current ratio up, acid test down", "Mixed: current ratio down, acid test up"];
+    const view = dc && da ? VIEWS[0] : !dc && !da ? VIEWS[1] : dc ? VIEWS[2] : VIEWS[3];
+    return {
+      prompt: `Last year ${firm}'s **current ratio** was **${cur1.toFixed(2)}:1** and its **acid test ratio** **${acid1.toFixed(2)}:1**. This year its current assets are ${money(CA)} (of which inventory is ${money(inv)}) and its current liabilities are ${money(CL)}. Work out both ratios (2 decimal places) and say how its ability to pay its short-term debts has changed.`,
+      answerType: "multi",
+      parts: [
+        { id: "cur", label: "Current ratio", ask: "This year's current ratio (2 decimal places)?", answerType: "number", answer: r2(cur), tolerance: 0.005, hint: "Current ratio = current assets ÷ current liabilities." },
+        { id: "acid", label: "Acid test", ask: "This year's acid test ratio (2 decimal places)?", answerType: "number", answer: r2(acid), tolerance: 0.005, hint: "Acid test = (current assets − inventory) ÷ current liabilities." },
+        { id: "view", label: "Change", ask: "How has its ability to pay changed?", answerType: "choice", answer: view, choices: rng.shuffle(VIEWS.slice()), hint: "Compare each ratio with last year's: for liquidity ratios below 2, higher is better." },
+      ],
+      explanation: `- Current ratio = ${money(CA)} ÷ ${money(CL)} = **${cur.toFixed(2)}:1** (last year ${cur1.toFixed(2)}:1, so ${dc ? "up" : "down"})\n- Acid test = (${money(CA)} − ${money(inv)}) ÷ ${money(CL)} = **${acid.toFixed(2)}:1** (last year ${acid1.toFixed(2)}:1, so ${da ? "up" : "down"})\n- So: **${view.toLowerCase()}**.`,
+      hints: ["The acid test leaves inventory out of current assets, because stock cannot be turned into cash quickly.", "Compare each ratio with last year's, and say what that means for the firm's ability to pay."],
+      given: [{ label: "_ca", value: CA }, { label: "_inv", value: inv }, { label: "_cl", value: CL }],
+      params: { diff, kind: "liquidity", CA, inv, CL, cur1, acid1 },
+    };
+  }
   // hard / expert: gross and net margins together → cause
   const gp1 = rng.int(25, 55), np1 = rng.int(5, Math.min(20, gp1 - 8));
   const c = rng.int(0, 3); // 0 overheads up, 1 overheads down, 2 cost of sales up / prices cut, 3 cheaper supplies / higher prices
@@ -649,6 +674,13 @@ function multiExpected(p) {
     const bad = (p.bA * p.w + p.bB * (100 - p.w)) / 100;
     const e = good * (p.p / 100) + bad * (1 - p.p / 100);
     return { expected: [e, 1], worst: [bad, 1], ok: bad >= p.floor ? "Yes" : "No" };
+  }
+  if (p.kind === "liquidity") {
+    const cur = p.CA / p.CL, acid = (p.CA - p.inv) / p.CL;
+    const dc = r2(cur) - p.cur1, da = r2(acid) - p.acid1;
+    if (Math.abs(dc) < 1e-9 || Math.abs(da) < 1e-9) return null;
+    const view = dc > 0 && da > 0 ? "Better: both ratios improved" : dc < 0 && da < 0 ? "Worse: both ratios fell" : dc > 0 ? "Mixed: current ratio up, acid test down" : "Mixed: current ratio down, acid test up";
+    return { cur: [cur, 2], acid: [acid, 2], view };
   }
   if (p.kind === "marginsx") {
     const gp = ((p.rev - p.cos) / p.rev) * 100;

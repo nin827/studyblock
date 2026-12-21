@@ -157,6 +157,24 @@ const FORM_DESC = {
     "{biz} raised money by offering its shares to the general public. Its owners have limited liability.",
   ],
 };
+const FORM_NEEDS = {
+  "Sole trader": [
+    "{p1} wants to run {biz} alone, make every decision and keep all of the profit, with no shares and no company paperwork.",
+    "{p1} is starting {biz} and does not want to share control or profit with anyone, and wants the simplest possible set-up.",
+  ],
+  Partnership: [
+    "{p1} and {p2} want to run {biz} together under a simple agreement, with no shares to issue, and are happy to be personally responsible for its debts.",
+    "{p1}, {p2} and a friend want to pool their skills and savings in {biz} and share its profit, without forming a company.",
+  ],
+  "Private limited company": [
+    "{p1} and {p2} want to protect their homes if {biz} fails, and want to decide exactly who may buy a share in it.",
+    "The owners of {biz} want their losses limited to what they invested, but do not want strangers to be able to buy shares.",
+  ],
+  "Public limited company": [
+    "{biz} wants to raise a large sum by letting anyone buy its shares, and its owners want their personal losses limited to what they invested.",
+    "The owners of {biz} plan to list its shares on a stock exchange, and want limited liability.",
+  ],
+};
 const OWN_HINTS = [
   "Check three things: how many owners there are, whether their liability is limited, and whether there are shares (and who can buy them).",
   "Sole traders and partners have unlimited liability. Company shareholders have limited liability; a public limited company can sell shares to anyone, a private one cannot.",
@@ -174,15 +192,15 @@ function genOwnership(diff, rng) {
       { explanation: `${FORM_WHY[form]} So it is a **${form.toLowerCase()}**.`, hints: OWN_HINTS, params: { kind: "ownEasy", desc: d } });
   }
   if (diff === "medium") {
+    // The form is not named: work out which form fits the stated needs, then give its features.
     const form = rng.pick(FORMS);
+    const need = rng.pick(FORM_NEEDS[form]);
     const ans = rowOf(FORM_FACTS[form]);
-    const lead = form === "Sole trader" ? `${p1} sets up ${biz}` : `${p1} and ${p2} set up ${biz}`;
-    const intro = rng.pick([`${lead} as a **${form.toLowerCase()}**.`, `${cap(biz)} is run as a **${form.toLowerCase()}**.`]);
-    return segQ(rng, diff, `${intro} Which row describes this form of ownership?`,
+    return segQ(rng, diff, `${cap(fill(need, vars))} Which row describes the form of ownership that fits these needs?`,
       ["Owned by", "Owners' liability", "Shares"], ans, [OWNED, LIAB, SHARES], [], null,
       {
-        explanation: `A ${form.toLowerCase()}: ${FORM_WHY[form]}\n\nSo: **${ans.join(" · ")}**.`,
-        hints: OWN_HINTS, params: { kind: "ownMed", form },
+        explanation: `Those needs point to a ${form.toLowerCase()}: ${FORM_WHY[form]}\n\nSo: **${ans.join(" · ")}**.`,
+        hints: OWN_HINTS, params: { kind: "ownMed", need },
         plaus: (row) => FORM_ROWS.has(row.join(SEP)), // a real form's row
       });
   }
@@ -354,14 +372,15 @@ function genStakeholders(diff, rng) {
       { explanation: `${ans} are ${inside ? "inside the business" : "outside the business but affected by it"}, so they are **${inside ? "internal" : "external"}**. ${inside ? "The others are all outside it." : "The others (employees, managers, shareholders) are all inside it."}`, hints: [STK_HINTS[0]], params: { kind: "stkWhich", inside, ans } });
   }
   if (diff === "medium") {
-    const g = rng.pick(GROUPS);
-    const type = INTERNAL.includes(g) ? "Internal" : "External";
-    const ans = [type, INTEREST[g]];
-    return segQ(rng, diff, `Using stakeholder analysis, is the following group an internal or external stakeholder of ${firm} Ltd, and what is its main interest? **${g}**`,
-      ["Type", "Main interest"], ans, [["Internal", "External"], Object.values(INTEREST)], [], null,
-      { explanation: `${g}: ${type === "Internal" ? "inside" : "outside"} the business, so an **${type.toLowerCase()}** stakeholder. Main interest: **${INTEREST[g].toLowerCase()}**.`, hints: STK_HINTS, params: { kind: "stkMed", g },
-        // the interest belongs to some group of that type
-        plaus: ([t, i]) => (t === "Internal" ? INTERNAL : EXTERNAL).some((x) => INTEREST[x] === i) });
+    // One side of a decision: who loses (or who gains)?
+    const c = rng.pick(CONFLICTS);
+    const side = rng.next() < 0.6 ? "lose" : "gain";
+    const ans = c[side], other = side === "lose" ? c.gain : c.lose;
+    const pool = GROUPS.filter((g) => g !== ans && g !== other);
+    const opts = rng.shuffle([ans, other, ...rng.shuffle(pool).slice(0, 2)]);
+    return plain(`${firm} plc ${c.d}. Using stakeholder analysis, which group is most likely to ${side === "lose" ? "lose out from" : "gain from"} this decision?`, ans, opts,
+      { explanation: `${cap(c.d)}: **${c.gain.toLowerCase()}** gain (${INTEREST[c.gain].toLowerCase()}), while **${c.lose.toLowerCase()}** lose out (they want ${INTEREST[c.lose].toLowerCase()}). So the group that ${side === "lose" ? "loses" : "gains"} is **${ans.toLowerCase()}**.`,
+        hints: [STK_HINTS[1], "Ask whose main interest this decision helps and whose it works against."], params: { kind: "stkSide", d: c.d, side } });
   }
   const c = rng.pick(CONFLICTS);
   const ans = [c.gain, c.lose];
@@ -405,15 +424,32 @@ function genObjectives(diff, rng) {
   const firm = rng.pick(FIRMS);
   const m = rng.pick(METRICS);
   const g = rng.int(3, 15);
+  if (diff === "medium") {
+    // Which of four objectives meets every SMART criterion? Each wrong one fails exactly one.
+    const rule = fill(RULE(g), { m });
+    const nOk = rng.int(2, 2 * g - 1);
+    const nBig = 2 * g + rng.int(2, 20);
+    const specs = [
+      { t: rng.pick(OBJ.MT), n: nOk },
+      { t: rng.pick(OBJ.M), n: rng.int(2, 2 * g - 1) },
+      { t: rng.pick(OBJ.T), n: nOk },
+      { t: rng.pick(OBJ.MT), n: nBig },
+    ];
+    const texts = specs.map((x) => fill(x.t, { m, n: x.n }));
+    const order = rng.shuffle([0, 1, 2, 3]);
+    const choices = order.map((i) => texts[i]);
+    return plain(`${firm} is choosing a new objective. ${rule} (Assume each is Specific and Relevant.) Which of these objectives meets all the SMART criteria?`, texts[0], choices,
+      {
+        explanation: specs.map((x, i) => { const f = smartFacts(x.t, x.n, g); return `- *"${texts[i]}"*: ${!f.M ? "no number, so not measurable" : !f.T ? "no deadline, so not time-bound" : !f.A ? `${x.n}% is more than double ${g}%, so not achievable` : "measurable, achievable and time-bound: **SMART**"}.`; }).join("\n"),
+        hints: SMART_HINTS, params: { kind: "smartPick", g, m, opts: specs },
+      });
+  }
   if (diff !== "hard") {
     let grp, n;
-    if (diff === "easy") {
+    {
       const fail = rng.pick(SMART_EASY);
       grp = fail === "Measurable" ? "T" : fail === "Time-bound" ? "M" : "MT";
       n = fail === "Achievable" ? 2 * g + rng.int(2, 20) : rng.int(2, 2 * g - 1);
-    } else {
-      grp = rng.pick(["MT", "M", "T", "NONE"]);
-      n = rng.next() < 0.5 ? rng.int(2, 2 * g - 1) : 2 * g + rng.int(2, 20);
     }
     const t = rng.pick(OBJ[grp]);
     const obj = fill(t, { m, n });
@@ -423,16 +459,9 @@ function genObjectives(diff, rng) {
       `- Measurable: ${f.M ? `**yes**, it names a ${n}% target.` : "**no**, there is no number to check."}\n` +
       `- Achievable: ${f.A === null ? "**can't tell** without a number." : `double last year's ${g}% is ${2 * g}%, and ${n}% is ${f.A ? "within" : "more than"} that, so **${f.A ? "yes" : "no"}**.`}\n` +
       `- Time-bound: ${f.T ? "**yes**, it has a deadline." : "**no**, there is no deadline."}`;
-    if (diff === "easy") {
-      const ans = !f.M ? "Measurable" : !f.T ? "Time-bound" : !f.A ? "Achievable" : "None: it is SMART";
-      return plain(`${firm}'s objective: *"${obj}"* ${rule} Which SMART criterion does it clearly fail? (Assume it is Specific and Relevant.)`, ans, rng.shuffle(SMART_EASY.slice()),
-        { explanation: `${expl}\n\nSo the answer is **${ans}**.`, hints: SMART_HINTS, params: { kind: "smartEasy", t, n, g } });
-    }
-    const ans = [f.M ? "Yes" : "No", f.A === null ? "Can't tell" : f.A ? "Yes" : "No", f.T ? "Yes" : "No"];
-    return segQ(rng, diff, `${firm}'s objective: *"${obj}"* ${rule} Using the SMART criteria, is it measurable, achievable and time-bound?`,
-      ["Measurable", "Achievable", "Time-bound"], ans, [["Yes", "No"], ["Yes", "No", "Can't tell"], ["Yes", "No"]], [], null,
-      { explanation: expl, hints: SMART_HINTS, params: { kind: "smartMed", t, n, g },
-        plaus: ([m, a]) => (m === "No") === (a === "Can't tell") }); // no number: achievable can't be judged
+    const ans = !f.M ? "Measurable" : !f.T ? "Time-bound" : !f.A ? "Achievable" : "None: it is SMART";
+    return plain(`${firm}'s objective: *"${obj}"* ${rule} Which SMART criterion does it clearly fail? (Assume it is Specific and Relevant.)`, ans, rng.shuffle(SMART_EASY.slice()),
+      { explanation: `${expl}\n\nSo the answer is **${ans}**.`, hints: SMART_HINTS, params: { kind: "smartEasy", t, n, g } });
   }
   // Hard: target value, achievability and whether it was met.
   const R = rng.int(20, 900) * 100;
@@ -498,20 +527,12 @@ function genSwot(diff, rng) {
       { explanation, hints: SWOT_HINTS, params: { kind: "swot", facs } });
   }
   if (diff === "medium") {
+    // Reverse lookup: pick the factor that belongs in the named SWOT box, from one factor per box.
     const c = cats[0];
-    const internal = c === "Strength" || c === "Weakness", helpful = c === "Strength" || c === "Opportunity";
-    const ans = [internal ? "Internal" : "External", helpful ? "Helpful" : "Harmful", c];
-    const flip = (v, a, b) => (v === a ? b : a);
-    const prefer = rng.shuffle([
-      [flip(ans[0], "Internal", "External"), ans[1], swotOf(!internal, helpful)],
-      [ans[0], flip(ans[1], "Helpful", "Harmful"), swotOf(internal, !helpful)],
-      [ans[0], ans[1], swotOf(!internal, !helpful)],
-      [flip(ans[0], "Internal", "External"), ans[1], c],
-    ]);
-    return segQ(rng, diff, `${firm} is writing a SWOT analysis. Is this factor internal or external, helpful or harmful, and where does it go? **${cap(facs[0])}**`,
-      ["Origin", "Effect", "SWOT"], ans, [["Internal", "External"], ["Helpful", "Harmful"], SWOT], prefer, null,
-      { explanation, hints: SWOT_HINTS, params: { kind: "swotMed", facs },
-        plaus: ([o, e, w]) => swotOf(o === "Internal", e === "Helpful") === w }); // the grid cell fits the two answers
+    const opts = rng.shuffle(SWOT.map((k) => (k === c ? facs[0] : rng.pick(SWOT_BANK[k]))));
+    return plain(`${firm} is writing a SWOT analysis. Which of these factors is ${c === "Opportunity" ? "an" : "a"} **${c}**?`, cap(facs[0]), opts.map(cap),
+      { explanation: `${opts.map((f) => `- ${cap(f)}: **${groupOf(SWOT_BANK, f)}**.`).join("\n")}\n\nSo the ${c.toLowerCase()} is **${facs[0]}**: ${why(c)}.`,
+        hints: SWOT_HINTS, params: { kind: "swotPick", cat: c, opts: opts.map(cap) } });
   }
   return segQ(rng, diff, `${firm} is writing a SWOT analysis. Where does each factor belong?\n\n1. ${cap(facs[0])}\n2. ${cap(facs[1])}\n3. ${cap(facs[2])}`,
     ["Factor 1", "Factor 2", "Factor 3"], cats, [SWOT, SWOT, SWOT], [], null,
@@ -530,6 +551,22 @@ const PESTLE_BANK = {
   Legal: ["a new consumer protection law", "stricter data protection rules", "a law banning junk-food adverts aimed at children", "new health and safety regulations", "a new law on employment contracts", "a legal ban on single-use plastic bags"],
   Environmental: ["more frequent floods", "hotter, drier summers", "water shortages", "rising sea levels", "scarcer raw materials such as timber", "storms that damage crops"],
 };
+// Hard only: factors that could sit in two boxes, settled by the tie-break rules stated in the prompt.
+const PESTLE_AMBIG = {
+  Economic: [["the government raises the tax on fuel", 1], ["the government cuts the tax rate on company profits", 1]],
+  Legal: [["a new law that caps the interest on loans", 2], ["a new law that forces firms to cut their carbon emissions", 2]],
+  Political: [["the government decides to cut funding for local libraries", 3], ["the government decides to back a rival country's bid to host an event", 3]],
+  Environmental: [["crop prices jump after a drought", 4], ["a flood closes the main road to a firm's factory", 4]],
+};
+const PESTLE_TIES = [
+  "A change to a tax rate counts as Economic.",
+  "A new law counts as Legal, even if it affects prices or the environment.",
+  "A government decision that is not a law counts as Political.",
+  "An event caused by weather or climate counts as Environmental, even if it changes prices or transport.",
+];
+const PESTLE_AMBIG_ALL = {};
+for (const c of PESTLE) PESTLE_AMBIG_ALL[c] = [...PESTLE_BANK[c], ...((PESTLE_AMBIG[c] || []).map((x) => x[0]))];
+const tieOf = (f) => { for (const c of Object.keys(PESTLE_AMBIG)) for (const [t, k] of PESTLE_AMBIG[c]) if (t === f) return k; return 0; };
 const PESTLE_WHY = {
   Political: "It comes from government decisions or political stability.",
   Economic: "It is about the wider economy: interest rates, prices, growth, jobs or exchange rates.",
@@ -581,14 +618,15 @@ function genPestle(diff, rng) {
   }
   const n = diff === "easy" ? 1 : diff === "medium" ? 2 : 3;
   const cats = rng.shuffle(PESTLE.slice()).slice(0, n);
-  const facs = cats.map((c) => rng.pick(PESTLE_BANK[c]));
-  const explanation = facs.map((f, i) => `- ${cap(f)}: **${cats[i]}**. ${PESTLE_WHY[cats[i]]}`).join("\n");
+  const facs = cats.map((c) => rng.pick(diff === "hard" ? PESTLE_AMBIG_ALL[c] : PESTLE_BANK[c]));
+  const explanation = facs.map((f, i) => `- ${cap(f)}: **${cats[i]}**. ${tieOf(f) ? `Tie-break: ${PESTLE_TIES[tieOf(f) - 1]}` : PESTLE_WHY[cats[i]]}`).join("\n");
   if (diff === "easy") {
     return plain(`${firm} is carrying out a PESTLE analysis. Which category does this factor belong to? **${cap(facs[0])}**`, cats[0], plainChoices(rng, cats[0], PESTLE),
       { explanation, hints: PESTLE_HINTS, params: { kind: "pestle", facs } });
   }
   const list = facs.map((f, i) => `${i + 1}. ${cap(f)}`).join("\n");
-  return segQ(rng, diff, `${firm} is carrying out a PESTLE analysis. Which category does each factor belong to?\n\n${list}`,
+  const ties = diff === "hard" ? `\n\nTie-breaks: ${PESTLE_TIES.join(" ")}` : "";
+  return segQ(rng, diff, `${firm} is carrying out a PESTLE analysis. Which category does each factor belong to?\n\n${list}${ties}`,
     facs.map((_, i) => `Factor ${i + 1}`), cats, facs.map(() => PESTLE), [], null,
     { explanation, hints: PESTLE_HINTS, params: { kind: "pestle", facs } });
 }
@@ -613,7 +651,10 @@ export function generate({ subtopic, difficulty, rng }) {
 function expected(p) {
   switch (p.kind) {
     case "ownEasy": return groupOf(FORM_DESC, p.desc);
-    case "ownMed": return FORM_FACTS[p.form] ? rowOf(FORM_FACTS[p.form]) : null;
+    case "ownMed": {
+      const hits = FORMS.filter((f) => FORM_NEEDS[f].includes(p.need));
+      return hits.length === 1 ? rowOf(FORM_FACTS[hits[0]]) : null;
+    }
     case "split": {
       // Cross-check: the shares of all partners add back up to the profit.
       const sum = p.ratio.reduce((a, b) => a + b, 0);
@@ -639,11 +680,19 @@ function expected(p) {
     }
     case "stkInterest": return INTEREST[p.g] ?? null;
     case "stkWhich": return (p.inside ? INTERNAL : EXTERNAL).includes(p.ans) && !(p.inside ? EXTERNAL : INTERNAL).includes(p.ans) ? p.ans : null;
-    case "stkMed": return GROUPS.includes(p.g) ? [EXTERNAL.includes(p.g) ? "External" : "Internal", INTEREST[p.g]] : null;
+    case "stkSide": {
+      const hits = CONFLICTS.filter((c) => c.d === p.d);
+      if (hits.length !== 1 || hits[0].gain === hits[0].lose) return null;
+      return p.side === "gain" ? hits[0].gain : p.side === "lose" ? hits[0].lose : null;
+    }
     case "stkConflict": {
       const hits = CONFLICTS.filter((c) => c.d === p.d);
       if (hits.length !== 1 || hits[0].gain === hits[0].lose || !GROUPS.includes(hits[0].gain) || !GROUPS.includes(hits[0].lose)) return null;
       return [hits[0].gain, hits[0].lose];
+    }
+    case "smartPick": {
+      const hits = p.opts.filter((o) => { const f = smartFacts(o.t, o.n, p.g); return f && f.M && f.T && f.A === true && o.n !== 2 * p.g; });
+      return hits.length === 1 ? fill(hits[0].t, { m: p.m, n: hits[0].n }) : null;
     }
     case "smartEasy":
     case "smartMed": {
@@ -660,6 +709,13 @@ function expected(p) {
       if (p.X === target || p.n === 2 * p.g) return null;
       return { target, achievable: p.n * 1 <= p.g + p.g ? "Yes" : "No", met: p.X > target ? "Yes" : "No" };
     }
+    case "swotPick": {
+      if (!Array.isArray(p.opts) || new Set(p.opts).size !== p.opts.length) return null;
+      const g = p.opts.map((f) => groupOf(SWOT_BANK, f.charAt(0).toLowerCase() + f.slice(1)));
+      if (new Set(g).size !== g.length || g.includes(null)) return null;
+      const i = g.indexOf(p.cat);
+      return i < 0 ? null : p.opts[i];
+    }
     case "swot":
     case "swotMed": {
       const c = p.facs.map((f) => groupOf(SWOT_BANK, f));
@@ -671,7 +727,7 @@ function expected(p) {
       return c.length === 1 ? c[0] : c;
     }
     case "pestle": {
-      const c = p.facs.map((f) => groupOf(PESTLE_BANK, f));
+      const c = p.facs.map((f) => groupOf(PESTLE_AMBIG_ALL, f));
       if (c.includes(null)) return null;
       return c.length === 1 ? c[0] : c;
     }

@@ -21,6 +21,8 @@
 
 **Expert.** Match the needs: several owners rules out a sole trader; limited liability means a company; selling shares to the general public means a public limited company.
 
+**Medium.** The form is not named: read the needs (who owns it, who can buy shares, who is liable) and match them to the form, then give that form's row.
+
 ## Stakeholders
 
 | Group | Type | Main interest |
@@ -36,6 +38,8 @@
 
 To find who gains and who loses: ask who gets more money or a better deal from the decision, and whose main interest it works against.
 
+**Medium.** Which stakeholder group loses (or gains)? Ask whose main interest the decision works against, not who is only affected.
+
 ## SMART objectives
 
 1. **Specific:** says exactly what will change.
@@ -45,6 +49,8 @@ To find who gains and who loses: ask who gets more money or a better deal from t
 5. **Time-bound:** has a deadline.
 
 Target = current figure × (1 + target % ÷ 100). The objective is met if the figure at the deadline reaches the target.
+
+**Medium.** Which of four objectives is SMART? Each wrong one fails exactly one criterion: it has no number, no deadline, or a target above double last year's growth.
 
 ## SWOT analysis
 
@@ -58,6 +64,8 @@ Target = current figure × (1 + target % ÷ 100). The objective is met if the fi
 
 **Watch out:** a rival, a recession or a new law is external, so it can only be an opportunity or a threat.
 
+**Medium.** Which of four factors is, say, a Threat? Decide each factor's box (internal or external, helpful or harmful) and pick the one that matches.
+
 ## PESTLE analysis
 
 1. **Political:** government decisions and stability (elections, spending plans, unrest).
@@ -70,3 +78,5 @@ Target = current figure × (1 + target % ÷ 100). The objective is met if the fi
 If it is already a law, it is Legal; a government choice that isn't a law is Political.
 
 **Expert.** A PESTLE factor is external, so in a firm's SWOT it is an opportunity if it helps that firm and a threat if it harms it. The same change can be both, for different firms.
+
+**Hard.** Some factors fit two boxes. Apply the tie-breaks stated in the question: tax rates are Economic, new laws are Legal, government decisions that aren't laws are Political, and weather events are Environmental.

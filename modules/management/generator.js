@@ -166,6 +166,22 @@ const motHints = {
   herz: ["Herzberg's hygiene factors are about the job's surroundings: pay, conditions, security, supervision, policies, status and relationships.", "Motivators are about the work itself: achievement, recognition, responsibility, advancement and personal growth."],
 };
 
+const fill = (t, vars) => t.replace(/\{(\w+)\}/g, (_, k) => vars[k]);
+const an = (w) => (/^[aeiou]/i.test(w) ? "an" : "a");
+// Medium scenarios: an unmet need described in everyday words (no level named); level = index into MASLOW.
+const UNMET = [
+  ["{n} often skips lunch and cannot afford to heat their home on the pay offered.", 0],
+  ["{n} works long shifts with no proper breaks and goes home hungry and exhausted.", 0],
+  ["{n} lies awake worrying that the temporary contract will not be renewed.", 1],
+  ["{n} fears being hurt on the old machinery, and is anxious about being laid off with no sick pay.", 1],
+  ["{n} works alone all day and feels no connection to anyone in the team.", 2],
+  ["{n} is never invited to anything and feels like an outsider among colleagues.", 2],
+  ["{n} does good work, but nobody notices, and others are promoted for less.", 3],
+  ["{n} wants more respect from others and a title that shows what they have achieved.", 3],
+  ["{n} is comfortable, secure and well liked, but feels the job never uses their talents or lets them grow.", 4],
+  ["{n} has every need met at work except the chance to take on a challenge that fulfils their potential.", 4],
+];
+
 function genMotivation(diff, rng) {
   const name = rng.pick(PEOPLE);
   const firm = rng.pick(FIRMS);
@@ -176,7 +192,7 @@ function genMotivation(diff, rng) {
       return {
         prompt: `${firm} offers ${name} ${it.text}. Using **Maslow's hierarchy of needs**, which level of need does this mainly meet?`,
         ...c,
-        explanation: `${it.text[0].toUpperCase()}${it.text.slice(1)} meets a **${MASLOW[it.m].toLowerCase()}** need (level ${it.m + 1} of 5).`,
+        explanation: `${it.text[0].toUpperCase()}${it.text.slice(1)} meets ${an(MASLOW[it.m])} **${MASLOW[it.m].toLowerCase()}** need (level ${it.m + 1} of 5).`,
         hints: motHints.maslow,
         params: { diff, kind: "maslow", item: it.id },
       };
@@ -194,17 +210,14 @@ function genMotivation(diff, rng) {
   }
   if (diff === "medium") {
     if (rng.next() < 0.5) {
-      const it = rng.pick(MOT_ITEMS.filter((x) => x.h !== null));
-      const correct = [HERZ[it.h], HERZ_EFFECT[HERZ[it.h]]];
-      const cands = [];
-      for (const h of HERZ) for (const e of EFFECTS) cands.push([h, e]);
+      const u = rng.pick(UNMET);
+      const c = plainChoice(MASLOW[u[1]], MASLOW, rng, 5);
       return {
-        prompt: `${firm} improves ${it.text}. Using **Herzberg's two-factor theory**, what kind of factor is this, and what does improving it do?`,
-        // Plausible: the effect is one of Herzberg's two real effects (the swapped one is the classic confusion).
-        ...segChoice(["Factor", "Effect of improving it"], correct, cands, rng, diff, [], (t) => t[1] === HERZ_EFFECT[HERZ[0]] || t[1] === HERZ_EFFECT[HERZ[1]]),
-        explanation: `It is a **${HERZ[it.h].toLowerCase()}**. ${it.h === 0 ? "Improving a hygiene factor **removes dissatisfaction**, but Herzberg says it does not motivate on its own." : "Improving a motivator **increases motivation**, because it comes from the job itself."}`,
-        hints: [...motHints.herz, "Herzberg: hygiene factors only stop people being unhappy; motivators make them want to work harder."],
-        params: { diff, kind: "herzeffect", item: it.id },
+        prompt: `${fill(u[0], { n: name })} Using **Maslow's hierarchy of needs**, which level of need is mainly unmet at ${firm}?`,
+        ...c,
+        explanation: `The description points to ${an(MASLOW[u[1]])} **${MASLOW[u[1]].toLowerCase()}** need (level ${u[1] + 1} of 5).`,
+        hints: [motHints.maslow[0], "Ask what is missing for this person, not what they have: food and rest, security, belonging, recognition or growth."],
+        params: { diff, kind: "unmet", text: u[0] },
       };
     }
     const met = rng.int(0, 3);
@@ -236,7 +249,7 @@ function genMotivation(diff, rng) {
         const lvl = MASLOW.indexOf(t[0]);
         return lvl === 3 || (lvl < 3 ? t[1] === HERZ[0] : t[1] === HERZ[1]);
       }),
-      explanation: `Maslow: a **${MASLOW[it.m].toLowerCase()}** need. Herzberg: a **${HERZ[it.h].toLowerCase()}**.${it.id === "office" ? " Status meets esteem needs for Maslow, but Herzberg lists status as a hygiene factor." : ""}`,
+      explanation: `Maslow: ${an(MASLOW[it.m])} **${MASLOW[it.m].toLowerCase()}** need. Herzberg: a **${HERZ[it.h].toLowerCase()}**.${it.id === "office" ? " Status meets esteem needs for Maslow, but Herzberg lists status as a hygiene factor." : ""}`,
       hints: [motHints.maslow[0], motHints.herz[0] + " " + motHints.herz[1]],
       params: { diff, kind: "both", item: it.id },
     };
@@ -463,7 +476,7 @@ function genStructure(diff, rng) {
       prompt: `${firm} has **${L1} levels** of hierarchy. A rival with the same number of staff has **${L2} levels**. Compared with the rival, ${firm}'s structure is…`,
       // Plausible: a tall structure goes with narrow spans, a flat one with wide spans.
       ...segChoice(["Structure", "Spans of control"], correct, cands, rng, diff, [], (t) => (t[0] === "Taller") === (t[1] === "Narrower")),
-      explanation: `More levels means a **taller** structure. With the same number of staff spread over ${taller ? "more" : "fewer"} levels, each manager has ${taller ? "fewer" : "more"} direct reports, so spans are **${taller ? "narrower" : "wider"}**.`,
+      explanation: `${taller ? "More" : "Fewer"} levels means a **${taller ? "taller" : "flatter"}** structure. With the same number of staff spread over ${taller ? "more" : "fewer"} levels, each manager has ${taller ? "fewer" : "more"} direct reports, so spans are **${taller ? "narrower" : "wider"}**.`,
       hints: ["More levels for the same number of people means a taller structure.", "Tall structures have narrow spans of control; flat structures have wide spans."],
       params: { diff, kind: "tallflat", L1, L2 },
     };
@@ -491,7 +504,7 @@ function genStructure(diff, rng) {
       return {
         prompt: `The **chain of command** at ${firm}, from top to bottom, is: ${chain.join(" → ")}. An instruction from the ${chain[i].toLowerCase()} is passed down the chain to a ${chain[j].toLowerCase()}. How many people pass it on in between (not counting the sender or the receiver)?`,
         answerType: "number", answer: j - i - 1, tolerance: 0,
-        explanation: `Between the ${chain[i].toLowerCase()} and the ${chain[j].toLowerCase()} are: ${chain.slice(i + 1, j).join(", ")}. That is **${j - i - 1}** people.`,
+        explanation: `Between the ${chain[i].toLowerCase()} and the ${chain[j].toLowerCase()} ${j - i - 1 === 1 ? "is" : "are"}: ${chain.slice(i + 1, j).join(", ")}. That is **${j - i - 1}** ${j - i - 1 === 1 ? "person" : "people"}.`,
         hints: ["Find the sender and receiver in the chain, then count only the roles strictly between them."],
         params: { diff, kind: "chain", len, i, j },
       };
@@ -797,6 +810,10 @@ function expected(p) {
     case "herzeffect": {
       const h = vHerz(p.item);
       return h ? [h, h === "Motivator" ? "Increases motivation" : "Removes dissatisfaction"] : null;
+    }
+    case "unmet": {
+      const hits = UNMET.filter((u) => u[0] === p.text);
+      return hits.length === 1 ? [V_LEVEL[hits[0][1] + 1]] : null;
     }
     case "maslowstep": return [V_LEVEL[p.met + 1 + (p.up ? 1 : 0)]];
     case "both": return V_MASLOW[p.item] && vHerz(p.item) ? [V_LEVEL[V_MASLOW[p.item]], vHerz(p.item)] : null;

@@ -12,6 +12,8 @@
 3. **Herzberg's hygiene factors** surround the job: pay, conditions, job security, supervision, company policy, relationships and status. Improving them **removes dissatisfaction** but does not motivate.
 4. **Motivators** come from the work itself: achievement, recognition, responsibility, advancement and growth. Improving them **increases motivation**.
 
+**Medium.** A scenario describes what is missing for someone, without naming a level: ask which need is unmet (food and rest, security, belonging, recognition or growth).
+
 **Watch out:** a grander job title or bigger office meets *esteem* needs for Maslow, but Herzberg lists status as a *hygiene factor*.
 
 ## Leadership and McGregor
