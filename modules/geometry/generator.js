@@ -1,4 +1,5 @@
 import { sanitizeVisual, visualAxes } from "../../js/lib/visual.js";
+import { isHalfStep } from "../../js/lib/mathutil.js";
 // Geometry generator. Uses only the seeded rng passed in by the engine.
 // Whole-number answers are exact; anything with π or a square root is rounded to 2 decimals
 // (tolerance 0.005). Every prompt says which, and gives the unit.
@@ -143,7 +144,7 @@ function genPerimArea(difficulty, rng) {
   const kinds = {
     easy: ["rect-area", "rect-perim", "tri-area"],
     medium: ["rect-area", "rect-perim", "tri-area", "tri-perim", "circle-area", "circle-circ"],
-    hard: ["rect-area", "tri-area", "circle-area", "circle-circ", "circle-radius"],
+    hard: ["l-shape", "rect-reverse", "hole", "circle-radius"],
   }[difficulty];
   const kind = rng.pick(kinds);
   const hard = difficulty === "hard";
@@ -233,6 +234,84 @@ function genPerimArea(difficulty, rng) {
       "The perimeter of a triangle is its three sides added together.",
       `Add two first: \`_a + _b = ${a} + ${b} = ${a + b}\`. Then add \`_c\` (${c}).`,
     ];
+  } else if (kind === "l-shape") {
+    // An L-shape: a W by H rectangle with a smaller rectangle removed from one corner. Area or perimeter.
+    const W = rng.int(8, 24), H = rng.int(8, 24);
+    const cw = rng.int(2, W - 3), ch = rng.int(2, H - 3);
+    const askPerim = rng.next() < 0.4;
+    rounded = false;
+    values = { W, H, cw, ch, askPerim };
+    gv = [["_W", W], ["_H", H], ["_cw", cw], ["_ch", ch]];
+    vis = { kind: "shape", shape: "composite-l", dims: { width: W, height: H, cutWidth: cw, cutHeight: ch },
+      labels: { width: len(W), height: len(H), cutWidth: len(cw), cutHeight: len(ch) }, toScale: true };
+    const intro = `An L-shaped floor is made from a ${W} cm by ${H} cm rectangle with a ${cw} cm by ${ch} cm rectangle removed from one corner.`;
+    if (!askPerim) {
+      exact = W * H - cw * ch;
+      unit = "cm²";
+      prompt = `${intro} What is the area of the floor, in cm²?${WHOLE}`;
+      explanation = `Area = the whole rectangle minus the removed corner.\n\n\`${W} × ${H} - ${cw} × ${ch} = ${W * H} - ${cw * ch}\` ${result(exact, false, unit)}`;
+      candidates = [W * H, W * H + cw * ch, (W - cw) * (H - ch)]; // forgot to subtract, added, kept only the opposite corner
+      hints = [
+        "Think of the L as the full rectangle with the corner piece taken away.",
+        `Area of the full rectangle: \`_W × _H = ${W} × ${H} = ${W * H}\`. Area of the piece removed: \`_cw × _ch = ${cw * ch}\`.`,
+        "Subtract the removed piece from the full rectangle.",
+      ];
+    } else {
+      exact = 2 * (W + H);
+      unit = "cm";
+      prompt = `${intro} What is the perimeter of the floor, in cm?${WHOLE}`;
+      explanation = `Walk round the outside. The two edges of the notch together are as long as the two edges they replaced, so the perimeter equals that of the full rectangle.\n\n\`2 × (${W} + ${H})\` ${result(exact, false, unit)}`;
+      candidates = [2 * (W + H) + 2 * (cw + ch), 2 * (W + H) - 2 * (cw + ch), W * H - cw * ch];
+      hints = [
+        "The perimeter is the distance round the outside edge only.",
+        "Cutting a rectangular corner out replaces two edges with two new edges: one runs across, one runs down.",
+        "Compare the notch's two edges with the two edges of the original corner they replaced.",
+      ];
+    }
+  } else if (kind === "rect-reverse") {
+    // Area and one side given: find the other side, then the perimeter.
+    const w = rng.int(3, 15);
+    let l;
+    do l = rng.int(w + 1, 30);
+    while (l === w);
+    const A = l * w;
+    rounded = false;
+    values = { A, w };
+    gv = [["_A", A], ["_w", w]];
+    vis = rectVisual(l, w, { width: "?", height: len(w) });
+    exact = 2 * (l + w);
+    unit = "cm";
+    prompt = `A rectangle has an area of ${A} cm² and a width of ${w} cm. What is its perimeter, in cm?${WHOLE}`;
+    explanation = `First find the length: \`area ÷ width = ${A} ÷ ${w} = ${l}\`.\n\nThen perimeter = 2 × (length + width).\n\n\`2 × (${l} + ${w})\` ${result(exact, false, unit)}`;
+    candidates = [2 * (A + w), A + w, 2 * l]; // used the area as a side, added without doubling, doubled the length only
+    hints = [
+      "You are not given the length. Area = length × width, so work the length out first.",
+      `Divide the area by the width: \`_A / _w = ${A} / ${w}\`.`,
+      "Now you know both sides: perimeter = 2 × (length + width).",
+    ];
+  } else if (kind === "hole") {
+    // A square plate with a circular hole: area left.
+    let s, r, left;
+    do {
+      s = rng.int(8, 40);
+      r = rng.int(2, Math.floor((s - 1) / 2));
+      left = s * s - Math.PI * r * r;
+    } while (isHalfStep(left, 2, 1e-4));
+    rounded = true;
+    values = { s, r };
+    gv = [["_s", s], ["_r", r]];
+    vis = { kind: "shape", shape: "rectangle", dims: { width: s, height: s }, labels: { width: len(s), height: len(s) }, toScale: true,
+      caption: `A circular hole of radius ${len(r)} is cut out` };
+    exact = left;
+    unit = "cm²";
+    prompt = `A square metal plate has sides of ${s} cm. A circular hole of radius ${r} cm is cut out of it. What is the area of metal left, in cm²?${PI_ROUND}`;
+    explanation = `Area left = area of the square minus area of the hole.\n\n\`${s}² - π × ${r}² = ${s * s} - π × ${r * r}\` ${result(exact, true, unit)}`;
+    candidates = [s * s + Math.PI * r * r, Math.PI * r * r, s * s - Math.PI * 2 * r]; // added, the hole alone, used the circumference
+    hints = [
+      "Work out the area of the whole square, then the area of the circle, and subtract.",
+      `Square: \`_s² = ${s * s}\`. Circle: \`π × _r²\` with r = ${r}.`,
+      "Use π itself (type `pi`), subtract, then round to 2 decimal places.",
+    ];
   } else {
     // Circles: always π and 2 decimals.
     rounded = true;
@@ -302,7 +381,7 @@ function genAngles(difficulty, rng) {
   checkDifficulty(difficulty);
   const kinds = {
     easy: ["triangle", "supplementary", "complementary"],
-    medium: ["triangle", "isosceles", "polygon-sum", "regular-each", "supplementary"],
+    medium: ["parallel", "isosceles", "polygon-sum", "regular-each", "exterior"],
     hard: ["isosceles", "regular-each", "regular-sides", "polygon-missing"],
   }[difficulty];
   const kind = rng.pick(kinds);
@@ -342,6 +421,58 @@ function genAngles(difficulty, rng) {
         : "Complementary angles add up to 90°, a right angle (**c**omplementary, **c**orner).",
       `So take ${a} away from ${total}.`,
     ];
+  } else if (kind === "parallel") {
+    // Two parallel lines cut by a transversal: two linked relationships, so two steps.
+    let a;
+    do a = rng.int(35, 145);
+    while (a === 90);
+    const second = rng.next() < 0.5 ? "co-interior" : "supplementary";
+    values = { angles: [a], total: 180 };
+    gv = [["_a", a]];
+    exact = 180 - a;
+    const first = rng.next() < 0.5 ? "alternate" : "corresponding";
+    prompt = second === "co-interior"
+      ? `Two parallel lines are crossed by a transversal. Angle P is ${a}°. Angle Q is the ${first} angle to angle P, and angle R is co-interior to angle Q (between the same pair of lines, on the same side of the transversal). What is angle R?${DEG}`
+      : `Two parallel lines are crossed by a transversal. Angle P is ${a}°. Angle Q is the ${first} angle to angle P, and angle R lies with angle Q on a straight line. What is angle R?${DEG}`;
+    explanation =
+      `${first[0].toUpperCase() + first.slice(1)} angles between parallel lines are equal, so angle Q = ${a}°.\n\n` +
+      `${second === "co-interior" ? "Co-interior angles" : "Angles on a straight line"} add up to 180°.\n\n\`180 - ${a}\` ${result(exact, false, "°")}`;
+    candidates = [a, 360 - a, 90 - Math.abs(90 - a)];
+    hints = [
+      `Angle Q is the ${first} angle to angle P and the lines are parallel, so decide first what angle Q must be.`,
+      `${first[0].toUpperCase() + first.slice(1)} angles between parallel lines are equal.`,
+      second === "co-interior"
+        ? "Co-interior angles (inside the lines, same side) add up to 180°, not equal each other. Use that with angle Q."
+        : "Angles on a straight line add up to 180°. Use that with angle Q.",
+    ];
+  } else if (kind === "exterior") {
+    // Exterior angle of a triangle = the two opposite interior angles; either direction.
+    const a = rng.int(25, 90), b = rng.int(25, 90);
+    const e = a + b;
+    const find = rng.next() < 0.5 ? "exterior" : "interior";
+    values = { a, b, e, mode: find === "exterior" ? "ext" : "opp" };
+    gv = find === "exterior" ? [["_a", a], ["_b", b]] : [["_e", e], ["_a", a]];
+    if (find === "exterior") {
+      exact = e;
+      prompt = `One side of a triangle is extended to make an exterior angle. The two interior angles opposite it are ${a}° and ${b}°. What is the exterior angle?${DEG}`;
+      explanation = `An exterior angle of a triangle equals the sum of the two opposite interior angles.\n\n\`${a} + ${b}\` ${result(exact, false, "°")}`;
+      candidates = [180 - a - b, 180 - e + a, 360 - e];
+      hints = [
+        "The exterior angle is on a straight line with the interior angle next to it (so the two make 180°).",
+        "The interior angles of the triangle add to 180°. Use that to find the interior angle next to the exterior one.",
+        "Take that interior angle away from 180°. (Or notice the shortcut: the result equals the two opposite angles added.)",
+      ];
+    } else {
+      exact = b;
+      prompt = `An exterior angle of a triangle is ${e}°. One of the two interior angles opposite it is ${a}°. What is the other interior angle opposite it?${DEG}`;
+      explanation = `An exterior angle equals the sum of the two opposite interior angles, so the other one is the exterior angle minus ${a}°.\n\n\`${e} - ${a}\` ${result(exact, false, "°")}`;
+      candidates = [180 - e, 180 - e - a, e + a];
+      hints = [
+        "An exterior angle of a triangle equals the sum of the two interior angles opposite it.",
+        `So the two opposite angles add up to ${e}°.`,
+        `One of them is ${a}°; subtract it.`,
+      ];
+    }
   } else if (kind === "isosceles") {
     // Apex angle given; the two base angles are equal.
     const apex = difficulty === "medium" ? 2 * rng.int(10, 80) : rng.int(20, 160);
@@ -444,34 +575,107 @@ const TRIPLES = [
   [9, 40, 41],
   [12, 35, 37],
 ];
-// Easy (hypotenuse only) draws from more primitive triples, for a wider pool (ticket 014).
+// Easy (hypotenuse only) uses the four friendliest triples, small multiples only; Medium draws from TRIPLES.
 const EASY_TRIPLES = [
-  ...TRIPLES,
-  [11, 60, 61],
-  [28, 45, 53],
-  [33, 56, 65],
-  [16, 63, 65],
-  [48, 55, 73],
-  [13, 84, 85],
-  [36, 77, 85],
-  [39, 80, 89],
-  [65, 72, 97],
+  [3, 4, 5],
+  [5, 12, 13],
+  [8, 15, 17],
+  [7, 24, 25],
 ];
+
+// Hard: two steps, each a Pythagoras (or a Pythagoras and a perimeter/area). No bare hypotenuse/leg questions.
+function genPythagorasHard(rng) {
+  const kind = rng.pick(["iso-height", "rect-diag", "box-diag"]);
+  let prompt, exact, rounded = false, explanation, candidates, values, gv, hints, vis;
+  if (kind === "iso-height") {
+    // An isosceles triangle: equal sides s, base b. Height splits it into two right triangles.
+    let s, b;
+    if (rng.next() < 0.5) {
+      const [p, q, r] = rng.pick(TRIPLES);
+      const k = rng.int(1, 3);
+      s = r * k;
+      b = 2 * p * k;
+    } else {
+      do {
+        s = rng.int(6, 30);
+        b = 2 * rng.int(2, s - 2);
+      } while (isHalfStep(Math.sqrt(s * s - (b / 2) ** 2), 2, 1e-4));
+    }
+    const h = Math.sqrt(s * s - (b / 2) ** 2);
+    rounded = !Number.isInteger(h);
+    values = { s, b };
+    gv = [["_s", s], ["_b", b]];
+    vis = triVisual([len(b), len(s), len(s)], [null, null, null], [b, s, s]);
+    exact = h;
+    prompt = `An isosceles triangle has two equal sides of ${s} cm and a base of ${b} cm. What is its perpendicular height from the base, in cm?${rounded ? ROUND : WHOLE}`;
+    explanation =
+      `The height cuts the base in half, making two right triangles with hypotenuse ${s} and one leg ${num(b / 2)}.\n\n` +
+      `\`h² = ${s}² - ${num(b / 2)}² = ${s * s} - ${num((b / 2) ** 2)} = ${num(s * s - (b / 2) ** 2)}\`\n\n` +
+      `\`h = √${num(s * s - (b / 2) ** 2)}\` ${result(exact, rounded, "cm")}`;
+    candidates = [Math.sqrt(s * s - b * b), s - b / 2, Math.sqrt(s * s + (b / 2) ** 2)]; // used the whole base, subtracted, added
+    hints = [
+      "Draw the height from the top to the base. In an isosceles triangle it lands in the middle of the base.",
+      `That makes a right triangle: hypotenuse ${s} cm, and one leg is half the base, \`_b / 2 = ${num(b / 2)}\`.`,
+      `Now find the missing leg: \`h² = _s² - (_b / 2)²\`, then take the square root.${rounded ? " Round to 2 decimal places." : ""}`,
+    ];
+  } else if (kind === "rect-diag") {
+    // A rectangle: one side and the diagonal given; find the perimeter or the area.
+    const [p, q, r] = rng.pick(TRIPLES);
+    const k = rng.int(1, 4);
+    const [a, b] = rng.next() < 0.5 ? [p * k, q * k] : [q * k, p * k];
+    const d = r * k;
+    const area = rng.next() < 0.5;
+    values = { a, d, area };
+    gv = [["_a", a], ["_d", d]];
+    vis = rectVisual(a, b, { width: len(a), height: "?" }, `The diagonal is ${len(d)}`);
+    exact = area ? a * b : 2 * (a + b);
+    prompt = `A rectangle has one side of ${a} cm and a diagonal of ${d} cm. What is its ${area ? "area, in cm²" : "perimeter, in cm"}?${WHOLE}`;
+    explanation =
+      `The diagonal is the hypotenuse of a right triangle with the two sides as legs: \`b² = ${d}² - ${a}² = ${d * d - a * a}\`, so the other side is \`${b}\` cm.\n\n` +
+      (area ? `Area = \`${a} × ${b}\` ${result(exact, false, "cm²")}` : `Perimeter = \`2 × (${a} + ${b})\` ${result(exact, false, "cm")}`);
+    candidates = area ? [a * d, a * a, (a * b) / 2] : [2 * (a + d), a + b, 2 * a + b];
+    hints = [
+      "Draw the diagonal: it splits the rectangle into two right triangles, with the diagonal as the hypotenuse.",
+      `Find the missing side with \`b² = _d² - _a²\` (subtract, because _d is the hypotenuse).`,
+      area ? "Then area = length × width." : "Then perimeter = 2 × (length + width): double the sum of both sides.",
+    ];
+  } else {
+    // The longest straight line inside a box: two applications of Pythagoras.
+    const quads = [[1, 2, 2, 3], [2, 3, 6, 7], [1, 4, 8, 9], [4, 4, 7, 9], [2, 6, 9, 11], [6, 6, 7, 11], [3, 4, 12, 13], [2, 10, 11, 15]];
+    const [l0, w0, h0, d0] = rng.pick(quads);
+    const k = rng.int(1, 2);
+    const [l, w, h, d] = [l0 * k, w0 * k, h0 * k, d0 * k];
+    const dims = rng.shuffle([l, w, h]);
+    values = { l: dims[0], w: dims[1], h: dims[2] };
+    gv = [["_l", dims[0]], ["_w", dims[1]], ["_h", dims[2]]];
+    vis = cuboidVisual(dims[0], dims[1], dims[2]);
+    exact = d;
+    prompt = `A box measures ${dims[0]} cm by ${dims[1]} cm by ${dims[2]} cm. What is the length of the longest straight line that fits inside it, from one corner to the opposite corner, in cm?${WHOLE}`;
+    const base = Math.sqrt(dims[0] ** 2 + dims[1] ** 2);
+    explanation =
+      `First the diagonal of the base: \`${dims[0]}² + ${dims[1]}² = ${dims[0] ** 2 + dims[1] ** 2}\`.\n\n` +
+      `Then use it with the height: \`${num(dims[0] ** 2 + dims[1] ** 2)} + ${dims[2]}² = ${d * d}\`, so the length is \`√${d * d}\` ${result(exact, false, "cm")}`;
+    candidates = [base, dims[0] + dims[1] + dims[2], Math.sqrt(dims[1] ** 2 + dims[2] ** 2)]; // base diagonal only, added, a face diagonal
+    hints = [
+      "Work in two right triangles: first one lying on the base, then a vertical one that uses the height.",
+      "The base diagonal is the hypotenuse of a right triangle with the length and width as legs. Keep its square for the next step.",
+      "The corner-to-corner line is the hypotenuse of a second right triangle: legs = the base diagonal and the height. So its square is l² + w² + h².",
+    ];
+  }
+  const base = { prompt, tolerance: rounded ? 0.005 : 0, explanation, params: { kind, values, rounded }, ...givenRows(gv), visual: vis };
+  return { ...finish(base, exact, rounded, candidates, rng), hints };
+}
 
 function genPythagoras(difficulty, rng) {
   checkDifficulty(difficulty);
+  if (difficulty === "hard") return genPythagorasHard(rng);
   let a, b, c, find;
-  if (difficulty === "hard") {
-    find = rng.pick(["hyp", "leg"]);
-    a = dec1(rng, 2, 30);
-    b = dec1(rng, 2, 30);
-    c = dec1(rng, Math.ceil(a) + 1, Math.ceil(a) + 25); // only used for "leg"; hypotenuse c > leg a
-  } else {
+  {
     const [p, q, r] = rng.pick(difficulty === "easy" ? EASY_TRIPLES : TRIPLES);
-    const k = rng.int(1, difficulty === "easy" ? 4 : 8);
+    const k = rng.int(1, difficulty === "easy" ? 2 : 8);
     [a, b] = rng.next() < 0.5 ? [p * k, q * k] : [q * k, p * k];
     c = r * k;
-    find = difficulty === "easy" ? "hyp" : rng.pick(["hyp", "leg"]);
+    find = difficulty === "easy" ? "hyp" : rng.pick(["hyp", "leg", "leg"]); // Medium leans on the missing-leg twist
   }
   const rounded = difficulty === "hard";
   const end = rounded ? ROUND : WHOLE;
@@ -513,9 +717,77 @@ function genPythagoras(difficulty, rng) {
   return { ...finish(base, exact, rounded, candidates, rng), hints };
 }
 
+// Hard: new solids (cone, pyramid) and working backwards or converting units, not Medium with decimals.
+function genVolumeHard(rng) {
+  const kind = rng.pick(["cone", "pyramid", "cuboid-reverse", "litres"]);
+  let prompt, exact, rounded = false, explanation, candidates, values, gv, hints, vis;
+  if (kind === "cone") {
+    const r = rng.int(2, 12), h = rng.int(3, 20);
+    values = { r, h };
+    gv = [["_r", r], ["_h", h]];
+    rounded = true;
+    exact = (Math.PI * r * r * h) / 3;
+    prompt = `A cone has a base radius of ${r} cm and a perpendicular height of ${h} cm. Using volume of a cone = ⅓ × π × r² × h, what is its volume, in cm³?${PI_ROUND}`;
+    explanation = `Volume = ⅓ × π × r² × h.\n\n\`⅓ × π × ${r}² × ${h} = ⅓ × π × ${r * r * h}\` ${result(exact, true, "cm³")}`;
+    candidates = [Math.PI * r * r * h, (Math.PI * r * r * h) / 6, (Math.PI * r * h) / 3]; // forgot the ⅓, halved instead, forgot to square r
+    hints = [
+      "A cone is one third of the cylinder with the same base and height.",
+      `The matching cylinder has volume \`π × _r² × _h\` with r = ${r}, h = ${h}: square the radius first.`,
+      "Divide that by 3, using π itself (type `pi`), and round to 2 decimal places.",
+    ];
+    vis = undefined;
+  } else if (kind === "pyramid") {
+    const s = rng.int(3, 15), h = 3 * rng.int(2, 6);
+    values = { s, h };
+    gv = [["_s", s], ["_h", h]];
+    exact = (s * s * h) / 3;
+    prompt = `A pyramid has a square base of side ${s} cm and a perpendicular height of ${h} cm. Using volume of a pyramid = ⅓ × base area × height, what is its volume, in cm³?${WHOLE}`;
+    explanation = `Base area = \`${s}² = ${s * s}\` cm².\n\nVolume = \`⅓ × ${s * s} × ${h}\` ${result(exact, false, "cm³")}`;
+    candidates = [s * s * h, (s * h) / 3, (4 * s * h) / 3]; // forgot the ⅓, forgot to square the side, used the perimeter
+    hints = [
+      "A pyramid is one third of the prism with the same base and height.",
+      `The base is a square: area \`_s² = ${s * s}\`.`,
+      "Multiply the base area by the height, then divide by 3.",
+    ];
+  } else if (kind === "cuboid-reverse") {
+    const l = rng.int(3, 15), w = rng.int(3, 15), h = rng.int(2, 20);
+    const V = l * w * h;
+    values = { l, w, V };
+    gv = [["_V", V], ["_l", l], ["_w", w]];
+    vis = { ...cuboidVisual(l, w, h), labels: { length: len(l), width: len(w), height: "?" } };
+    exact = h;
+    prompt = `A cuboid has a volume of ${V} cm³. Its base is ${l} cm long and ${w} cm wide. How high is it, in cm?${WHOLE}`;
+    explanation = `Volume = length × width × height, so height = volume ÷ (length × width).\n\n\`${V} ÷ (${l} × ${w}) = ${V} ÷ ${l * w}\` ${result(exact, false, "cm")}`;
+    candidates = [V / l, V / (l + w), V - l * w]; // divided by one side only, divided by the sum, subtracted
+    hints = [
+      "Work backwards: volume = base area × height, so height = volume ÷ base area.",
+      `Base area: \`_l × _w = ${l} × ${w} = ${l * w}\`.`,
+      "Divide the volume by the base area.",
+    ];
+  } else {
+    // Litres: sides in cm, tank volume in litres (1 L = 1000 cm³); whole litres because each side is a multiple of 10.
+    const l = 10 * rng.int(3, 12), w = 10 * rng.int(3, 10), h = 10 * rng.int(2, 8);
+    values = { l, w, h };
+    gv = [["_l", l], ["_w", w], ["_h", h]];
+    vis = cuboidVisual(l, w, h);
+    exact = (l * w * h) / 1000;
+    prompt = `A rectangular tank is ${l} cm long, ${w} cm wide and ${h} cm deep. How many litres of water does it hold when full? (1 litre = 1000 cm³.)${WHOLE}`;
+    explanation = `Volume = \`${l} × ${w} × ${h} = ${l * w * h}\` cm³.\n\nDivide by 1000 to convert to litres: \`${l * w * h} ÷ 1000\` ${result(exact, false, "litres")}`;
+    candidates = [l * w * h, (l * w * h) / 100, (l * w * h) / 10000]; // cm³ not converted, divided by 100, by 10 000
+    hints = [
+      "Work out the volume in cm³ first: length × width × depth.",
+      `\`_l × _w × _h = ${l} × ${w} × ${h}\`.`,
+      "There are 1000 cm³ in 1 litre: divide to convert.",
+    ];
+  }
+  const base = { prompt, tolerance: rounded ? 0.005 : 0, explanation, params: { kind, values, rounded }, ...givenRows(gv), ...(vis ? { visual: vis } : {}) };
+  return { ...finish(base, exact, rounded, candidates, rng), hints };
+}
+
 function genVolume(difficulty, rng) {
   if (difficulty !== "medium" && difficulty !== "hard") throw new Error(`volume has no "${difficulty}" level`);
   const hard = difficulty === "hard";
+  if (hard) return genVolumeHard(rng);
   const kind = rng.pick(["cuboid", "cylinder", "sphere"]);
   let prompt, exact, rounded, explanation, candidates, values, gv, hints, vis;
 
@@ -843,7 +1115,9 @@ function xAlgAngles(rng) {
     ...xGivenIf(cs.map((c, i) => [`_c${i + 1}`, c]).filter(([, c]) => c !== 0)),
     hints: [
       `The angles of a ${quad ? "quadrilateral" : "triangle"} add up to ${total}°. Add all the expressions together.`,
-      `Collect the x terms and the numbers: you should get \`${xLin(M, C)} = ${total}\`.`,
+      Math.abs(C) === largest
+        ? `Collect the x terms and the numbers: the x terms add up to ${M}x, and the numbers combine into one constant on the same side.`
+        : `Collect the x terms and the numbers: you should get \`${xLin(M, C)} = ${total}\`.`,
       "Solve for x, then put it back into each angle.",
     ],
   };
@@ -1360,8 +1634,13 @@ export function verify(question, answer) {
       residual = Math.PI * x * x - k.A;
       sens = Math.PI * (2 * x + 0.01);
       break;
+    case "exterior": // the exterior angle is the sum of the two opposite interior angles
+      residual = k.mode === "ext" ? x - (k.a + k.b) : x + k.a - k.e;
+      sens = 1;
+      break;
     case "triangle":
     case "supplementary":
+    case "parallel":
     case "complementary":
     case "polygon-missing":
       residual = x + sumOf(k.angles) - k.total;
@@ -1393,9 +1672,56 @@ export function verify(question, answer) {
       residual = x * x + k.a * k.a - k.c * k.c;
       sens = 2 * x + 0.01;
       break;
+    case "l-shape": // area as two rectangles (left column + right-hand strip), perimeter by walking every edge
+      residual = k.askPerim
+        ? x - (k.W + k.H + (k.W - k.cw) + (k.H - k.ch) + k.cw + k.ch)
+        : x - ((k.W - k.cw) * k.H + k.cw * (k.H - k.ch));
+      sens = 1;
+      break;
+    case "rect-reverse": // length = A / w, perimeter 2(l + w)
+      residual = x - 2 * (k.A / k.w + k.w);
+      sens = 1;
+      break;
+    case "hole": // x = s² − π·r²
+      residual = x - (k.s * k.s - Math.PI * k.r * k.r);
+      sens = 1;
+      break;
+    case "iso-height": // x² + (b/2)² = s²
+      residual = x * x + (k.b / 2) ** 2 - k.s * k.s;
+      sens = 2 * x + 0.01;
+      break;
+    case "rect-diag": { // other side y = √(d² − a²); perimeter 2(a+y) or area a·y, both worked back to y
+      if (!(k.d > k.a)) return false;
+      const y = k.area ? x / k.a : x / 2 - k.a;
+      residual = y * y + k.a * k.a - k.d * k.d;
+      sens = k.area ? (2 * y) / k.a + 0.01 : y + 0.01;
+      break;
+    }
+    case "box-diag": // x² = l² + w² + h²
+      residual = x * x - k.l * k.l - k.w * k.w - k.h * k.h;
+      sens = 2 * x + 0.01;
+      break;
     case "cuboid":
       residual = x - k.l * k.w * k.h;
       sens = 1;
+      break;
+    case "cone": // 3x = π·r²·h
+      residual = 3 * x - Math.PI * k.r * k.r * k.h;
+      sens = 3;
+      break;
+    case "pyramid": // 3x = s²·h
+      residual = 3 * x - k.s * k.s * k.h;
+      sens = 3;
+      break;
+    case "cuboid-reverse": // x · (l·w) = V
+      if (!Number.isInteger(x)) return false;
+      residual = x * k.l * k.w - k.V;
+      sens = k.l * k.w;
+      break;
+    case "litres": // 1000x = l·w·h
+      if (!Number.isInteger(x)) return false;
+      residual = 1000 * x - k.l * k.w * k.h;
+      sens = 1000;
       break;
     case "cylinder": // 4x = π·d²·h
       residual = 4 * x - Math.PI * (2 * k.r) ** 2 * k.h;

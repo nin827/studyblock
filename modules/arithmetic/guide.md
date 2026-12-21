@@ -41,7 +41,7 @@ Example: `72 - 38`. Ones: 2 is less than 8, so borrow: 12 - 8 = 4. Tens: 6 - 3 =
 ## Division
 
 1. Turn it into a times-table question: `56 ÷ 7` means "what times 7 makes 56?"
-2. For bigger answers, take out a chunk of 10s first (`360 ÷ 15`: 15 × 20 = 300, leaving 60 = 15 × 4, so 24).
+2. For a 3-digit number and a 2-digit divisor, take out a chunk of 10s first (`360 ÷ 15`: 15 × 20 = 300, leaving 60 = 15 × 4, so 24).
 3. Hard level: use long or short division. Find the whole-number part and the remainder.
 4. Put a decimal point, bring down a 0, and keep dividing. Work out 3 decimal places, then round to 2.
 

@@ -11,7 +11,8 @@
 
 1. Find the greatest common factor (GCF) of the top and the bottom: the biggest number that divides both exactly.
 2. Divide the top and the bottom by it.
-3. Hard level, mixed number: divide the top by the bottom. The whole number is how many times it fits, and the remainder goes over the same bottom.
+3. Medium level, products: when the top and bottom are written as products, cancel any factor that appears on both (`(5 × 6) / (9 × 5)`: cancel the 5s to get `6/9`, then divide by 3 to get `2/3`), or multiply out and find the GCF.
+4. Hard level, mixed number: divide the top by the bottom. The whole number is how many times it fits, and the remainder goes over the same bottom.
 
 Example: `18/24`. The GCF is 6, so `18/24 = 3/4`.
 
@@ -35,7 +36,7 @@ Example: `1/3 + 1/4 = 4/12 + 3/12 = 7/12`.
 3. Multiply the tops together and the bottoms together.
 4. Simplify, and turn the result into a mixed number if the question asks for one.
 
-Example: `3/4 ÷ 1/2 = 3/4 × 2/1 = 6/4 = 3/2`.
+Medium questions are divisions: always flip the second fraction. Example: `3/4 ÷ 1/2 = 3/4 × 2/1 = 6/4 = 3/2`.
 
 **Watch out:** flip only the fraction you are dividing **by**, never the first one.
 
@@ -46,4 +47,4 @@ Example: `3/4 ÷ 1/2 = 3/4 × 2/1 = 6/4 = 3/2`.
 3. Decimal to fraction: count the decimal places and put the digits over 10, 100 or 1000 (`0.35 = 35/100`), then simplify. A percent is out of 100: `45% = 45/100`.
 4. Comparing: put all the fractions over a common denominator and compare the tops, or turn each into a decimal.
 
-**Watch out:** round to 2 decimal places when asked, from the third digit (`0.375` rounds to `0.38`).
+**Watch out:** round to 2 decimal places when asked, from the third digit (`0.375` rounds to `0.38`). Hard questions use improper fractions that never end (`5/3 = 1.666…`), so there is always rounding to do.

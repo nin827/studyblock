@@ -104,23 +104,29 @@ function genUnit(difficulty, rng) {
   }
 
   if (difficulty === "hard") {
-    const kind = rng.pick(["per-kg", "multibuy", "order"]);
-    if (kind === "per-kg") {
-      let size, p, exact, prod, u;
+    const kind = rng.pick(["mixed-best", "multibuy", "order"]);
+    if (kind === "mixed-best") {
+      // two packs in different units (g and kg): how much cheaper per kg is the better buy
+      let prod, u, sA, pA, sB10, pB, perA, perB, diff;
       do {
-        [prod, u] = rng.pick(PRODUCTS);
-        size = 25 * rng.int(6, 60);
-        p = rng.int(120, 1599);
-        exact = (p * 1000) / size; // cents per kg or per L
-      } while (nearTie(exact, 0) || Number.isInteger(exact) || size % 1000 === 0);
-      const big = u === "g" ? "kg" : "L";
+        [prod] = rng.pick(PRODUCTS.filter(([, un]) => un === "g"));
+        sA = 50 * rng.int(4, 18);
+        pA = rng.int(150, 1299);
+        sB10 = rng.int(10, 30); // pack B size in tenths of a kg
+        pB = rng.int(250, 3499);
+        perA = (pA * 1000) / sA; // cents per kg
+        perB = (pB * 10) / sB10;
+        diff = Math.abs(perA - perB);
+      } while (Math.abs(diff - Math.floor(diff) - 0.5) < 2e-2 || Number.isInteger(diff) || diff < 20);
+      void u;
+      const betterA = perA < perB;
       return {
-        prompt: `A ${size} ${u} pack of ${prod} costs **${cash(p / 100)}**. What is the price per ${big}?${CENTS}`,
-        answerType: "number", answer: roundK(exact, 0) / 100, tolerance: 0.005,
-        given: [{ label: "_price", value: p / 100 }, { label: "_size", value: size }],
-        explanation: `${size} ${u} = ${num(size / 1000)} ${big}. \`_price / (_size / 1000)\` = ${num(p / 100)} / ${num(size / 1000)} ${approx(exact / 100)}, which rounds to **${cash2(roundK(exact, 0) / 100)}** per ${big}.`,
-        hints: [`Change the size to ${big} first: 1 ${big} = 1000 ${u}.`, `Divide the price by the size in ${big} (a pack under 1 ${big} gives a price per ${big} bigger than the pack price).`],
-        params: { kind, size, p },
+        prompt: `Two packs of ${prod}:\n\n- **Pack A:** ${sA} g for ${cash(pA / 100)}\n- **Pack B:** ${num(sB10 / 10)} kg for ${cash(pB / 100)}\n\nHow much **cheaper per kg**, in dollars, is the better-value pack than the other?${CENTS}`,
+        answerType: "number", answer: roundK(diff, 0) / 100, tolerance: 0.005,
+        given: [{ label: "_size_a", value: sA }, { label: "_price_a", value: pA / 100 }, { label: "_size_b", value: sB10 / 10 }, { label: "_price_b", value: pB / 100 }],
+        explanation: `Pack A: ${num(pA / 100)} / ${num(sA / 1000)} kg ${approx(perA / 100)} per kg. Pack B: ${num(pB / 100)} / ${num(sB10 / 10)} kg ${approx(perB / 100)} per kg. ${betterA ? "A" : "B"} is cheaper; the gap is ${num(diff / 100)}, which rounds to **${cash2(roundK(diff, 0) / 100)}** per kg.`,
+        hints: ["The two sizes are in different units, so change them to the same one first (1 kg = 1000 g).", "Work out the price per kg for each pack.", "Find which is cheaper, then take the smaller price per kg from the bigger. Round only at the end."],
+        params: { kind, sA, pA, sB10, pB },
       };
     }
     if (kind === "multibuy") {
@@ -243,7 +249,11 @@ function verifyUnit(q, ans) {
       return ans === (pA * nB < pB * nA ? "Pack A" : "Pack B"); // cross-multiply instead of dividing
     }
     case "per-100": return Math.abs(c * p.size - 100 * p.p) <= 0.5 * p.size;
-    case "per-kg": return Math.abs(c * p.size - 1000 * p.p) <= 0.5 * p.size;
+    case "mixed-best": {
+      // per gram for each pack, then back to per kg
+      const perG = Math.abs(p.pA / p.sA - p.pB / (p.sB10 * 100));
+      return Math.abs(c - perG * 1000) <= 0.5 + 1e-9;
+    }
     case "best-of-3": {
       const i = letters.indexOf(ans);
       return i >= 0 && p.packs.every(([s, pr], j) => j === i || p.packs[i][1] * s < pr * p.packs[i][0]);
@@ -314,31 +324,41 @@ function genDiscount(difficulty, rng) {
   }
 
   if (difficulty === "medium") {
-    const kind = rng.pick(["sale-cents", "tax"]);
-    let pc, pct, exact;
-    do {
-      pc = rng.int(500, 25000);
-      pct = kind === "tax" ? rng.int(3, 12) : rng.int(5, 60);
-      exact = kind === "tax" ? (pc * (100 + pct)) / 100 : (pc * (100 - pct)) / 100;
-    } while (nearTie(exact, 0) || Number.isInteger(exact));
-    const ans = roundK(exact, 0) / 100;
-    if (kind === "tax") {
+    const kind = rng.pick(["coupon-pct", "tax-diff"]);
+    if (kind === "coupon-pct") {
+      let pc, cp, pct, exact;
+      do {
+        pc = rng.int(2000, 25000);
+        cp = 100 * rng.int(2, 15);
+        pct = rng.pick([10, 15, 20, 25, 30, 40]);
+        exact = ((pc - cp) * (100 - pct)) / 100;
+      } while (pc - cp < 500 || nearTie(exact, 0) || Number.isInteger(exact));
+      const ans = roundK(exact, 0) / 100;
       return {
-        prompt: `${item[0].toUpperCase() + item.slice(1)} is priced at **${cash(pc / 100)}** before tax. Sales tax is **${pct}%**. What is the price including tax?${CENTS}`,
+        prompt: `${item[0].toUpperCase() + item.slice(1)} costs **${cash(pc / 100)}**. You use a **$${cp / 100} coupon** first, and then the shop takes **${pct}% off** the reduced price. What do you pay?${CENTS}`,
         answerType: "number", answer: ans, tolerance: 0.005,
-        given: [{ label: "_price", value: pc / 100 }, { label: "_tax", value: pct }],
-        explanation: `Including tax is ${100 + pct}% of the price: \`_price * (1 + _tax / 100)\` = ${num(pc / 100)} × ${num(1 + pct / 100)} ${approx(exact / 100)}, which rounds to **${cash2(ans)}**.`,
-        hints: [`Adding ${pct}% means paying ${100 + pct}% of the price.`, `Multiply by ${num(1 + pct / 100)} and round to the nearest cent.`],
-        params: { kind, pc, pct },
+        given: [{ label: "_price", value: pc / 100 }, { label: "_coupon", value: cp / 100 }, { label: "_pct", value: pct }],
+        explanation: `After the coupon: ${num(pc / 100)} − ${cp / 100} = ${num((pc - cp) / 100)}. Then you pay ${100 - pct}%: \`(_price - _coupon) * (1 - _pct / 100)\` = ${num((pc - cp) / 100)} × ${num(1 - pct / 100)} ${approx(exact / 100)}, which rounds to **${cash2(ans)}**.`,
+        hints: ["The coupon comes off first, so work out the reduced price.", `Then ${pct}% comes off that new price: multiply it by ${num(1 - pct / 100)}.`, "Round to the nearest cent at the end."],
+        params: { kind, pc, cp, pct },
       };
     }
+    // tax-diff: one item shown before tax, one tax-inclusive
+    let pa, pb, pct, exact;
+    do {
+      pa = rng.int(1500, 20000);
+      pct = rng.int(4, 12);
+      exact = (pa * (100 + pct)) / 100;
+      pb = Math.round(exact * (0.55 + 0.4 * rng.next()));
+    } while (nearTie(exact, 0) || Number.isInteger(exact) || exact - pb < 100);
+    const diffC = roundK(exact - pb, 0) / 100;
     return {
-      prompt: `${item[0].toUpperCase() + item.slice(1)} costs **${cash(pc / 100)}** and is reduced by **${pct}%**. What is the sale price?${CENTS}`,
-      answerType: "number", answer: ans, tolerance: 0.005,
-      given: [{ label: "_price", value: pc / 100 }, { label: "_pct", value: pct }],
-      explanation: `After ${pct}% off you pay ${100 - pct}%: \`_price * (1 - _pct / 100)\` = ${num(pc / 100)} × ${num(1 - pct / 100)} ${approx(exact / 100)}, which rounds to **${cash2(ans)}**.`,
-      hints: [`Taking ${pct}% off leaves ${100 - pct}% of the price.`, `Multiply by ${num(1 - pct / 100)} and round to the nearest cent.`],
-      params: { kind, pc, pct },
+      prompt: `${item[0].toUpperCase() + item.slice(1)} in Shop A is **${cash(pa / 100)} before tax**, and **${pct}% sales tax** is added at the till. In Shop B the same thing costs **${cash(pb / 100)}** with tax already included. How much more do you pay in Shop A?${CENTS}`,
+      answerType: "number", answer: diffC, tolerance: 0.005,
+      given: [{ label: "_a", value: pa / 100 }, { label: "_tax", value: pct }, { label: "_b", value: pb / 100 }],
+      explanation: `Shop A with tax: \`_a * (1 + _tax / 100)\` = ${num(pa / 100)} × ${num(1 + pct / 100)} ${approx(exact / 100)}. Take off Shop B's ${num(pb / 100)}: **${cash2(diffC)}** more.`,
+      hints: [`Shop A's price is before tax, so add the ${pct}% first.`, "Then compare like with like: subtract Shop B's tax-included price."],
+      params: { kind, pa, pb, pct },
     };
   }
 
@@ -451,8 +471,8 @@ function verifyDiscount(q, ans) {
   switch (p.kind) {
     case "sale": return (p.price - Number(ans)) * 100 === p.price * p.pct;
     case "saving": return Number(ans) * 100 === p.price * p.pct;
-    case "sale-cents": return Math.abs(c(ans) * 100 - p.pc * (100 - p.pct)) <= 50;
-    case "tax": return Math.abs(c(ans) * 100 - p.pc * (100 + p.pct)) <= 50;
+    case "coupon-pct": return Math.abs(c(ans) * 100 - (p.pc - p.cp) * (100 - p.pct)) <= 50;
+    case "tax-diff": return Math.abs((c(ans) + p.pb) * 100 - p.pa * (100 + p.pct)) <= 50;
     case "successive": {
       // Apply both to $100 and to the single % to $100: same result.
       const two = 100 * (1 - p.a / 100) * (1 - p.b / 100);
@@ -512,7 +532,7 @@ function genBudget(difficulty, rng) {
   }
 
   if (difficulty === "medium") {
-    const kind = rng.pick(["split", "weekly"]);
+    const kind = rng.pick(["split", "two-rates"]);
     if (kind === "split") {
       let bill, tip, n, exact;
       do {
@@ -531,16 +551,19 @@ function genBudget(difficulty, rng) {
         params: { kind, bill, tip, n },
       };
     }
-    const h = rng.int(8, 40) + (rng.next() < 0.5 ? 0.5 : 0);
-    const r = 2 * rng.int(550, 1500); // even cents keep half hours whole
-    const pay = h * r;
+    const h1 = rng.int(4, 16) + (rng.next() < 0.5 ? 0.5 : 0);
+    const h2 = rng.int(3, 12) + (rng.next() < 0.5 ? 0.5 : 0);
+    const r1 = 2 * rng.int(500, 1000);
+    const r2 = r1 + 2 * rng.int(100, 400);
+    const pay = h1 * r1 + h2 * r2;
+    const job = rng.pick(["at a garden centre", "in a café", "at a leisure centre"]);
     return {
-      prompt: `You work **${num(h)} hours** this week at **${cash(r / 100)} per hour**. What is your pay for the week, in dollars?`,
+      prompt: `A weekend job ${job} pays **${cash(r1 / 100)} per hour on Saturday** and **${cash(r2 / 100)} per hour on Sunday**. You work **${num(h1)} hours** on Saturday and **${num(h2)} hours** on Sunday. How much do you earn in the weekend, in dollars?`,
       answerType: "number", answer: pay / 100, tolerance: 0.005,
-      given: [{ label: "_hours", value: h }, { label: "_rate", value: r / 100 }],
-      explanation: `\`_hours * _rate\` = ${num(h)} × ${num(r / 100)} = **${cash2(pay / 100)}**.`,
-      hints: ["Pay = hours × hourly rate.", "Half an hour is 0.5 of an hour."],
-      params: { kind, h, r },
+      given: [{ label: "_sat_hours", value: h1 }, { label: "_sat_rate", value: r1 / 100 }, { label: "_sun_hours", value: h2 }, { label: "_sun_rate", value: r2 / 100 }],
+      explanation: `Saturday: ${num(h1)} × ${num(r1 / 100)} = ${num((h1 * r1) / 100)}. Sunday: ${num(h2)} × ${num(r2 / 100)} = ${num((h2 * r2) / 100)}. Total: \`_sat_hours * _sat_rate + _sun_hours * _sun_rate\` = **${cash2(pay / 100)}**.`,
+      hints: ["The two days pay at different rates, so work out each day's pay separately.", "Add the two days' pay together."],
+      params: { kind, h1, h2, r1, r2 },
     };
   }
 
@@ -653,7 +676,7 @@ function verifyBudget(q, ans) {
     case "change": return c(ans) + p.prices.reduce((s, v) => s + v, 0) === p.note;
     case "wage": return Number(ans) / p.h === p.r;
     case "split": return Math.abs(c(ans) * p.n * 100 - p.bill * (100 + p.tip)) <= 50 * p.n;
-    case "weekly": return Math.abs(c(ans) - p.h * p.r) < 1e-6;
+    case "two-rates": return Math.abs(c(ans) * 2 - (p.h1 * p.r1 * 2 + p.h2 * p.r2 * 2)) < 1e-6;
     case "budget-left": return Math.abs(Number(ans) + p.fixed - p.income * (1 - (p.rent + p.food) / 100)) < 0.006;
     case "save-weeks": {
       // Week by week until the savings reach the goal.
@@ -696,7 +719,7 @@ function genCurrency(difficulty, rng) {
     };
   }
   if (difficulty === "medium") {
-    const kind = rng.pick(["to-dollars", "to-foreign-dec"]);
+    const kind = rng.pick(["to-dollars", "left-dollars"]);
     if (kind === "to-dollars") {
       let f, rate, exact;
       do {
@@ -713,19 +736,20 @@ function genCurrency(difficulty, rng) {
         params: { kind, f, rate },
       };
     }
-    let d, rate, exact;
+    let d, rate, f, exact;
     do {
-      d = rng.int(20, 800);
+      d = 10 * rng.int(3, 40);
       rate = rng.int(150, 4000) / 100;
-      exact = d * rate * 100;
-    } while (nearTie(exact, 0) || Number.isInteger(d * rate));
+      f = 5 * rng.int(Math.ceil((d * rate * 0.15) / 5), Math.floor((d * rate * 0.7) / 5));
+      exact = d * 100 - (f * 100) / rate; // cents
+    } while (f < 10 || nearTie(exact, 0) || Number.isInteger(exact));
     return {
-      prompt: `Use the rate **$1 = ${num(rate)} ${cur}**. How many ${cur} do you get for **$${d}**? Round to 2 decimal places.`,
-      answerType: "number", answer: roundK(d * rate, 2), tolerance: 0.005,
-      given: [{ label: "_dollars", value: d }, { label: "_rate", value: rate }],
-      explanation: `\`_dollars * _rate\` = ${d} × ${num(rate)} = ${num(d * rate)}${Number.isInteger(exact) ? "" : `, which rounds to ${roundK(d * rate, 2).toFixed(2)}`}: **${roundK(d * rate, 2).toFixed(2)} ${cur}**.`,
-      hints: ["Dollars to the foreign currency: multiply by the rate.", "Round to 2 decimal places."],
-      params: { kind, d, rate },
+      prompt: `Use the rate **$1 = ${num(rate)} ${cur}**. You change **$${d}** into ${cur} and spend **${f} ${cur}** on a meal. If you changed what is left back at the same rate, how many dollars would you get?${CENTS}`,
+      answerType: "number", answer: roundK(exact, 0) / 100, tolerance: 0.005,
+      given: [{ label: "_dollars", value: d }, { label: "_rate", value: rate }, { label: "_spent", value: f }],
+      explanation: `You get ${d} × ${num(rate)} = ${num(d * rate)} ${cur}. After the meal ${num(d * rate)} − ${f} = ${num(d * rate - f)} ${cur} is left. Back to dollars: \`(_dollars * _rate - _spent) / _rate\` ${approx(exact / 100)}, which rounds to **${cash2(roundK(exact, 0) / 100)}**.`,
+      hints: ["First find how many " + cur + " you got for the dollars.", "Take off what you spent.", "Going back to dollars means dividing by the rate. Round to the nearest cent."],
+      params: { kind, d, rate, f },
     };
   }
   if (difficulty === "hard") {
@@ -828,7 +852,7 @@ function verifyCurrency(q, ans) {
   switch (p.kind) {
     case "to-foreign": return Math.abs(x / p.rate - p.d) < 1e-9;
     case "to-dollars": return Math.abs(x * p.rate - p.f) <= 0.005 * p.rate + 1e-9;
-    case "to-foreign-dec": return Math.abs(x / p.rate - p.d) <= 0.005 / p.rate + 1e-9;
+    case "left-dollars": return Math.abs(x * p.rate + p.f - p.d * p.rate) <= 0.005 * p.rate + 1e-9;
     case "fee-pct": case "fee-flat": {
       // Back from the foreign amount to dollars, then add the fee back.
       const usd = x / p.rate;

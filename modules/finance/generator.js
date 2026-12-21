@@ -143,13 +143,67 @@ function genDepreciation(difficulty, rng) {
     difficulty === "easy"
       ? ["sl-charge", "sl-book"]
       : difficulty === "medium"
-        ? ["sl-charge", "sl-book", "rb-book"]
+        ? ["sl-pct", "sl-below", "rb-book"]
         : ["rb-book", "rb-rate", "rb-charge"]
   );
   const easy = difficulty === "easy";
   let prompt, exact, fmt, unit, lines, intro, candidates, values;
 
-  if (kind === "sl-charge" || kind === "sl-book") {
+  if (kind === "sl-pct") {
+    // Medium: the salvage value is given as a percent of cost, so it has to be worked out first.
+    let C, s, n;
+    for (let t = 0; t < 50; t++) {
+      C = 100 * rng.int(50, 800);
+      s = rng.pick([5, 10, 15, 20, 25]);
+      n = rng.int(4, 12);
+      exact = (C - (C * s) / 100) / n;
+      if (tieFree(exact)) break;
+    }
+    fmt = "2dp";
+    unit = "money";
+    values = { C, s, n };
+    prompt =
+      `${a.biz} buys ${a.asset} for ${cash(C)}. It expects to use it for ${years(n)}, and then sell it for ${s}% of what it cost (its salvage value). ` +
+      `It uses straight-line depreciation. What is the yearly depreciation charge, in dollars?${DP2}`;
+    intro = "The salvage value is a percent of the cost. Find it first, then spread cost minus salvage evenly over the life.";
+    lines = [
+      given("_cost", mv(C)),
+      given("_salvage_pct", s),
+      given("_life", n),
+      step("_salvage", "_cost * _salvage_pct / 100", mv((C * s) / 100)),
+      step("_charge", "(_cost - _salvage) / _life", final(exact, fmt, unit)),
+    ];
+    candidates = [C / n, (C * (1 - s / 100) * 1) / (n - 1), (C + (C * s) / 100) / n]; // ignored salvage, a year short, added salvage
+  } else if (kind === "sl-below") {
+    // Medium: work backwards to the first year in which the book value is below a target.
+    let C, S, n, ch, j, T;
+    for (let t = 0; t < 50; t++) {
+      ch = 100 * rng.int(3, 40);
+      n = rng.int(5, 12);
+      S = 100 * rng.int(0, 20);
+      C = S + ch * n;
+      j = rng.int(2, n);
+      T = Math.round((C - (j - 1) * ch - (ch * rng.int(25, 75)) / 100) / 50) * 50;
+      if (T < C - (j - 1) * ch && T > C - j * ch) break;
+    }
+    exact = j;
+    fmt = "int";
+    unit = "";
+    values = { C, S, n, T };
+    prompt =
+      `${a.biz} buys ${a.asset} for ${cash(C)}. It expects to use it for ${years(n)} and then sell it for ${cash(S)} (its salvage value), ` +
+      `and uses straight-line depreciation. At the end of which year does its book value first fall below ${cash(T)}? Give the year number.`;
+    intro = "Straight-line depreciation takes the same charge off every year, so count how many charges bring the book value below the target.";
+    lines = [
+      given("_cost", mv(C)),
+      given("_salvage", mv(S)),
+      given("_life", n),
+      given("_goal", mv(T)),
+      step("_charge", "(_cost - _salvage) / _life", mv(ch)),
+      step("_year", "floor((_cost - _goal) / _charge) + 1", final(exact, fmt, unit)),
+    ];
+    candidates = [j - 1, j + 1, j + 2]; // a year early (not yet below), a year late
+  } else if (kind === "sl-charge" || kind === "sl-book") {
     let C, S, n, k;
     for (let t = 0; t < 50; t++) {
       n = rng.int(easy ? 3 : 3, easy ? 10 : 12);
@@ -273,13 +327,13 @@ function genLoans(difficulty, rng) {
   checkDifficulty(difficulty);
   const kind = rng.pick(
     difficulty === "easy"
-      ? ["payment", "interest-given"]
+      ? ["simple-loan", "interest-given"]
       : difficulty === "medium"
         ? ["payment", "total-interest"]
-        : ["balance", "balance", "total-interest"]
+        : ["balance", "balance", "year-interest"]
   );
 
-  let P, rate, yrs, n, i, M, Mr, k, exact;
+  let P, rate, yrs, n, i, M, Mr, k, yr, exact;
   for (let t = 0; t < 50; t++) {
     if (difficulty === "easy") {
       P = 1000 * rng.int(2, 30);
@@ -299,14 +353,19 @@ function genLoans(difficulty, rng) {
     M = payment(P, i, n);
     Mr = round2(M);
     k = rng.int(6, n - 6);
-    if (kind === "payment") exact = M;
+    if (kind === "year-interest") {
+      yr = rng.int(1, yrs);
+      const bal = (m) => P * Math.pow(1 + i, m) - (Mr * (Math.pow(1 + i, m) - 1)) / i;
+      exact = 12 * Mr - (bal(12 * (yr - 1)) - bal(12 * yr));
+    } else if (kind === "simple-loan") exact = (P * rate * yrs) / 100;
+    else if (kind === "payment") exact = M;
     else if (kind === "balance") exact = P * Math.pow(1 + i, k) - (Mr * (Math.pow(1 + i, k) - 1)) / i;
     else exact = (toC(Mr) * n - toC(P)) / 100;
     if (tieFree(M) && tieFree(exact) && exact > 0) break;
   }
   // Drawn after the numbers so it can match the size of the loan.
   const purpose = rng.pick(P >= 100000 ? BIG_PURPOSES : PURPOSES);
-  const fmt = "2dp";
+  const fmt = kind === "simple-loan" ? "int" : "2dp";
   const unit = "money";
   const values = { P, rate, yrs };
   const months = `${n} monthly payments`;
@@ -315,7 +374,35 @@ function genLoans(difficulty, rng) {
   const lines = [given("_loan", mv(P)), given("_rate", num(rate)), given("_years", yrs)];
   const rateRows = [step("_i", "_rate / 100 / 12", num(i, 6)), step("_n", "_years * 12", n)];
 
-  if (kind === "payment") {
+  if (kind === "simple-loan") {
+    prompt =
+      `A borrower takes out a ${cash(P)} loan to ${purpose} at ${num(rate)}% simple interest a year, and repays the loan and all the interest in one go after ${years(yrs)}. ` +
+      `How much interest is paid in total, in dollars?${WHOLE}`;
+    intro = "Simple interest is charged on the amount borrowed only: interest = loan × rate × years.";
+    lines.push(step("_interest", "_loan * _rate / 100 * _years", final(exact, fmt, unit)));
+    candidates = [(P * rate) / 100, P + exact, exact / yrs]; // one year only, total repaid, per year
+  } else if (kind === "year-interest") {
+    values.y = yr;
+    prompt +=
+      `${LOAN_RULE} Round the payment to the cent and use that rounded payment. How much of the payments made in year ${yr} ` +
+      `(payments ${12 * (yr - 1) + 1} to ${12 * yr}) goes to interest rather than to paying off the loan, in dollars?${DP2}`;
+    intro =
+      "Interest in a year = what is paid that year minus how much the balance falls. Find the balance at the start and at the end of the year.";
+    const bal = (m) => P * Math.pow(1 + i, m) - (Mr * (Math.pow(1 + i, m) - 1)) / i;
+    const m0 = 12 * (yr - 1);
+    const m1 = 12 * yr;
+    lines.push(
+      given("_y", yr),
+      ...rateRows,
+      step("_payment", "round(_loan * _i / (1 - (1 + _i)^(-_n)), 2)", mv(Mr)),
+      step("_m0", "(_y - 1) * 12", m0),
+      step("_m1", "_y * 12", m1),
+      step("_start", "_loan * (1 + _i)^_m0 - _payment * ((1 + _i)^_m0 - 1) / _i", mv(bal(m0))),
+      step("_end", "_loan * (1 + _i)^_m1 - _payment * ((1 + _i)^_m1 - 1) / _i", mv(bal(m1))),
+      step("_interest", "12 * _payment - (_start - _end)", final(exact, fmt, unit))
+    );
+    candidates = [12 * Mr, (bal(m0) * rate) / 100, 12 * Mr - (bal(m0) - bal(m1)) * 2]; // all the payments, a simple year's interest, principal counted twice
+  } else if (kind === "payment") {
     prompt += `${LOAN_RULE} What is the monthly payment, in dollars?${DP2}`;
     intro = "Convert the annual rate to a monthly one and the term to months, then apply the payment formula.";
     lines.push(...rateRows, step("_payment", "_loan * _i / (1 - (1 + _i)^(-_n))", final(exact, fmt, unit)));
@@ -1114,6 +1201,10 @@ export function generate(args) {
 
 const TIPS = {
   "sl-charge": "Watch out: take the salvage value off the cost before dividing by the life.",
+  "sl-pct": "Watch out: the salvage value is a percent of the cost, so work out its dollar amount before taking it off the cost.",
+  "sl-below": "Watch out: the book value must be below the target, so a year that lands exactly on it doesn't count yet.",
+  "simple-loan": "No payment formula needed: simple interest is only charged on the amount borrowed.",
+  "year-interest": "Watch out: the payments in that year are partly principal; interest is what is left after the balance's fall is taken off.",
   "sl-book": "Watch out: the book value is what is left, not the depreciation charged so far.",
   "rb-book": "Watch out: the rate applies to the shrinking book value each year, not to the original cost.",
   "rb-charge": "Watch out: this year's charge uses the book value at the start of the year, so the power is one less than the year number.",
@@ -1157,7 +1248,7 @@ function rowHints(explanation, tip, finishNote, answer, tol) {
 
 function withHints(q) {
   const p = q.params || {};
-  const note = p.fmt === "2dp" ? " Round to 2 decimal places." : p.kind === "years-to-goal" ? " The answer is a whole number of years." : " The answer is a whole number of dollars.";
+  const note = p.fmt === "2dp" ? " Round to 2 decimal places." : p.kind === "years-to-goal" || p.kind === "sl-below" ? " The answer is a whole number of years." : " The answer is a whole number of dollars.";
   const hints = rowHints(q.explanation, TIPS[p.kind], note, Number(q.answer), q.tolerance || 0);
   return hints && hints.length ? { ...q, hints } : q;
 }
@@ -1220,6 +1311,43 @@ function verifyValue(kind, fmt, k, answer) {
       residual = x * k.n - (k.C - k.S);
       sens = k.n;
       break;
+    case "sl-pct": // charge × life = cost - salvage, salvage = s% of cost
+      if (!(k.n > 0)) return false;
+      residual = x * k.n * 100 - k.C * (100 - k.s);
+      sens = k.n * 100;
+      break;
+    case "sl-below": { // take one charge off at a time: first year below the goal
+      if (!Number.isInteger(x) || x < 1 || x > k.n) return false;
+      const ch = (k.C - k.S) / k.n;
+      let book = k.C;
+      let y = 0;
+      while (book >= k.T && y < 200) {
+        book -= ch;
+        y++;
+      }
+      return x === y;
+    }
+    case "simple-loan": // 100 × interest = loan × rate × years
+      residual = x * 100 - k.P * k.rate * k.yrs;
+      sens = 100;
+      break;
+    case "year-interest": { // add up each month's interest on the month's opening balance
+      const i = k.rate / 1200;
+      const n = 12 * k.yrs;
+      const M = k.P / discountSum(i, n);
+      if (!tieFree(M) || !(k.y >= 1 && k.y <= k.yrs)) return false;
+      const Mr = round2(M);
+      let b = k.P;
+      let sum = 0;
+      for (let t = 1; t <= 12 * k.y; t++) {
+        const intr = b * i;
+        if (t > 12 * (k.y - 1)) sum += intr;
+        b = b + intr - Mr;
+      }
+      residual = x - sum;
+      sens = 1;
+      break;
+    }
     case "sl-book": // (cost - book) × life = years used × (cost - salvage)
       if (!(k.n > 0)) return false;
       residual = (k.C - x) * k.n - k.k * (k.C - k.S);

@@ -27,6 +27,8 @@ Example: sin(30°) = 1/2, so 4 × sin(30°) = 2.
 
 Example: hypotenuse 10 cm, angle 30°, so the opposite side is 10 × sin(30) = 5 cm.
 
+**Extra steps (medium and hard).** A triangle with named corners (right angle at Q, angle R): label the sides from the angle that is given, not from where they sit on the page. If the side is in mm or m but the answer is in cm, convert it first (10 mm = 1 cm, 1 m = 100 cm).
+
 **Watch out:** the hypotenuse is always the longest side. If your answer for a leg is longer than the hypotenuse, you multiplied when you should have divided.
 
 **Expert: two triangles.** Look for two right-angled triangles that share a side (a height, or a ground distance) and solve the one you know most about first. With two angles of elevation from points d apart, call the near distance x and write the height twice: `h = x × tan(a2) = (x + d) × tan(a1)`, then solve for x. In 3D, find the ground diagonal with Pythagoras before using tan.
@@ -39,6 +41,8 @@ Example: hypotenuse 10 cm, angle 30°, so the opposite side is 10 × sin(30) = 5
 4. For isosceles triangles, split the triangle down the middle first: the adjacent side is half the base.
 
 Example: opposite 5 and adjacent 5, so θ = atan(1) = 45.
+
+**Extra steps (medium and hard).** Combine the lengths before you use tan: from your eyes, the height is the tower minus your eye height. An angle of depression equals the angle of elevation from the other end. Stacked heights (a lighthouse on a cliff, a mast on a roof) and stacked distances are added first, then one `atan`.
 
 **Watch out:** an acute angle is between 0° and 90°. A tiny answer such as 0.79 means the calculator gave radians.
 

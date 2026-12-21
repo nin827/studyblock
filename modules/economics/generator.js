@@ -185,28 +185,7 @@ function genSD(diff, rng) {
   }
 
   if (diff === "medium") {
-    const kind = rng.pick(["excess", "excessnum", "eq2dp"]);
-    if (kind === "eq2dp") {
-      const { a, b, c, d, P, Q } = fracMarket(rng);
-      const askP = rng.next() < 0.5;
-      const base = {
-        prompt: `${marketTxt(good, a, b, c, d)} What is the equilibrium ${askP ? "price, in dollars" : "quantity"}?${DP2}`,
-        explanation:
-          `Set Qd = Qs and solve for P${askP ? "" : ", then substitute back"}.\n\n` +
-          `- ${num(a)} − ${coefP(b)} = ${c >= 0 ? `${num(c)} + ${coefP(d)}` : `${coefP(d)} − ${num(-c)}`}, so ${num(a - c)} = ${coefP(b + d)}\n` +
-          `- P = ${num(a - c)} ÷ ${b + d} ${askP ? result(P, true, $) : `≈ ${num(P)}`}` +
-          (askP ? "" : `\n- Q = ${num(a)} − ${b} × P ${result(Q, true)}`),
-        hints: [
-          "At equilibrium Qd = Qs. Collect the P terms on one side and the numbers on the other.",
-          `P = (${num(a)} − ${c < 0 ? `(${num(c)})` : num(c)}) ÷ (${b} + ${d}) (in the calculator: \`(_a - _c) / (_b + _d)\`).` +
-            (askP ? " Then round." : " Keep P unrounded and put it into the demand equation, then round Q."),
-        ],
-        given: givenFrom({ a, b, c, d }),
-        params: { kind: askP ? "eqP" : "eqQ", a, b, c, d, fmt: "2dp" },
-      };
-      const wrong = askP ? [(a + c) / (b + d), a / b, (a - c) / (b + d + 1)] : [a - b * Math.round(P), a - (b * (a + c)) / (b + d), c + d * (a / b)];
-      return finishNum(base, askP ? P : Q, "2dp", wrong, rng);
-    }
+    const kind = rng.pick(["excess", "excessnum", "price-for"]);
     const { a, b, c, d, P } = intMarket(rng, 6, 40);
     let k;
     do k = rng.int(-Math.min(P - 1, 12), 12); while (k === 0);
@@ -241,6 +220,26 @@ function genSD(diff, rng) {
         choices: rng.shuffle([answerT, [T2, units(X)], [T2, units(wrongN[0])], [T, units(wrongN[1])], [T2, units(wrongN[2])]]),
         params: { kind: "excess", a, b, c, d, Ps },
       };
+    }
+    if (kind === "price-for") {
+      // Work backwards: which price leaves a stated shortage or surplus?
+      const gap = Math.abs(ex);
+      const sign = type === "shortage" ? "−" : "+";
+      const signed = type === "shortage" ? gap : -gap;
+      const base = {
+        prompt: `${marketTxt(good, a, b, c, d)} The price is to be fixed so that there is a ${type} of ${gap} units. What fixed price, in dollars, does that need?`,
+        explanation:
+          `A ${type} of ${gap} units means Qd − Qs = ${signed}.\n\n` +
+          `- Qd − Qs = ${num(a - c)} − ${coefP(b + d)}\n` +
+          `- ${num(a - c)} − ${coefP(b + d)} = ${signed}, so P = (${num(a - c)} ${sign} ${gap}) ÷ ${b + d} = **$${Ps}**`,
+        hints: [
+          `A shortage means Qd > Qs and a surplus means Qs > Qd. Write Qd − Qs as an expression in P: ${num(a - c)} − ${coefP(b + d)}.`,
+          `Set it equal to ${type === "shortage" ? "+" : "−"}${gap} (a ${type}) and solve for P (in the calculator: \`(_a - _c ${sign} _gap) / (_b + _d)\`).`,
+        ],
+        given: givenFrom({ a, b, c, d, gap }),
+        params: { kind: "pricefor", a, b, c, d, X: ex },
+      };
+      return finishNum(base, Ps, "int", [P, (a - c + signed) / (b + d), gap / (b + d)], rng);
     }
     const base = {
       prompt: `${marketTxt(good, a, b, c, d)} The price is fixed at $${Ps}. What is Qd − Qs at this price? A positive answer means a shortage and a negative one a surplus.`,
@@ -1569,6 +1568,7 @@ function checkers(p) {
           return (mm[1] === "Shortage") === (ex > 0) && Math.abs(Number(mm[2]) - Math.abs(ex)) < 1e-6;
         },
       };
+    case "pricefor": return { _: near(eqPrice(p) - p.X / (p.b + p.d), "int") };
     case "excessnum": return { _: near((p.b + p.d) * (eqPrice(p) - p.Ps), "int") };
     case "invP":
     case "invQ": {

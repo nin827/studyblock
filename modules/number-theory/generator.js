@@ -335,13 +335,43 @@ function qPrimesMulti(rng) {
   };
 }
 
+// primes-factors / medium: the smallest multiplier that makes a perfect square (factorise, spot the odd powers).
+function qSquareMultiplier(rng) {
+  const n = draw(
+    () => {
+      const ps = rng.shuffle([2, 3, 5, 7]).slice(0, rng.int(2, 3));
+      let v = 1;
+      for (const p of ps) v *= p ** rng.int(1, 3);
+      return v;
+    },
+    (v) => v >= 24 && v <= 700 && factorize(v).some(([, e]) => e % 2 === 1) && factorize(v).length >= 2
+  );
+  const f = factorize(n);
+  const odd = f.filter(([, e]) => e % 2 === 1).map(([q]) => q);
+  const m = odd.reduce((a, b) => a * b, 1);
+  const prompt = `What is the smallest whole number you can multiply ${n} by to make a perfect square?`;
+  const explanation = `${n} = ${fmtFact(f)}. A perfect square has an even power of every prime.\n\nThe primes with an odd power are ${andList(odd)}, so multiply by ${odd.join(" × ")} = **${m}**.\n\nCheck: ${n} × ${m} = ${n * m} = ${Math.round(Math.sqrt(n * m))}².`;
+  const hints = guardAll(
+    [
+      [`Write ${n} as a product of prime powers first.`, null],
+      ["A perfect square has an even power of every prime. Which primes in your factorisation have an odd power?", null],
+      ["You only need to supply one more of each prime that has an odd power.", null],
+    ].map(([h, alt]) => [h, alt ?? h]),
+    m,
+    prompt
+  );
+  const base = { prompt, explanation, hints, params: { kind: "sqmult", n } };
+  return finishInt(base, m, [n, f[0][0], Math.max(...odd) , m * 2, f.reduce((a, [q]) => a * q, 1)], rng, 0.3, 1);
+}
+
 function genPrimes(difficulty, rng) {
   const kind = rng.pick(
-    { easy: ["which", "which", "spf", "count"], medium: ["which", "fact", "fact", "count", "lpf"], hard: ["fact", "count", "multi", "multi", "which"] }[difficulty]
+    { easy: ["which", "which", "spf", "count"], medium: ["fact", "lpf", "sqmult", "sqmult", "fact"], hard: ["fact", "count", "multi", "multi", "which"] }[difficulty]
   );
   if (kind === "which") return qWhichPrime(difficulty, rng);
   if (kind === "spf") return qSmallestPF(rng);
   if (kind === "lpf") return qLargestPF(rng);
+  if (kind === "sqmult") return qSquareMultiplier(rng);
   if (kind === "fact") return qFactorisation(difficulty, rng);
   if (kind === "count") return qCountFactors(difficulty, rng);
   return qPrimesMulti(rng);
@@ -1372,14 +1402,13 @@ function cxGenCiphers(difficulty, rng) {
     return kind === "enc" ? cxQCaesarEnc(w, k, false) : cxQCaesarDec(w, k, false);
   }
   if (difficulty === "medium") {
-    const kind = rng.pick(["enc", "dec", "shift", "shift", "rot13", "venc", "vdec"]);
+    // Plain shift-and-decode with a number is the Easy skill; Medium is finding the shift, ROT13 and Vigenère.
+    const kind = rng.pick(["shift", "shift", "rot13", "venc", "venc", "vdec", "vdec"]);
     if (kind === "shift") return cxQCaesarShift(rng);
     if (kind === "venc") return cxQVigEnc(rng.pick(CX_MID), rng.pick(rng.next() < 0.5 ? CX_KEYS2 : CX_KEYS3));
     if (kind === "vdec") return cxQVigDec(rng.pick(CX_SHORT), rng.pick(CX_KEYS3));
     const w = rng.pick(CX_MID);
-    if (kind === "rot13") return rng.next() < 0.5 ? cxQCaesarEnc(w, 13, true) : cxQCaesarDec(w, 13, true);
-    const k = rng.int(4, 25);
-    return kind === "enc" ? cxQCaesarEnc(w, k, false) : cxQCaesarDec(w, k, false);
+    return rng.next() < 0.5 ? cxQCaesarEnc(w, 13, true) : cxQCaesarDec(w, 13, true);
   }
   const kind = rng.pick(["which", "back", "multi", "vdec", "vfindkey", "vmulti"]);
   if (kind === "which") return cxQCaesarWhich(rng);
@@ -1911,7 +1940,7 @@ function xpFactorial(rng) {
     answerType: "multi",
     parts: [
       { id: "zeros", label: "Trailing zeros", ask: xpWhole(`How many zeros are at the end of ${n}! when it is written out in full?`), answerType: "number", answer: z, tolerance: 0,
-        hint: "Each zero needs a 10 = 2 × 5, and there are far more 2s than 5s, so count the 5s. Multiples of 25 give an extra 5 each." },
+        hint: "Each zero needs a 10 = 2 × 5, and there are far more 2s than 5s, so count the 5s. Multiples of 5² give an extra 5 each." },
       { id: "twos", label: "Power of 2", ask: xpWhole(`What is the largest k such that 2^k divides ${n}!?`), answerType: "number", answer: t, tolerance: 0,
         hint: `Count the multiples of 2 up to ${n}, then add the multiples of 4, of 8, of 16, … (each adds one more 2).` },
     ],
@@ -1922,7 +1951,7 @@ function xpFactorial(rng) {
     ].join("\n\n"),
     hints: [
       `Don't multiply ${n}! out. Count how many times each prime appears across all the numbers 1 to ${n}.`,
-      `Numbers like 25 = 5 × 5 contribute two 5s, and 125 contributes three: count multiples of 5, then of 25, then of 125.`,
+      `Multiples of 5² contribute two 5s, and multiples of 5³ contribute three: count multiples of 5, then of 5², then of 5³.`,
     ],
     params: { expert: true, kind: "xp-fact", n },
   };
@@ -2060,7 +2089,7 @@ function xpSameRem(rng) {
     prompt: `When each of **${N[0]}**, **${N[1]}** and **${N[2]}** is divided by the same whole number D, all three leave the same remainder. D is as large as possible.`,
     answerType: "multi",
     parts: [
-      { id: "D", label: "Divisor D", ask: xpWhole("What is D?"), answerType: "number", answer: D, tolerance: 0,
+      { id: "d", label: "Divisor D", ask: xpWhole("What is D?"), answerType: "number", answer: D, tolerance: 0,
         hint: "If two numbers leave the same remainder, D divides their difference exactly." },
       { id: "r", label: "Remainder", ask: xpWhole("What is the common remainder?"), answerType: "number", answer: r, tolerance: 0,
         hint: `Divide ${N[0]} by your D and keep the remainder.` },
@@ -2406,11 +2435,11 @@ function xpDH(rng) {
     prompt: `${na} and ${nb} agree a shared key with a toy **Diffie–Hellman** exchange. The public numbers are p = **${p}** and g = **${g}**. ${na}'s secret is **${a}** and ${nb}'s secret is **${b}**. Each sends g^(secret) mod p, then raises what they receive to their own secret, mod p.`,
     answerType: "multi",
     parts: [
-      { id: "A", label: `${na} sends`, ask: xpWhole(`What number does ${na} send (${g}^${a} mod ${p})?`), answerType: "number", answer: A, tolerance: 0,
+      { id: "a", label: `${na} sends`, ask: xpWhole(`What number does ${na} send (${g}^${a} mod ${p})?`), answerType: "number", answer: A, tolerance: 0,
         hint: `Multiply by ${g} one step at a time, reducing mod ${p} after each step.` },
-      { id: "B", label: `${nb} sends`, ask: xpWhole(`What number does ${nb} send (${g}^${b} mod ${p})?`), answerType: "number", answer: B, tolerance: 0,
+      { id: "b", label: `${nb} sends`, ask: xpWhole(`What number does ${nb} send (${g}^${b} mod ${p})?`), answerType: "number", answer: B, tolerance: 0,
         hint: `Same method, with ${b} multiplications by ${g}.` },
-      { id: "S", label: "Shared key", ask: xpWhole("What is the shared key?"), answerType: "number", answer: S, tolerance: 0,
+      { id: "s", label: "Shared key", ask: xpWhole("What is the shared key?"), answerType: "number", answer: S, tolerance: 0,
         hint: `${na} raises ${nb}'s number to the power ${a}, mod ${p}. (${nb} would raise ${na}'s number to ${b} and get the same.)` },
     ],
     explanation: [
@@ -2558,6 +2587,16 @@ function okValue(p, v) {
       return true;
     }
     case "fact": return factStringOk(v, p.n);
+    case "sqmult": {
+      // Scan upward for the first multiplier that gives a perfect square.
+      for (let m = 1; m <= p.n; m++) {
+        const t = p.n * m;
+        let r = 0;
+        while (r * r < t) r++;
+        if (r * r === t) return x === m;
+      }
+      return false;
+    }
     case "count": return x === bfDivisorCount(p.n);
     case "gcd": return x === bfGcd(p.nums);
     case "lcm": {
@@ -2759,7 +2798,7 @@ function xpVerifyOne(q, ans) {
     case "xp-samerem": {
       for (let D = Math.min(...p.N); D >= 2; D--) {
         const r = p.N.map((x) => bfMod(x, D));
-        if (r[0] === r[1] && r[1] === r[2]) return P("D") === D && P("r") === r[0];
+        if (r[0] === r[1] && r[1] === r[2]) return P("d") === D && P("r") === r[0];
       }
       return false;
     }
@@ -2835,7 +2874,7 @@ function xpVerifyOne(q, ans) {
     }
     case "xp-dh": {
       const A = xpPowMod(p.g, p.a, p.p), B = xpPowMod(p.g, p.b, p.p);
-      return P("A") === A && P("B") === B && P("S") === xpPowMod(p.g, p.a * p.b, p.p) && P("S") === xpPowMod(A, p.b, p.p);
+      return P("a") === A && P("b") === B && P("s") === xpPowMod(p.g, p.a * p.b, p.p) && P("s") === xpPowMod(A, p.b, p.p);
     }
     case "xp-choosee": {
       const phi = cxPhiCount(p.p * p.q);

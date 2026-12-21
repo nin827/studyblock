@@ -146,13 +146,18 @@ function properFrac(rng, bLo, bHi) {
 
 function genSimplify(difficulty, rng) {
   checkDifficulty(difficulty);
-  let a, b, k;
+  let a, b, k, p1 = 0, q1 = 0;
   if (difficulty === "easy") {
     [a, b] = properFrac(rng, 2, 10);
     k = rng.int(2, 6);
   } else if (difficulty === "medium") {
-    [a, b] = properFrac(rng, 3, 15);
-    k = rng.int(3, 12);
+    // Medium: numerator and denominator are products, so common factors must be spotted across them.
+    [a, b] = properFrac(rng, 3, 9);
+    do {
+      p1 = rng.int(2, 9);
+      q1 = rng.int(2, 9);
+    } while (p1 === q1);
+    k = p1 * q1;
   } else {
     // Improper, shown as a mixed number in the answer.
     b = rng.int(2, 12);
@@ -165,7 +170,11 @@ function genSimplify(difficulty, rng) {
   const d = b * k;
   const format = difficulty === "hard" ? "mixed" : "fraction";
   const prompt =
-    difficulty === "hard" ? `Write \`${n}/${d}\` as a mixed number.` : `Simplify \`${n}/${d}\`.`;
+    difficulty === "hard"
+      ? `Write \`${n}/${d}\` as a mixed number.`
+      : difficulty === "medium"
+      ? `Simplify \`(${a * p1} × ${q1}) / (${b * q1} × ${p1})\`.`
+      : `Simplify \`${n}/${d}\`.`;
   const steps = [simplifyStep(n, d)];
   if (format === "mixed") steps.push(mixedStep(a, b));
   const base = { prompt, tolerance: 0, explanation: steps.join("\n\n"), params: { kind: "simplify", values: { n, d }, format } };
@@ -177,7 +186,11 @@ function genSimplify(difficulty, rng) {
     [n - k, d - k], // subtracted instead of dividing
     format === "mixed" ? [a + b, b] : [a, b * 2],
   ];
-  const hints = [
+  const hints = difficulty === "medium" ? [
+    `Look for a factor that appears on the top and on the bottom, even when they sit in different brackets: it cancels.`,
+    `Multiplying out gives \`${n}/${d}\`. Then find the greatest common factor (GCF) of ${n} and ${d}.`,
+    `Divide the top and the bottom by that GCF.`,
+  ] : [
     `Find the greatest common factor (GCF) of ${n} and ${d}: the biggest number that divides into both exactly.`,
     `The GCF of ${n} and ${d} is ${k}.`,
     format === "mixed"
@@ -274,7 +287,7 @@ function genMulDiv(difficulty, rng) {
       [a, b] = properFrac(rng, 2, 9);
       [c, d] = properFrac(rng, 2, 9);
     } else if (difficulty === "medium") {
-      op = rng.pick(["×", "÷"]);
+      op = "÷"; // × alone is the Easy skill; Medium always needs the reciprocal step
       [a, b] = properFrac(rng, 2, 10);
       [c, d] = properFrac(rng, 2, 10);
     } else {
@@ -367,6 +380,14 @@ function exactDecimal(n, d) {
     }
   }
   return null;
+}
+
+// True when 1/d is a terminating decimal (d has no prime factor other than 2 and 5).
+function terminates(d) {
+  let m = d;
+  while (m % 2 === 0) m /= 2;
+  while (m % 5 === 0) m /= 5;
+  return m === 1;
 }
 
 function genCompare(difficulty, rng) {
@@ -505,10 +526,11 @@ function genCompare(difficulty, rng) {
   } else if (difficulty === "medium") {
     [n, d] = properFrac(rng, 3, 12);
   } else {
+    // Hard: improper and never terminating (denominator has a prime factor besides 2 and 5), so the answer must be rounded.
     do {
       d = rng.int(3, 15);
       n = rng.int(1, 3 * d);
-    } while (gcd(n, d) !== 1 || n % d === 0);
+    } while (gcd(n, d) !== 1 || n % d === 0 || terminates(d));
   }
   const rounded = difficulty !== "easy";
   const pct = kind === "to-percent";

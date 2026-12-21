@@ -16,6 +16,8 @@
 
 Example: a circle with radius 3 has area `π × 9 ≈ 28.27` cm².
 
+5. Hard: an L-shape is the full rectangle minus the removed corner (its perimeter equals the full rectangle's); a plate with a hole is the square minus π × r². If you know the area and one side, divide to find the other side before the perimeter.
+
 **Watch out:** area and perimeter are different things. Area multiplies, perimeter adds up the edges.
 
 **Expert: composite shapes.** Split the shape into pieces you know (a rectangle and a semicircle), then add or subtract areas. For the perimeter, walk round the outside only: an edge that is now inside the shape doesn't count, and a semicircle's arc is half of π × d.
@@ -31,6 +33,8 @@ Example: a circle with radius 3 has area `π × 9 ≈ 28.27` cm².
 
 Example: a regular hexagon has angles adding to `4 × 180 = 720°`, so each is 120°.
 
+5. Medium: with parallel lines, alternate and corresponding angles are equal, co-interior angles add to 180°. An exterior angle of a triangle equals the two opposite interior angles added.
+
 **Watch out:** it's (n - 2) × 180, not n × 180.
 
 **Expert: interior vs exterior.** Call the exterior angle e, so the interior angle is 180 - e. Turn the sentence into an equation (for example `180 - e = 4e`), solve for e, then n = 360 ÷ e.
@@ -42,7 +46,7 @@ Example: a regular hexagon has angles adding to `4 × 180 = 720°`, so each is 1
 1. Find the hypotenuse: the longest side, opposite the right angle.
 2. Finding the hypotenuse: square both legs, add them, then take the square root: `c = √(a² + b²)`.
 3. Finding a leg: square both, **subtract**, then take the square root: `b = √(c² - a²)`.
-4. Easy and medium answers are whole numbers (multiples of triples like 3, 4, 5); hard ones round to 2 decimal places.
+4. Easy: the hypotenuse of a small triple (3, 4, 5 and a few friends). Medium: also the missing leg, with bigger triples. Hard: two steps, such as an isosceles triangle's height (half the base is a leg), a rectangle's other side from its diagonal, or a box's longest diagonal `√(l² + w² + h²)`. Whole numbers unless the question says to round.
 
 Example: legs 6 and 8 → `36 + 64 = 100` → hypotenuse 10.
 
@@ -58,6 +62,7 @@ Example: legs 6 and 8 → `36 + 64 = 100` → hypotenuse 10.
 2. Cylinder: volume = π × r² × h (the circle's area times the height).
 3. Sphere: volume = 4/3 × π × r³.
 4. Halve a diameter first, then put the radius in the formula and round to 2 decimal places.
+5. Hard: cone = ⅓ × π × r² × h and pyramid = ⅓ × base area × height (one third of the matching cylinder or prism). Work backwards from a volume with `height = volume ÷ base area`. 1 litre = 1000 cm³.
 
 Example: a cylinder with r = 2 and h = 5 has volume `π × 4 × 5 ≈ 62.83` cm³.
 

@@ -510,8 +510,8 @@ function genGeometric(difficulty, rng) {
 function genSeries(difficulty, rng) {
   const kinds = {
     easy: ["arith-sum", "geo-sum"],
-    medium: ["arith-sum", "geo-sum", "arith-sum-last", "natural"],
-    hard: ["infinite", "infinite", "infinite-r", "geo-sum", "arith-sum-two"],
+    medium: ["arith-sum-last", "natural", "sigma", "sigma"],
+    hard: ["infinite", "infinite", "infinite-r", "geo-sum-two", "arith-sum-two"],
   }[difficulty];
   const kind = rng.pick(kinds);
   const easy = difficulty === "easy";
@@ -596,6 +596,53 @@ function genSeries(difficulty, rng) {
       ],
     };
     return finish(base, exact, fmt, [(a * (r ** (n - 1) - 1)) / (r - 1), (a * (r ** (n + 1) - 1)) / (r - 1), geoTerm(a, r, n), a * r ** n, n * a * r], rng);
+  }
+
+  if (kind === "sigma") {
+    // medium: add up a sum written with k (find first term, last term and how many terms, then add).
+    const pc = nonZero(rng, -5, 9);
+    const qc = nonZero(rng, -12, 20);
+    const m = rng.int(1, 6);
+    const M = m + rng.int(9, 40);
+    const n = M - m + 1;
+    const first = pc * m + qc;
+    const last = pc * M + qc;
+    const exact = (n * (first + last)) / 2;
+    const expr = `${pc === 1 ? "" : pc === -1 ? "-" : pc}k ${qc < 0 ? "-" : "+"} ${Math.abs(qc)}`;
+    const base = {
+      prompt: `Find the sum of \`${expr}\` over every whole number k from ${m} to ${M} inclusive (one term for each k).`,
+      explanation: `The values of ${expr} go up by ${pc} each time k goes up by 1, so they form an arithmetic series.\n\n${[given("_p", pc), given("_q", qc), given("_m", m), given("_M", M), row("_n", "_M - _m + 1", n), row("_first", "_p * _m + _q", first), row("_last", "_p * _M + _q", last), row("_S", "_n * (_first + _last) / 2", final(exact, "whole"))].join("\n")}`,
+      params: { kind: "sigma", p: pc, q: qc, m, M },
+      hints: [
+        `The terms go up by the same amount each time k goes up by 1, so this is an arithmetic series.`,
+        `Count the values of k: ${M} - ${m} + 1 = ${n}. Substitute k = ${m} and k = ${M} to find the first and last terms.`,
+        `Use \`S = n × (first + last) / 2\` with n = ${n}.`,
+      ],
+    };
+    return finish(base, exact, "whole", [(n - 1) * (first + last) / 2, n * (first + last), (n * (first + last + pc)) / 2, ((M * (M + 1)) / 2) * pc + qc * n], rng);
+  }
+
+  if (kind === "geo-sum-two") {
+    // hard: given two terms of a geometric sequence (positive whole ratio), find the sum of the first n terms.
+    const a = rng.int(1, 5);
+    const r = rng.pick([2, 3, 4]);
+    const p2 = rng.int(2, 4);
+    const q2 = p2 + rng.int(2, 3);
+    const n = rng.int(q2 + 1, r === 2 ? 11 : r === 3 ? 9 : 8);
+    const up = geoTerm(a, r, p2);
+    const uq = geoTerm(a, r, q2);
+    const exact = (a * (r ** n - 1)) / (r - 1);
+    const base = {
+      prompt: `In a geometric sequence with a positive whole-number common ratio, the ${ordinal(p2)} term is ${up} and the ${ordinal(q2)} term is ${uq}. What is the sum of the first ${n} terms?`,
+      explanation: `Find r and a first, then use \`S(n) = a × (r^n - 1) / (r - 1)\`.\n\n${[given(`_u${p2}`, up), given(`_u${q2}`, uq), given("_n", n), row("_r", `(_u${q2} / _u${p2})^(1 / (${q2} - ${p2}))`, r), row("_a", `_u${p2} / _r^(${p2} - 1)`, a), row("_S", "_a * (_r^_n - 1) / (_r - 1)", final(exact, "whole"))].join("\n")}`,
+      params: { kind: "geo-sum-two", p: p2, up, q: q2, uq, n },
+      hints: [
+        `Going from the ${ordinal(p2)} term to the ${ordinal(q2)} term multiplies by r ${q2 - p2} times, so r^${q2 - p2} = ${uq} ÷ ${up}.`,
+        `Take the ${q2 - p2 === 2 ? "square" : "cube"} root to get r, then step back from the ${ordinal(p2)} term: divide by r ${p2 - 1} time${p2 - 1 === 1 ? "" : "s"} to find a.`,
+        `Substitute a, r and n = ${n} into \`S(n) = a × (r^n - 1) / (r - 1)\`.`,
+      ],
+    };
+    return finish(base, exact, "whole", [(a * (r ** (n - 1) - 1)) / (r - 1), (a * (r ** (n + 1) - 1)) / (r - 1), a * r ** n, geoTerm(a, r, n)], rng);
   }
 
   if (kind === "arith-sum-two") {
@@ -1241,6 +1288,23 @@ function exactOf(p) {
       const a = p.up - (p.p - 1) * d;
       let s = 0;
       for (let i = 0, u = a; i < p.n; i++, u += d) s += u;
+      return s;
+    }
+    case "sigma": {
+      let s = 0;
+      for (let k = p.m; k <= p.M; k++) s += p.p * k + p.q;
+      return s;
+    }
+    case "geo-sum-two": {
+      // Find the positive whole ratio by scanning, then add the terms one at a time.
+      const gap = p.q - p.p;
+      let r = 0;
+      for (let t = 1; t <= 20; t++) if (p.up * t ** gap === p.uq) r = t;
+      if (!r) return NaN;
+      let u = p.up;
+      for (let i = p.p; i > 1; i--) u /= r;
+      let s = 0;
+      for (let i = 0; i < p.n; i++, u *= r) s += u;
       return s;
     }
     case "geo-sum": {

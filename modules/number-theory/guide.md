@@ -17,6 +17,8 @@ Example: 72 = 2^3 × 3^2, so it has (3 + 1) × (2 + 1) = 12 factors.
 
 **Watch out:** 91 = 7 × 13 and 119 = 7 × 17 look prime but aren't. Check 7, 11 and 13 too, not just 2, 3 and 5.
 
+**Medium: smallest multiplier for a perfect square.** Factorise, then multiply by each prime that has an odd power. Example: 12 = 2^2 × 3, so multiply by 3 to get 36 = 6².
+
 **Expert:** a factor of `2^a × 3^b × …` picks each power from 0 up to its maximum. Even factors need the power of 2 to be at least 1; square factors need every power even. Zeros at the end of n!: count multiples of 5, plus multiples of 25, plus 125. Trial division can stop at √n, because a factor pair always has one number at most √n.
 
 ## GCD & LCM

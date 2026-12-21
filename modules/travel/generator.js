@@ -82,19 +82,22 @@ function genJourney(difficulty, rng) {
   }
 
   if (difficulty === "medium") {
-    const kind = rng.pick(["dist-hm", "minutes", "arrive"]);
+    const kind = rng.pick(["two-legs", "minutes", "arrive"]);
     const who = rng.pick(WHO);
-    if (kind === "dist-hm") {
-      const s = 4 * rng.int(5, 25);
-      const m = 15 * rng.int(3, 15);
-      const d = (s * m) / 60;
+    if (kind === "two-legs") {
+      const s1 = 4 * rng.int(5, 25);
+      const m1 = 15 * rng.int(2, 12);
+      let s2;
+      do s2 = 4 * rng.int(5, 25); while (s2 === s1);
+      const m2 = 15 * rng.int(2, 12);
+      const d = (s1 * m1 + s2 * m2) / 60;
       return {
-        prompt: `${who} travels at **${s} km/h** for **${dur(m)}**. How far does it go, in km?`,
+        prompt: `${who} travels at **${s1} km/h** for **${dur(m1)}**, then at **${s2} km/h** for a further **${dur(m2)}**. How far does it go in total, in km?`,
         answerType: "number", answer: d, tolerance: 0,
-        given: [{ label: "_speed", value: s }, { label: "_minutes", value: m }],
-        explanation: `${dur(m)} = ${m} / 60 = ${num(m / 60)} h. \`_speed * _minutes / 60\` = ${s} × ${num(m / 60)} = **${num(d)} km**.`,
-        hints: [`Turn ${dur(m)} into hours as a decimal: minutes ÷ 60 (so 15 min = 0.25 h).`, "Then distance = speed × time."],
-        params: { kind, s, m },
+        given: [{ label: "_speed1", value: s1 }, { label: "_min1", value: m1 }, { label: "_speed2", value: s2 }, { label: "_min2", value: m2 }],
+        explanation: `Leg 1: ${s1} × ${num(m1 / 60)} h = ${num((s1 * m1) / 60)} km. Leg 2: ${s2} × ${num(m2 / 60)} h = ${num((s2 * m2) / 60)} km. Total: **${num(d)} km**.`,
+        hints: ["The speed changes, so work out each leg's distance separately.", "Turn each time into hours (minutes ÷ 60) before multiplying by the speed.", "Add the two distances."],
+        params: { kind, s1, m1, s2, m2 },
       };
     }
     let s, d, m;
@@ -218,7 +221,7 @@ function verifyJourney(q, ans) {
     case "dist": return x / p.t === p.s;
     case "time": return x * p.s === p.d;
     case "speed": return x * p.t === p.d;
-    case "dist-hm": return Math.abs((x * 60) / p.s - p.m) < 1e-9;
+    case "two-legs": return Math.abs(x - ((p.s1 / 60) * p.m1 + (p.s2 / 60) * p.m2)) < 1e-9;
     case "minutes": return Math.abs((p.s * x) / 60 - p.d) < 1e-9;
     case "arrive": {
       const t = mod(readClock(ans) - p.start, 1440);

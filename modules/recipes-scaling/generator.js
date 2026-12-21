@@ -98,26 +98,27 @@ function genScaling(difficulty, rng) {
   }
 
   if (difficulty === "medium") {
-    const kind = rng.pick(["scale", "servings", "ratio"]);
+    const kind = rng.pick(["total-mass", "servings", "ratio"]);
     const dish = rng.pick(DISHES);
-    if (kind === "scale") {
-      let s, n, a, ing, exact;
+    if (kind === "total-mass") {
+      const GR = INGR.filter((r) => r[1] === "g");
+      let s, n, a, b2, i1, i2, exact;
       do {
         s = rng.pick([4, 6, 8, 10, 12]);
         n = rng.int(2, 16);
-        ing = rng.pick(INGR);
-        a = amountOf(rng, ing);
-        exact = (a * n) / s;
-      } while (Number.isInteger(n / s) || Number.isInteger(s / n) || nearTie(exact, 1));
-      const ans = fix(exact, 1);
+        i1 = rng.pick(GR);
+        i2 = rng.pick(GR);
+        a = amountOf(rng, i1);
+        b2 = amountOf(rng, i2);
+        exact = ((a + b2) * n) / s;
+      } while (i1 === i2 || Number.isInteger(n / s) || Number.isInteger(s / n) || !Number.isInteger(exact));
       return {
-        prompt: `A recipe for ${dish} serves **${s}** and uses **${a} ${ing[1]} of ${ing[0]}**. How much ${ing[0]} do you need to serve **${n}**? Round to the nearest ${unitWord(ing[1])}.`,
-        answerType: "number", answer: ans, tolerance: 0,
-        given: [{ label: "_serves", value: s }, { label: "_new", value: n }, { label: "_amount", value: a }],
-        explanation: `Per serving: ${a} / ${s} = ${num(a / s)} ${ing[1]}. For ${n}: \`_amount / _serves * _new\` = ${num(a / s)} × ${n}` +
-          (Number.isInteger(exact) ? ` = **${ans} ${ing[1]}**.` : ` ≈ ${exact.toFixed(2)}, which rounds to **${ans} ${ing[1]}**.`),
-        hints: [`Find the amount for one serving first: ${a} ÷ ${s}.`, `Multiply by ${n}, then round to the nearest whole ${unitWord(ing[1])}.`],
-        params: { kind, s, n, a, step: 1 },
+        prompt: `A recipe for ${dish} serves **${s}** and uses **${a} g of ${i1[0]}** and **${b2} g of ${i2[0]}**. You make it for **${n}** people. How many grams of ${i1[0]} and ${i2[0]} do you need **in total**?`,
+        answerType: "number", answer: exact, tolerance: 0, ...EXACT,
+        given: [{ label: "_serves", value: s }, { label: "_new", value: n }, { label: "_a", value: a }, { label: "_b", value: b2 }],
+        explanation: `Together the recipe uses \`_a + _b\` = ${a} + ${b2} = ${a + b2} g for ${s}. For ${n}: ${a + b2} ÷ ${s} × ${n} = **${exact} g**.`,
+        hints: [`Add the two amounts to get the recipe's total, or scale each one separately.`, `Scale to ${n} servings: divide by ${s}, then multiply by ${n}.`],
+        params: { kind, s, n, a, b: b2 },
       };
     }
     if (kind === "servings") {
@@ -306,6 +307,7 @@ function verifyScaling(q, ans) {
       if (p.step) return Math.abs(x * p.s - p.a * p.n) <= 0.5 * p.s + 1e-9 && Number.isInteger(x);
       return Math.abs(x * p.s - p.a * p.n) < 1e-9;
     }
+    case "total-mass": return Number.isInteger(x) && Math.abs(x * p.s - (p.a + p.b) * p.n) < 1e-9;
     case "servings": return Math.abs(p.a * x - p.b * p.s) < 1e-9;
     case "ratio": {
       // oil : rest should be p : q and add up to the total.
@@ -381,7 +383,7 @@ function genUnits(difficulty, rng) {
   }
 
   if (difficulty === "medium") {
-    const kind = rng.pick(["frac-cup", "ml-tsp", "oz-g", "c-f", "f-c"]);
+    const kind = rng.pick(["frac-cup", "tbsp-ml", "oz-blocks", "c-f", "f-c"]);
     if (kind === "frac-cup") {
       const c = rng.pick([0.25, 0.5, 0.75, 1.25, 1.5, 2.5, 2.75, 1 / 3, 2 / 3]);
       const what = rng.pick(CUPPED);
@@ -397,19 +399,23 @@ function genUnits(difficulty, rng) {
         explanation: `${num(c)} × 16 = **${ans} tbsp**.`, hints: [`Write ${cupText(c)} as a decimal: ${num(c)}.`, "Multiply it by 16."], params: { kind, c, to: "tbsp" },
         ...givenOf(ans, [["_cups", c], ["_tbsp_per_cup", 16]]) };
     }
-    if (kind === "ml-tsp") {
-      const n = 5 * rng.int(2, 30);
+    if (kind === "tbsp-ml") {
+      const n = rng.int(2, 12);
       const what = rng.pick(["vanilla extract", "soy sauce", "lemon juice", "olive oil", "maple syrup"]);
-      return { prompt: `Use **1 teaspoon = 5 mL**. How many teaspoons is **${n} mL** of ${what}?`, answerType: "number", answer: n / 5, tolerance: 0,
-        explanation: `${n} / 5 = **${n / 5} tsp**.`, hints: ["Each teaspoon holds 5 mL.", `Divide ${n} by 5.`], params: { kind, n },
-        ...givenOf(n / 5, [["_ml", n], ["_ml_per_tsp", 5]]) };
+      return { prompt: `Use **1 tablespoon (tbsp) = 3 teaspoons (tsp)** and **1 tsp = 5 mL**. How many millilitres of ${what} are in **${n} tbsp**?`, answerType: "number", answer: 15 * n, tolerance: 0,
+        explanation: `${n} tbsp = ${n} × 3 = ${3 * n} tsp; ${3 * n} × 5 = **${15 * n} mL**.`, hints: ["Change tablespoons into teaspoons first.", "Then change teaspoons into millilitres."], params: { kind, n },
+        ...givenOf(15 * n, [["_tbsp", n], ["_tsp_per_tbsp", 3], ["_ml_per_tsp", 5]]) };
     }
-    if (kind === "oz-g") {
-      const n = rng.int(2, 32);
-      const what = rng.pick(["cheese", "chocolate", "butter", "pasta", "nuts", "raisins"]);
-      return { prompt: `Use **1 ounce (oz) = 28 g**. How many grams is **${n} oz** of ${what}?`, answerType: "number", answer: 28 * n, tolerance: 0,
-        explanation: `${n} × 28 = **${28 * n} g**.`, hints: ["Grams are smaller than ounces, so multiply.", `Multiply ${n} by 28.`], params: { kind, n },
-        ...givenOf(28 * n, [["_oz", n], ["_g_per_oz", 28]]) };
+    if (kind === "oz-blocks") {
+      const B = rng.pick([4, 6, 8]);
+      let G;
+      do G = 10 * rng.int(10, 60); while (G % (28 * B) === 0);
+      const what = rng.pick(["cheese", "chocolate", "butter", "marzipan"]);
+      const ans = Math.ceil(G / (28 * B));
+      return { prompt: `Use **1 ounce (oz) = 28 g**. A recipe needs **${G} g** of ${what}, which is sold in **${B} oz** blocks. How many blocks must you buy?`, answerType: "number", answer: ans, tolerance: 0, ...EXACT,
+        explanation: `One block is ${B} × 28 = ${28 * B} g. ${G} ÷ ${28 * B} = ${(G / (28 * B)).toFixed(2)}, and you can only buy whole blocks, so round up: **${ans}**.`,
+        hints: [`Find how many grams are in one ${B} oz block.`, "Divide the grams you need by that, then think about whether part of a block can be bought."], params: { kind, G, B },
+        ...givenOf(ans, [["_g", G], ["_oz", B], ["_g_per_oz", 28]]) };
     }
     if (kind === "c-f") {
       const c = 5 * rng.int(24, 50);
@@ -547,8 +553,8 @@ function verifyUnits(q, ans) {
     case "cup-tbsp": return x / 16 === p.n;
     case "cup-ml": return x / 240 === p.n;
     case "frac-cup": return Math.abs(x / (p.to === "tsp" ? 48 : 16) - p.c) < 1e-9;
-    case "ml-tsp": return x * 5 === p.n;
-    case "oz-g": return x / 28 === p.n;
+    case "tbsp-ml": return x / 5 / 3 === p.n;
+    case "oz-blocks": return Number.isInteger(x) && x >= 1 && x * 28 * p.B >= p.G && (x - 1) * 28 * p.B < p.G;
     case "c-f": return Math.abs(((x - 32) * 5) / 9 - p.c) < 1e-9;
     case "f-c": return Number.isInteger(x) && within((x * 9) / 5 + 32, p.f, 0.9); // 0.5 °C = 0.9 °F
     case "cups-g": return Number.isInteger(x) && within(x / p.per, p.c, 0.5 / p.per);

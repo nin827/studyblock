@@ -273,7 +273,7 @@ function genDerivatives(difficulty, rng) {
     kind = rng.pick(["choice", "choice", "value", "value", "coef"]);
     f = randPoly(rng, rng.int(2, 3), 6, 9);
   } else if (difficulty === "medium") {
-    kind = rng.pick(["choice", "value", "value", "second", "product"]);
+    kind = rng.pick(["second", "product", "second", "product"]);
     if (kind === "product") {
       // (x + a)(bx + c), expanded before differentiating.
       const a = nz(rng, -7, 7), b = nz(rng, -4, 5), c = nz(rng, -8, 8);
@@ -540,7 +540,7 @@ function genTangents(difficulty, rng) {
   if (kind === "normal" && m !== 0) {
     const mn = -1 / m;
     const cn = y0 - mn * x0;
-    const ok = !nearHalf(mn) && !nearHalf(cn);
+    const ok = !nearHalf(mn) && !nearHalf(cn) && Math.abs(m) <= 60; // a huge m gives a gradient too small to show cleanly
     if (ok) {
       return {
         prompt: `Find the equation of the normal to the curve \`y = ${polyStr(g)}\` at x = ${num(x0)}, in the form \`y = mx + c\`. (The normal is perpendicular to the tangent.)`,
@@ -579,7 +579,7 @@ function genStationary(difficulty, rng) {
   const rule = "At a stationary point the gradient is zero: solve `dy/dx = 0`.";
   const second = "Classify with the second derivative: `d²y/dx² > 0` means a minimum, `< 0` means a maximum.";
 
-  if (difficulty === "easy" || (difficulty === "medium" && rng.next() < 0.4)) {
+  if (difficulty === "easy") {
     // Quadratic y = a(x − h)² + k, expanded.
     const a = nz(rng, -3, 3), h = rng.int(-6, 6), k = rng.int(-12, 12);
     const f = norm([T(a, 2), T(-2 * a * h, 1), T(a * h * h + k, 0)]);
@@ -732,7 +732,7 @@ function genIntegration(difficulty, rng) {
   const ruleD = "For a definite integral, find the antiderivative F(x), then work out F(upper) − F(lower). No + C is needed.";
   let kind;
   if (difficulty === "easy") kind = rng.pick(["indef", "indef", "defSimple", "defSimple"]);
-  else if (difficulty === "medium") kind = rng.pick(["indef", "def", "def", "area"]);
+  else if (difficulty === "medium") kind = rng.pick(["def", "def", "area"]);
   else if (difficulty === "hard") kind = rng.pick(["enclosed", "split", "fracDef", "multi"]);
   else throw new Error(`Unknown difficulty: ${difficulty}`);
 
@@ -1502,7 +1502,7 @@ function genIntCurve(rng) {
     prompt: `A curve has gradient \`dy/dx = ${polyStr(g)}\` and passes through the point (${num(x0)}, ${num(y0)}).`,
     answerType: "multi",
     parts: [
-      { id: "C", label: "Constant C", ask: `Writing the curve as \`y = (integral without a constant) + C\`, find C. (C is also where the curve crosses the y-axis.)${WHOLE}`, answerType: "number", answer: C, tolerance: 0,
+      { id: "c", label: "Constant C", ask: `Writing the curve as \`y = (integral without a constant) + C\`, find C. (C is also where the curve crosses the y-axis.)${WHOLE}`, answerType: "number", answer: C, tolerance: 0,
         hint: `Integrate dy/dx, then substitute x = ${num(x0)} and y = ${num(y0)} to solve for C.` },
       { id: "y1", label: `y at x = ${num(x1)}`, ask: `The curve's y-value at x = ${num(x1)}.${WHOLE}`, answerType: "number", answer: y1, tolerance: 0,
         hint: `Put x = ${num(x1)} into your full equation, including C.` },
@@ -1961,7 +1961,7 @@ function verifyExpert(q, answer, p) {
     }
     case "x-icurve": {
       const g = fOf(p.f);
-      return intOk(partNum(A, "C"), p.y0 + simpson(g, p.x0, 0)) && intOk(partNum(A, "y1"), p.y0 + simpson(g, p.x0, p.x1));
+      return intOk(partNum(A, "c"), p.y0 + simpson(g, p.x0, 0)) && intOk(partNum(A, "y1"), p.y0 + simpson(g, p.x0, p.x1));
     }
     default:
       return false;

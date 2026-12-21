@@ -13,6 +13,8 @@
 2. Straight-line book value after k years = `cost - charge × k`.
 3. **Reducing balance:** book value = `cost × (1 - rate)^years`. The charge in year k = rate × the book value at the start of that year.
 4. **Rate from two values:** `rate = 1 - (book / cost)^(1 / years)`.
+5. **Salvage as a percent of cost:** salvage = `cost × percent / 100`, then the straight-line charge as usual.
+6. **First year below a target:** each year takes off one charge, so the book value is below the target after `floor((cost - target) / charge) + 1` years.
 
 Example: $10000 cost, $2000 salvage, 4-year life gives a charge of 8000 / 4 = $2000 a year.
 
@@ -26,6 +28,8 @@ Example: $10000 cost, $2000 salvage, 4-year life gives a charge of 8000 / 4 = $2
 2. **Payment:** `_loan * _i / (1 - (1 + _i)^(-_n))`.
 3. **Total interest:** payment × n − loan (with the payment rounded to the cent).
 4. **Balance after k payments:** `_loan * (1 + _i)^_k - _payment * ((1 + _i)^_k - 1) / _i`.
+5. **Simple-interest loan (Easy):** interest = loan × rate × years, with no payment formula.
+6. **Interest paid in one year (Hard):** payments that year (12 × payment) minus how far the balance falls (balance at the start of the year minus balance at the end).
 
 Example: $12000 at 6% for 3 years gives i = 0.005 and n = 36, so the payment is $365.06.
 

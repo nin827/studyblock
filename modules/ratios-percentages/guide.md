@@ -24,7 +24,8 @@ Example: share 60 in the ratio `2:3`. That's 5 parts, so one part is 12 and the 
 1. Decide the type. **Direct** means more of one gives more of the other; **inverse** means more of one gives less of the other.
 2. Direct: find the amount for one (`_v1 / _n1`), then multiply by the new number.
 3. Inverse: the product stays the same. Work out the total (`_n1 * _t1`), then divide by the new number.
-4. For `y ∝ x²`, `y ∝ √x` or `y ∝ 1/x`: write `y = k × x²` (or `k / x`, …), find k from the known pair, then substitute.
+4. Units can hide a step: change minutes or hours into the unit of the rate first (1 m/s = 3.6 km/h). If helpers join part-way through a job, count the job in worker-days, take off what is already done, then share the rest among everyone.
+5. For `y ∝ x²`, `y ∝ √x` or `y ∝ 1/x`: write `y = k × x²` (or `k / x`, …), find k from the known pair, then substitute.
 
 Example: 4 pumps take 6 hours, so the job is 24 pump-hours. 3 pumps take 24 ÷ 3 = 8 hours.
 

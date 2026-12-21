@@ -5,7 +5,7 @@
 - Whatever you do to one side of an equation, do to the other side too.
 - Undo operations in reverse order: deal with adding or subtracting first, then multiplying.
 - Check your answer by putting it back into the original equation.
-- Hard linear answers may be fractions: give them to 2 decimal places (answers within 0.005 are accepted).
+- Hard linear equations have x on both sides (sometimes with a bracket); answers may be fractions: give them to 2 decimal places (answers within 0.005 are accepted).
 
 ## Linear equations
 
@@ -17,6 +17,8 @@
 Example: `3x + 5 = 20` → `3x = 15` → `x = 5`. Check: 3 × 5 + 5 = 20.
 
 **Watch out:** with a negative coefficient, `-4x = 12` gives `x = -3`. Keep the sign when you divide.
+
+**Hard: x on both sides.** Expand any bracket, then collect the x terms on one side and the numbers on the other (a term changes sign when it crosses the `=`). Example: `3(x + 2) = x + 9` → `3x + 6 = x + 9` → `2x = 3` → `x = 1.5`.
 
 **Expert: fractions on both sides.** Multiply both sides by both denominators, expand, collect x on one side, then divide. Example: `(x + 1)/2 = (x + 4)/3` → `3(x + 1) = 2(x + 4)` → `3x + 3 = 2x + 8` → `x = 5`.
 
@@ -36,6 +38,8 @@ Example: `3x + 5 = 20` → `3x = 15` → `x = 5`. Check: 3 × 5 + 5 = 20.
 Example: `x² - 5x + 6 = 0`. The numbers are -2 and -3 (product 6, sum -5), so `(x - 2)(x - 3) = 0`, the roots are 2 and 3, and the larger is 3.
 
 **Watch out:** the roots have the opposite sign to the numbers in the brackets. `(x + 4)` gives `x = -4`.
+
+**Hard: not yet equal to 0.** Rearrange first. For `x² = 2x + 24`, move every term to the left (`x² - 2x - 24 = 0`). For `(x + 3)(x + 4) = 30`, expand (`x² + 7x + 12 = 30`), subtract 30 (`x² + 7x - 18 = 0`), then factor. The brackets in the question are not the roots.
 
 **Expert: rearrange first.** Expand brackets and move every term to one side so it reads `ax² + bx + c = 0`. With a ≠ 1, find two numbers that multiply to a × c and add to b, split the middle term, and factor (or use the quadratic formula). A bracket like `(3x - 2)` gives the root x = 2/3 ≈ 0.67.
 

@@ -169,8 +169,85 @@ const gradeTable = (names, columns, a, b) => ({
   align: ["left", "right", "right"],
 });
 
+// Hard: from a frequency table, a missing value that hits a stated mean, or the median after a value is added.
+function genCentralHard(rng) {
+  const kind = rng.pick(["freqmean", "missing", "addmedian"]);
+  if (kind === "freqmean") {
+    for (let tries = 0; tries < 60; tries++) {
+      const k = rng.int(4, 6);
+      const start = rng.int(-5, 20);
+      const step = rng.int(1, 5);
+      const vals = Array.from({ length: k }, (_, i) => start + i * step);
+      const freqs = vals.map(() => rng.int(1, 8));
+      const N = sum(freqs);
+      const S = sum(vals.map((v, i) => v * freqs[i]));
+      const cents = (S / N) * 100;
+      if (Math.abs(cents - Math.floor(cents) - 0.5) < 1e-6) continue;
+      const exact = S / N;
+      const rounded = !Number.isInteger(exact);
+      const table = `| Value | Frequency |\n|---|---|\n${vals.map((v, i) => `| ${v} | ${freqs[i]} |`).join("\n")}`;
+      const base = {
+        prompt: `A frequency table shows how often each value occurred:\n\n${table}\n\nWhat is the mean of all the values?${ROUND_IF}`,
+        tolerance: 0.005,
+        explanation: `Multiply each value by its frequency and add: \`${vals.map((v, i) => `${v < 0 ? `(${v})` : v} × ${freqs[i]}`).join(" + ")} = ${S}\`.\n\nThe frequencies add to \`${freqs.join(" + ")} = ${N}\` values.\n\n\`${S} / ${N}\` ${result(exact, true)}`,
+        params: { kind: "freqmean", values: { vals, freqs }, rounded: true },
+      };
+      const cands = [sum(vals) / k, S / k, sum(vals.map((v, i) => v * freqs[i])) / sum(vals), vals[freqs.indexOf(Math.max(...freqs))]];
+      const hints = [
+        "A frequency table is a short way of writing the whole list: a value with frequency 3 appears three times.",
+        "Multiply each value by its frequency and add those products. Then add up the frequencies to count the values.",
+        "Divide the total of the products by the total of the frequencies. Round to 2 decimal places if it is not a whole number.",
+      ];
+      return { ...finish(base, exact, true, cands, rng), hints };
+    }
+    return genCentralHard(rng);
+  }
+  if (kind === "missing") {
+    const N = rng.int(5, 8);
+    const known = Array.from({ length: N - 1 }, () => rng.int(8, 60));
+    const partial = sum(known);
+    const options = [];
+    for (let v = 1; v <= 70; v++) if ((partial + v) % N === 0) options.push(v);
+    const x = rng.pick(options);
+    const M = (partial + x) / N;
+    const base = {
+      prompt: `${N} values have a mean of ${M}. ${N - 1} of them are ${list(known)}. What is the missing value?${WHOLE}`,
+      tolerance: 0,
+      explanation: `The ${N} values must total \`${N} × ${M} = ${N * M}\`.\n\nThe known values add to \`${list(known).replace(/, /g, " + ")} = ${partial}\`.\n\nMissing value: \`${N * M} - ${partial}\` = **${x}**.`,
+      params: { kind: "missing", values: { known, N, M }, rounded: false },
+      ...givenRows([["_n", N], ["_mean", M]]),
+    };
+    const cands = [M, partial - N * M, Math.round(partial / (N - 1)), N * M];
+    const hints = [
+      "Turn the mean into a total: mean × number of values is what all the values must add to.",
+      `The values you know add up to ${partial}. The missing one makes up the rest of the total.`,
+    ];
+    return { ...finish(base, x, false, cands, rng), hints };
+  }
+  // addmedian: an odd-sized unsorted list, then one more value is added
+  const n = rng.pick([7, 9, 11]);
+  const data = [];
+  for (let i = 0; i < n; i++) data.push(rng.int(-10, 60));
+  const add = rng.int(-10, 60);
+  const all = sorted([...data, add]);
+  const exact = medianOf(all);
+  const base = {
+    prompt: `Here are ${n} values: ${list(data)}. A new value, ${add}, is added to the list. What is the median of all ${n + 1} values?${ROUND_IF}`,
+    tolerance: 0.005,
+    explanation: `Add ${add} and sort all ${n + 1} values: ${list(all)}.\n\nThere are ${n + 1} values, so the median is halfway between values ${(n + 1) / 2} and ${(n + 1) / 2 + 1}: \`(${all[(n + 1) / 2 - 1]} + ${all[(n + 1) / 2]}) / 2\` ${result(exact, true)}.`,
+    params: { kind: "addmedian", values: { data, add }, rounded: true },
+  };
+  const cands = [medianOf(sorted(data)), (all[(n + 1) / 2 - 1] + all[(n + 1) / 2 + 1]) / 2, all[(n + 1) / 2], all[(n + 1) / 2 - 1]];
+  const hints = [
+    "Adding a value changes how many there are, so the middle position moves. Include the new value before you sort.",
+    `With ${n + 1} values (even) there is no single middle one: take the two middle values of the sorted list and go halfway between them.`,
+  ];
+  return { ...finish(base, exact, true, cands, rng), hints };
+}
+
 function genCentral(difficulty, rng) {
   checkDifficulty(difficulty);
+  if (difficulty === "hard") return genCentralHard(rng);
   const kind = rng.pick(["mean", "median", "mode"]);
   const easy = difficulty === "easy";
   const [nLo, nHi, lo, hi] = easy ? [5, 7, 1, 20] : difficulty === "medium" ? [6, 10, 1, 50] : [8, 12, -10, 60];
@@ -266,8 +343,72 @@ function quartiles(s) {
   return { lower, upper, q1: medianOf(lower), q3: medianOf(upper) };
 }
 
+// Hard: outliers by the 1.5 × IQR fences, and the difference between two IQRs.
+function genSpreadHard(rng) {
+  const kind = rng.pick(["outliers", "iqrdiff"]);
+  if (kind === "iqrdiff") {
+    for (let tries = 0; tries < 60; tries++) {
+      const nA = rng.int(8, 10);
+      const nB = rng.int(8, 10);
+      const A = Array.from({ length: nA }, () => rng.int(10, 90));
+      const B = Array.from({ length: nB }, () => rng.int(30, 70));
+      const [qa, qb] = [quartiles(sorted(A)), quartiles(sorted(B))];
+      const ia = qa.q3 - qa.q1;
+      const ib = qb.q3 - qb.q1;
+      if (ia === ib) continue;
+      const [big, small, ibig, ismall] = ia > ib ? [A, B, ia, ib] : [B, A, ib, ia];
+      const [nameBig, nameSmall] = ia > ib ? ["A", "B"] : ["B", "A"];
+      const exact = ibig - ismall;
+      const base = {
+        prompt: `Two classes took the same test. Class A scores: ${list(A)}. Class B scores: ${list(B)}. By how many marks is the IQR of Class ${nameBig} greater than the IQR of Class ${nameSmall}?${QUARTILE_METHOD}${ROUND_IF}`,
+        tolerance: 0.005,
+        explanation: `Class A sorted: ${list(sorted(A))}, so Q1 = ${num(qa.q1)}, Q3 = ${num(qa.q3)}, IQR = ${num(ia)}.\n\nClass B sorted: ${list(sorted(B))}, so Q1 = ${num(qb.q1)}, Q3 = ${num(qb.q3)}, IQR = ${num(ib)}.\n\nDifference: \`${num(ibig)} - ${num(ismall)}\` ${result(exact, true)}`,
+        params: { kind: "iqrdiff", values: { A, B }, rounded: true },
+      };
+      const cands = [Math.abs(sorted(big)[big.length - 1] - sorted(big)[0] - (sorted(small)[small.length - 1] - sorted(small)[0])), ibig + ismall, ibig, (ibig - ismall) / 2];
+      const hints = [
+        "Find the IQR of each class separately: sort the scores, split into halves, take the median of each half.",
+        "IQR = Q3 - Q1 for each class. Work out both before comparing.",
+        "Subtract the smaller IQR from the larger one.",
+      ];
+      return { ...finish(base, exact, true, cands, rng, { lo: 0, step: 0.5 }), hints };
+    }
+    return genSpreadHard(rng);
+  }
+  for (let tries = 0; tries < 200; tries++) {
+    const n = rng.int(8, 11);
+    const data = Array.from({ length: n }, () => rng.int(30, 60));
+    const extra = rng.int(0, 2);
+    for (let i = 0; i < extra; i++) data[i] = rng.pick([rng.int(-10, 5), rng.int(85, 120)]);
+    const s = sorted(rng.shuffle(data));
+    const { q1, q3 } = quartiles(s);
+    const iqr = q3 - q1;
+    const lo = q1 - 1.5 * iqr;
+    const hi = q3 + 1.5 * iqr;
+    // keep clear of the fences so no value sits exactly on one
+    if (s.some((v) => v === lo || v === hi)) continue;
+    const out = s.filter((v) => v < lo || v > hi);
+    const shown = rng.shuffle(s.slice());
+    const base = {
+      prompt: `Here are ${n} values: ${list(shown)}. A value is an outlier if it is more than 1.5 × the IQR below Q1 or above Q3. How many outliers are there?${QUARTILE_METHOD} Give a whole number.`,
+      tolerance: 0,
+      explanation: `Sorted: ${list(s)}.\n\nQ1 = ${num(q1)}, Q3 = ${num(q3)}, so IQR = ${num(iqr)}.\n\nFences: \`${num(q1)} - 1.5 × ${num(iqr)} = ${num(lo)}\` and \`${num(q3)} + 1.5 × ${num(iqr)} = ${num(hi)}\`.\n\nValues outside them: ${out.length ? list(out) : "none"}, so there ${out.length === 1 ? "is" : "are"} **${out.length}**.`,
+      params: { kind: "outliers", values: { data: shown }, rounded: false },
+    };
+    const cands = [out.length + 1, Math.max(0, out.length - 1), s.filter((v) => v < q1 - 1.5 * iqr).length + 2, 0];
+    const hints = [
+      "First find Q1 and Q3 by sorting and splitting into halves, then the IQR.",
+      "Fences: lower = Q1 - 1.5 × IQR, upper = Q3 + 1.5 × IQR. A value strictly outside either fence is an outlier.",
+      "Compare every value in the list with both fences and count the ones outside.",
+    ];
+    return { ...finish(base, out.length, false, cands, rng, { lo: 0 }), hints };
+  }
+  return genSpreadHard(rng);
+}
+
 function genSpread(difficulty, rng) {
   if (difficulty !== "medium" && difficulty !== "hard") throw new Error(`range-iqr has no "${difficulty}" level`);
+  if (difficulty === "hard") return genSpreadHard(rng);
   const hard = difficulty === "hard";
   const kind = rng.pick(hard ? ["range", "q1", "q3", "iqr", "iqr"] : ["range", "q1", "q3", "iqr"]);
   const n = hard ? rng.int(8, 12) : rng.int(7, 10);
@@ -376,7 +517,7 @@ function genProbability(difficulty, rng) {
   };
   const bagText = (b) => list(b.cols.map((c, i) => `${b.counts[i]} ${c}`)).replace(/, ([^,]*)$/, " and $1");
 
-  const choose = difficulty === "easy" ? "single" : difficulty === "medium" ? rng.pick(["single", "both", "both"]) : rng.pick(["both", "atleast", "atleast"]);
+  const choose = difficulty === "easy" ? "single" : difficulty === "medium" ? rng.pick(["not", "both", "both"]) : rng.pick(["cond", "atleast", "atleast"]);
 
   if (choose === "single") {
     if (rng.next() < 0.5) {
@@ -433,6 +574,67 @@ function genProbability(difficulty, rng) {
       [D - N, D], // the complement
       [1, D],
       [N + 1, D],
+    ];
+  } else if (choose === "not") {
+    // Medium: a complement. Count what is left after removing one or two colours.
+    const b = bag(3);
+    const i = rng.int(0, 2);
+    const two = rng.next() < 0.5;
+    const j = (i + 1) % 3;
+    const x = two ? b.counts[i] + b.counts[j] : b.counts[i];
+    const what = two ? `neither ${b.cols[i]} nor ${b.cols[j]}` : `not ${b.cols[i]}`;
+    values = { x, t: b.total };
+    gv = b.cols.map((c, k) => [`_${c}`, b.counts[k]]);
+    viz = bagVisual(b);
+    prompt = `A bag holds ${bagText(b)} marbles. One marble is picked at random. What is the probability that it is ${what}?`;
+    steps = [`There are ${b.total} marbles. ${two ? `${b.counts[i]} are ${b.cols[i]} and ${b.counts[j]} are ${b.cols[j]}, so ${x} are excluded` : `${x} are ${b.cols[i]}, so ${x} are excluded`}, leaving ${b.total - x}.`, `P = \`${b.total - x}/${b.total}\``];
+    hints = [
+      "Count the marbles that do count as a success, or take the excluded ones away from the total.",
+      `Total marbles: \`${b.cols.map((c) => `_${c}`).join(" + ")} = ${b.total}\`. ${two ? "Both named colours are excluded" : "Only the named colour is excluded"}.`,
+    ];
+    kind = "not";
+    N = b.total - x;
+    D = b.total;
+    fracCands = [
+      [x, D], // the excluded ones
+      [N, x],
+      [N - 1, D],
+      [1, D],
+    ];
+  } else if (choose === "cond") {
+    // Hard: a conditional probability read from a two-way table.
+    const ctx = rng.pick([
+      { who: "students", rows: ["Walk", "Bus"], cols: ["Early", "Late"], rowName: "how they travelled", rw: ["came on foot", "came by bus"], cw: ["arrived early", "arrived late"] },
+      { who: "members of a club", rows: ["Juniors", "Seniors"], cols: ["Chess", "Draughts"], rowName: "age group", rw: ["are juniors", "are seniors"], cw: ["chose chess", "chose draughts"] },
+      { who: "customers", rows: ["Online", "In store"], cols: ["Returned", "Kept"], rowName: "where they bought", rw: ["bought online", "bought in store"], cw: ["returned the item", "kept the item"] },
+    ]);
+    const t = [[rng.int(3, 15), rng.int(3, 15)], [rng.int(3, 15), rng.int(3, 15)]];
+    const byRow = rng.next() < 0.5;
+    const gi = rng.int(0, 1);
+    const wi = rng.int(0, 1);
+    const total = sum(t.flat());
+    const rowSum = (r) => t[r][0] + t[r][1];
+    const colSum = (c) => t[0][c] + t[1][c];
+    const ab = byRow ? t[gi][wi] : t[wi][gi];
+    const bb = byRow ? rowSum(gi) : colSum(gi);
+    values = { t, byRow, gi, wi };
+    const table = `| | ${ctx.cols[0]} | ${ctx.cols[1]} |\n|---|---|---|\n| ${ctx.rows[0]} | ${t[0][0]} | ${t[0][1]} |\n| ${ctx.rows[1]} | ${t[1][0]} | ${t[1][1]} |`;
+    const given = byRow ? ctx.rw[gi] : ctx.cw[gi];
+    const asked = byRow ? ctx.cw[wi] : ctx.rw[wi];
+    prompt = `A survey of ${total} ${ctx.who} recorded ${ctx.rowName} and the outcome:\n\n${table}\n\nOne person is chosen at random from those who ${given}. What is the probability that they ${asked}?`;
+    steps = [`Only those who ${given} matter: \`${bb}\` people, so that is the new total.`, `${ab} of them ${asked}, so P = \`${ab}/${bb}\``];
+    hints = [
+      `"Chosen from those who ${given}" shrinks the group: ignore everyone else in the table.`,
+      "Work out how many are in that group (add along its row or column), then how many of them match the second condition.",
+    ];
+    kind = "cond";
+    N = ab;
+    D = bb;
+    fracCands = [
+      [ab, total], // divided by everyone
+      [ab, byRow ? colSum(wi) : rowSum(wi)], // wrong group
+      [bb - ab, bb],
+      [ab, bb + 1],
     ];
   } else if (choose === "both") {
     let f1, t1, f2, t2, story;
@@ -522,6 +724,7 @@ function genProbability(difficulty, rng) {
   const asDecimal = kind === "atleast" || (difficulty !== "easy" && rng.next() < 0.4);
   const exact = N / D;
   if (kind === "single") hints.push(asDecimal ? "Divide the favourable count by the total, then round to 2 decimal places." : "Write the favourable count over the total, then simplify the fraction if you can.");
+  else if (kind === "not" || kind === "cond") hints.push(asDecimal ? "Divide the favourable count by the group size, then round to 2 decimal places." : "Write the count over the group size, then simplify the fraction if you can.");
   else if (kind === "both") hints.push(asDecimal ? "Multiply the two probabilities, then round to 2 decimal places." : "Multiply the tops together and the bottoms together, then simplify.");
   if (asDecimal) {
     const shown = fmtAns(exact, true);
@@ -1087,7 +1290,7 @@ function genXClasses(rng) {
     prompt: `Class A has ${nA} students with a mean score of ${mA}. Class B has ${nB} students. The mean score of all ${N} students together is ${num(M)}. Then a new student who scored ${s} joins class B.`,
     answerType: "multi",
     parts: [
-      { id: "meanB", label: "Class B mean", ask: "Class B's mean score before the new student joined", answerType: "number", answer: mB, tolerance: 0,
+      { id: "meanb", label: "Class B mean", ask: "Class B's mean score before the new student joined", answerType: "number", answer: mB, tolerance: 0,
         hint: "Total of everyone minus class A's total leaves class B's total. Divide by class B's size." },
       { id: "after", label: "New overall mean", ask: `The mean of all ${N + 1} students after the new student joins (${X_ROUND})`, answerType: "number", answer: round2(after), tolerance: 0.005,
         hint: `Add the new score to the combined total and divide by ${N + 1}.` },
@@ -1421,9 +1624,16 @@ export function verify(question, answer) {
 
   const k = p.values;
 
-  if (p.kind === "single" || p.kind === "both" || p.kind === "atleast") {
+  if (p.kind === "single" || p.kind === "both" || p.kind === "atleast" || p.kind === "not" || p.kind === "cond") {
     let N, D;
     if (p.kind === "single") [N, D] = [k.f, k.t];
+    else if (p.kind === "not") [N, D] = [k.t - k.x, k.t];
+    else if (p.kind === "cond") {
+      // recount from the stored table
+      const rows = k.t.map((r) => r[0] + r[1]);
+      const cols = [k.t[0][0] + k.t[1][0], k.t[0][1] + k.t[1][1]];
+      [N, D] = k.byRow ? [k.t[k.gi][k.wi], rows[k.gi]] : [k.t[k.wi][k.gi], cols[k.gi]];
+    }
     else if (p.kind === "both") [N, D] = [k.f1 * k.f2, k.t1 * k.t2];
     else {
       // 1 - P(none), with P(none) built up one try at a time
@@ -1473,6 +1683,37 @@ export function verify(question, answer) {
       const q1 = medianByCount(data, 0, h);
       const q3 = medianByCount(data, n - h, h);
       exact = p.kind === "q1" ? q1 : p.kind === "q3" ? q3 : q3 - q1;
+      break;
+    }
+    case "freqmean": {
+      // x is the mean iff the frequency-weighted deviations sum to zero
+      const dev = k.vals.reduce((a, v, i) => a + (v - x) * k.freqs[i], 0);
+      return Math.abs(dev) <= 0.005 * k.freqs.reduce((a, f) => a + f, 0) + 1e-9;
+    }
+    case "missing": {
+      const total = k.known.reduce((a, v) => a + v, 0) + x;
+      return Number.isInteger(x) && Math.abs(total - k.M * k.N) <= 1e-9;
+    }
+    case "addmedian": {
+      // rank check: x is the median iff it sits at the middle rank of the extended list
+      const all = [...k.data, k.add];
+      exact = medianByCount(all, 0, all.length);
+      break;
+    }
+    case "iqrdiff": {
+      const iq = (d) => {
+        const h = Math.floor(d.length / 2);
+        return medianByCount(d, d.length - h, h) - medianByCount(d, 0, h);
+      };
+      exact = Math.abs(iq(k.A) - iq(k.B));
+      break;
+    }
+    case "outliers": {
+      const h = Math.floor(k.data.length / 2);
+      const a = medianByCount(k.data, 0, h);
+      const b = medianByCount(k.data, k.data.length - h, h);
+      const f = 1.5 * (b - a);
+      exact = k.data.filter((v) => v < a - f || v > b + f).length;
       break;
     }
     case "percent": {
@@ -1618,7 +1859,7 @@ function verifyExpert(p, question, answer) {
     return f[0] * N === K * f[1] && e * N === k.M * K;
   }
   if (p.kind === "x-classes") {
-    const mB = partNum(answer, "meanB");
+    const mB = partNum(answer, "meanb");
     const after = partNum(answer, "after");
     if (!Number.isFinite(mB)) return false;
     const N = k.nA + k.nB;

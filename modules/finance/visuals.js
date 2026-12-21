@@ -40,6 +40,23 @@ function depreciation(p, difficulty) {
       showValues: false,
     };
   }
+  if (k === "sl-pct") {
+    return facts("Straight-line depreciation", [["Cost", usd(v.C)], ["Salvage value (% of cost)", pct(v.s)], ["Life", yrs(v.n)], ["Yearly charge", "?"]]);
+  }
+  if (k === "sl-below") {
+    return {
+      kind: "line",
+      caption: "Straight-line book value",
+      series: [{ name: "Book value", points: [[0, v.C], [v.n, v.S]] }],
+      xLabel: "Year",
+      yLabel: "Book value ($)",
+      xMin: 0,
+      xMax: v.n,
+      yMin: 0,
+      showPoints: true,
+      showValues: false,
+    };
+  }
   if (k === "rb-rate") {
     return facts("Reducing balance", [["Cost", usd(v.C)], ["Years", String(v.k)], ["Book value after that", usd(v.BV)], ["Yearly rate (%)", "?"]]);
   }
@@ -54,7 +71,11 @@ function depreciation(p, difficulty) {
 function loans(p) {
   const v = p.values;
   const rows = [["Loan", usd(v.P)], ["Rate per year", pct(v.rate)], ["Term", yrs(v.yrs)], ["Monthly payments", String(12 * v.yrs)]];
-  if (p.kind === "interest-given") rows.push(["Each payment", usd(v.M)], ["Total interest", "?"]);
+  if (p.kind === "simple-loan") {
+    return facts("The loan", [["Loan", usd(v.P)], ["Simple interest per year", pct(v.rate)], ["Term", yrs(v.yrs)], ["Total interest", "?"]]);
+  }
+  if (p.kind === "year-interest") rows.push(["Payments in year", String(v.y)], ["Interest in that year", "?"]);
+  else if (p.kind === "interest-given") rows.push(["Each payment", usd(v.M)], ["Total interest", "?"]);
   else if (p.kind === "payment") rows.push(["Monthly payment", "?"]);
   else if (p.kind === "total-interest") rows.push(["Total interest", "?"]);
   else rows.push(["After payment number", String(v.k)], ["Still owed", "?"]);

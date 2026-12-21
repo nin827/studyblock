@@ -74,8 +74,9 @@ export function generate({ subtopic, difficulty, rng }) {
     case "division": {
       sym = "÷";
       if (difficulty === "easy" || difficulty === "medium") {
-        b = difficulty === "easy" ? rng.int(1, 10) : rng.int(2, 25);
-        const q = difficulty === "easy" ? rng.int(1, 10) : rng.int(2, 50);
+        // Medium is a 3-digit number shared by a 2-digit divisor (never by 1 or 2): chunking, not a times-table fact.
+        b = difficulty === "easy" ? rng.int(1, 10) : rng.int(12, 25);
+        const q = difficulty === "easy" ? rng.int(1, 10) : rng.int(Math.ceil(100 / b), Math.floor(999 / b));
         a = b * q;
         answer = q;
         explanation = `${a} ÷ ${b} = ${answer}, because ${answer} × ${b} = ${a}`;

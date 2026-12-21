@@ -410,9 +410,66 @@ function sideMistakes(have, g, theta, want) {
   ];
 }
 
+// Medium/Hard twists: the angle belongs to a named vertex (so you must work out which side is which),
+// and/or a side is given in a different unit from the answer. Hard does both at once, with decimals.
+const SIDE_LETTER = { opp: "PQ", adj: "QR", hyp: "PR" }; // right angle at Q, the given angle is at R
+function genRightSideTwist(rng, hard) {
+  const combos = [["opp", "hyp"], ["adj", "hyp"], ["opp", "adj"], ["hyp", "opp"], ["hyp", "adj"], ["adj", "opp"]];
+  const [have, want] = rng.pick(combos);
+  const theta = hard ? dec1(rng, 10, 80) : rng.int(15, 75);
+  const mode = hard ? "both" : rng.pick(["named", "units"]);
+  const named = mode === "named" || mode === "both";
+  const units = mode === "units" || mode === "both";
+  const fromU = units ? rng.pick(["mm", "m"]) : "cm";
+  // The given side in its own unit (whole number of mm, or metres to 1 dp), converted to cm for the working.
+  let g, gCm;
+  if (fromU === "mm") {
+    g = rng.int(60, 900);
+    gCm = g / 10;
+  } else if (fromU === "m") {
+    g = dec1(rng, 0.5, 9);
+    gCm = g * 100;
+  } else {
+    g = hard ? dec1(rng, 2, 60) : rng.int(3, 40);
+    gCm = g;
+  }
+  const exact = rightSide(have, gCm, theta, want);
+  if (exact > 1000 || exact < 0.5) return null;
+  const st = sideStep(have, want);
+  const sideDesc = (k) => (named ? `side ${SIDE_LETTER[k]}` : k === "hyp" ? "the hypotenuse" : `the side ${k === "opp" ? "opposite" : "adjacent to"} the ${show(theta)}° angle`);
+  const intro = named
+    ? `In triangle PQR the right angle is at Q and angle R = ${show(theta)}°. Side ${SIDE_LETTER[have]} is ${show(g)} ${fromU}.`
+    : `In a right-angled triangle, one of the acute angles is ${show(theta)}°. The ${have === "hyp" ? "hypotenuse" : `side ${have === "opp" ? "opposite" : "adjacent to"} this angle`} is ${show(g)} ${fromU}.`;
+  const ask = `How long is ${named ? `side ${SIDE_LETTER[want]}` : sideDesc(want)}, in cm?`;
+  const lines = [given("_angle", theta), given(`_${have}`, g)];
+  if (units) lines.push(row(`_${have}cm`, fromU === "mm" ? `_${have} / 10` : `_${have} * 100`, `${show(gCm)} cm`));
+  lines.push(row(`_${want}`, units ? st.expr.replace(`_${have}`, `_${have}cm`) : st.expr, final(exact, "2dp", "cm")));
+  const labelNote = named ? `Angle R is at the end of PR and QR, so side PQ is opposite R, QR is adjacent to R and PR is the hypotenuse.` : null;
+  const base = {
+    prompt: `${intro} ${ask}${ROUND}`,
+    explanation: [
+      [labelNote, units ? `Convert the given side to cm first (${fromU === "mm" ? "10 mm = 1 cm" : "1 m = 100 cm"}).` : null, `You know the ${SIDE_NAME[have]} and want the ${SIDE_NAME[want]}, so use ${st.word}.`].filter(Boolean).join(" "),
+      lines.join("\n"),
+    ].join("\n\n"),
+    params: { kind: "side-units", have, g, factor: fromU === "mm" ? 0.1 : fromU === "m" ? 100 : 1, theta, want },
+    hints: [
+      named
+        ? `Sketch the triangle with the right angle at Q. Label the sides from angle R: PQ is opposite it, QR is adjacent, PR is the hypotenuse.`
+        : `Label the sides from the ${show(theta)}° angle: you know the ${SIDE_NAME[have]} and want the ${SIDE_NAME[want]}.`,
+      units
+        ? `The answer is wanted in cm, but the side is given in ${fromU}. ${fromU === "mm" ? "There are 10 mm in 1 cm" : "There are 100 cm in 1 m"}: convert it first (\`_${have}cm\`).`
+        : `The ${SIDE_NAME[have]} and ${SIDE_NAME[want]} go together in ${st.word}.`,
+      `Use ${st.word} and rearrange for the side you want: \`_${want} = ${st.expr}\`.${LATE}`,
+    ],
+  };
+  return finish(base, exact, "2dp", sideMistakes(have, gCm, theta, want).concat(units ? [rightSide(have, g, theta, want)] : []), rng);
+}
+
 function genRightSides(difficulty, rng) {
   const easy = difficulty === "easy";
   if (difficulty === "hard" && rng.next() < 0.7) return genRightSideWord(rng);
+  if (difficulty === "hard") return genRightSideTwist(rng, true);
+  if (difficulty === "medium" && rng.next() < 0.5) return genRightSideTwist(rng, false);
   const combos = easy
     ? [["hyp", "opp"], ["hyp", "adj"], ["adj", "opp"]]
     : [["opp", "hyp"], ["adj", "hyp"], ["opp", "adj"], ["hyp", "opp"], ["hyp", "adj"], ["adj", "opp"]];
@@ -578,8 +635,74 @@ function sideLines(sides, halfBase = false) {
   return lines;
 }
 
+// Medium/Hard: angles of elevation and depression where the heights must be combined first.
+function genRightAngleTwist(rng, hard) {
+  const kind = hard ? rng.pick(["depression-sum", "roof-mast"]) : rng.pick(["depression", "elevation-eye"]);
+  const v = (lo, hi) => (hard ? dec1(rng, lo, hi) : rng.int(lo, hi));
+  let top, low, d, prompt, intro, cliff, tower, roofH, mast, roofW, gap;
+  if (kind === "elevation-eye") {
+    const T = v(hard ? 8 : 10, hard ? 60 : 80);
+    const eye = hard ? dec1(rng, 1.4, 1.9) : rng.pick([1, 1.5, 2]);
+    d = v(hard ? 15 : 20, hard ? 150 : 120);
+    [top, low] = [T, eye];
+    prompt = `You stand on level ground ${show(d)} m from the foot of a tower that is ${show(T)} m tall. Your eyes are ${show(eye)} m above the ground. What is the angle of elevation of the top of the tower from your eyes?`;
+    intro = `The right-angled triangle starts at your eyes, so the opposite side is the tower height minus your eye height: ${show(T)} - ${show(eye)} = ${mid(T - eye)} m. The distance ${show(d)} m is adjacent.`;
+  } else if (kind === "depression") {
+    const H = v(20, 150);
+    d = v(30, 250);
+    [top, low] = [H, 0];
+    prompt = `From the top of a vertical cliff ${show(H)} m high, a boat on the sea is ${show(d)} m from the foot of the cliff. What is the angle of depression of the boat from the top of the cliff?`;
+    intro = `The angle of depression from the top equals the angle of elevation from the boat (alternate angles). The cliff height is opposite that angle and the distance is adjacent.`;
+  } else if (kind === "roof-mast") {
+    roofH = dec1(rng, 8, 40);
+    mast = dec1(rng, 3, 15);
+    roofW = dec1(rng, 5, 25);
+    gap = dec1(rng, 20, 120);
+    [top, low, d] = [roofH + mast, 0, gap + roofW];
+    prompt = `A flat-roofed building is ${show(roofH)} m tall and its roof is ${show(roofW)} m deep. A mast ${show(mast)} m tall stands at the back edge of the roof. You stand on level ground ${show(gap)} m from the front of the building. What is the angle of elevation of the top of the mast from the ground where you stand?`;
+    intro = `Both the heights and the distances must be combined first. The top of the mast is ${show(roofH)} + ${show(mast)} = ${mid(top)} m above the ground, and it is ${show(gap)} + ${show(roofW)} = ${mid(d)} m from you horizontally.`;
+  } else {
+    cliff = dec1(rng, 20, 90);
+    tower = dec1(rng, 5, 30);
+    d = dec1(rng, 40, 300);
+    [top, low] = [cliff + tower, 0];
+    prompt = `A lighthouse ${show(tower)} m tall stands on top of a vertical cliff ${show(cliff)} m high. A boat is ${show(d)} m from the foot of the cliff, on level sea. What is the angle of depression of the boat from the top of the lighthouse?`;
+    intro = `The top of the lighthouse is ${show(cliff)} + ${show(tower)} = ${mid(cliff + tower)} m above the sea. That is opposite the angle at the boat, and the distance is adjacent.`;
+  }
+  const o = top - low;
+  const exact = atanD(o / d);
+  if (!(exact > 3 && exact < 87)) return null;
+  const sides = { o, a: d };
+  const lines = kind === "elevation-eye"
+    ? [given("_tower", top), given("_eye", low), given("_adj", d), row("_opp", "_tower - _eye", mid(o))]
+    : kind === "depression"
+      ? [given("_opp", top), given("_adj", d)]
+      : kind === "roof-mast"
+        ? [given("_roof", roofH), given("_mast", mast), given("_deep", roofW), given("_gap", gap), row("_opp", "_roof + _mast", mid(o)), row("_adj", "_gap + _deep", mid(d))]
+        : [given("_cliff", cliff), given("_tower", tower), given("_adj", d), row("_opp", "_cliff + _tower", mid(o))];
+  const base = {
+    prompt: `${prompt}${DEG}${ROUND}`,
+    explanation: [intro + ` Use TOA: tan(θ) = opposite / adjacent.`, [...lines, row("_theta", "atan(_opp / _adj)", final(exact, "2dp", "°"))].join("\n")].join("\n\n"),
+    params: { kind: "angle-diff", top, low, d },
+    hints: [
+      kind === "elevation-eye"
+        ? `Draw the right-angled triangle from your eyes, not from the ground: the opposite side is the tower height minus your eye height.`
+        : kind === "depression"
+          ? `The angle of depression from the cliff top equals the angle of elevation from the boat (alternate angles), so use the triangle at the boat.`
+          : kind === "roof-mast"
+            ? `Draw one right-angled triangle from you to the top of the mast. Add the building and the mast for the height, and add the gap and the roof depth for the distance.`
+            : `Add the cliff and the lighthouse to get the height of the lighthouse top above the sea. Use the triangle at the boat (alternate angles).`,
+      `The total height is opposite the angle and the total horizontal distance is adjacent, so use TOA: tan(θ) = opposite / adjacent.`,
+      `Work out the ratio opposite ÷ adjacent, then use the inverse function atan to turn it into an angle: \`atan(_opp / _adj)\`. Make sure you get degrees.${LATE}`,
+    ],
+  };
+  return finish(base, exact, "2dp", angleMistakes(sides, exact).concat([atanD(top / d)]), rng, { max: 90 });
+}
+
 function genRightAngles(difficulty, rng) {
   if (difficulty === "hard" && rng.next() < 0.7) return genRightAngleWord(rng);
+  if (difficulty === "hard") return genRightAngleTwist(rng, true);
+  if (difficulty === "medium" && rng.next() < 0.5) return genRightAngleTwist(rng, false);
   const easy = difficulty === "easy";
   const pair = rng.pick(["oh", "ah", "oa"]);
   const v = () => (easy ? rng.int(2, 25) : dec1(rng, 1, 50));
@@ -914,7 +1037,7 @@ function xElevTwo(rng) {
   const h = x * t2;
   if (!okDp(x, h)) return null;
   return {
-    prompt: `From a point P on level ground, the angle of elevation of ${obj.top} of a ${obj.thing} is ${show(a1)}°. You walk ${d} m in a straight line towards its foot, to a point Q, and the angle of elevation is now ${show(a2)}°.${UNROUNDED}${ROUND}`,
+    prompt: `From a point P on level ground, the angle of elevation of the top of a ${obj.thing} is ${show(a1)}°. You walk ${d} m in a straight line towards its foot, to a point Q, and the angle of elevation is now ${show(a2)}°.${UNROUNDED}${ROUND}`,
     answerType: "multi",
     parts: [
       part2("dist", "Distance", "Distance from Q to the foot", x, "m", `Write the height two ways, \`h = x × tan(${show(a2)})\` and \`h = (x + ${d}) × tan(${show(a1)})\`, and solve for x.`),
@@ -1393,6 +1516,10 @@ function exactOf(p) {
     }
     case "side":
       return rightSideAlt(p.have, p.g, p.theta, p.want);
+    case "side-units":
+      return rightSideAlt(p.have, p.g * p.factor, p.theta, p.want);
+    case "angle-diff":
+      return Math.atan2(p.top - p.low, p.d) / RAD;
     case "elevation":
       return p.d / tanD(90 - p.theta) + p.eye;
     case "two-angles":

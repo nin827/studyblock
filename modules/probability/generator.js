@@ -608,7 +608,7 @@ function twoDice(rng, difficulty) {
 
 function coins(rng) {
   const k = rng.int(2, 4);
-  const t = rng.pick(["allH", "allT", "exactlyOne", "atLeastOne"]);
+  const t = rng.pick(["allH", "allT"]); // Easy: independent products only (complements and "exactly one" belong to Medium and up)
   const D = 2 ** k;
   let N, text, hint2;
   if (t === "allH" || t === "allT") {
@@ -923,7 +923,7 @@ function genCounting(difficulty, rng) {
       const names = rng.pick([["teachers", "students"], ["adults", "children"], ["seniors", "juniors"], ["coaches", "players"]]);
       values = { g1, g2, a, b };
       exact = nCr(g1, a) * nCr(g2, b);
-      prompt = `A committee needs ${a} ${names[0]} and ${b} ${names[1]}. There are ${g1} ${names[0]} and ${g2} ${names[1]} to choose from. How many different committees are possible?${WHOLE}`;
+      prompt = `A committee needs ${a} ${names[0]} and ${b} ${b === 1 ? names[1].replace(/s$/, "") : names[1]}. There are ${g1} ${names[0]} and ${g2} ${names[1]} to choose from. How many different committees are possible?${WHOLE}`;
       explanation =
         `Choose each group separately (order doesn't matter), then multiply.\n\n` +
         `${cap(names[0])}: \`${g1}C${a} = ${nCr(g1, a)}\`. ${cap(names[1])}: \`${g2}C${b} = ${nCr(g2, b)}\`.\n\n` +
@@ -1973,7 +1973,7 @@ function xTable(rng) {
     hints: [
       "The probabilities of all the outcomes add to 1, so subtract the three you know from 1. Twentieths work as a common denominator.",
       "E(X) = Σ x × P(X = x): one product for each value in the list.",
-      `In the calculator, add a row \`_p${m + 1}\` holding your p (a fraction like 3/20 works as an expression), then: \`${xs.map((_, i) => `_x${i + 1} * _p${i + 1}`).join(" + ")}\`.`,
+      `In the calculator, add a row \`_p${m + 1}\` holding your p (a fraction typed as a/b works as an expression), then: \`${xs.map((_, i) => `_x${i + 1} * _p${i + 1}`).join(" + ")}\`.`,
     ],
     given: [...xs.map((x, i) => ({ label: `_x${i + 1}`, value: x })), ...ps.map((p, i) => ({ label: `_p${i + 1}`, value: p / 100 })).filter((_, i) => i !== m)],
     params: { kind: "x-table", xs, ps: shown, m },

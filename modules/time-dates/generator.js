@@ -187,20 +187,33 @@ function genClock(difficulty, rng) {
   }
 
   if (difficulty === "medium") {
-    const kind = rng.pick(["to24", "to12", "add", "sub", "order"]);
-    if (kind === "to24" || kind === "to12") {
-      const edge = rng.next() < 0.35;
-      const h = edge ? rng.pick([0, 12]) : rng.int(1, 23);
-      const t = h * 60 + rng.int(0, 59);
-      const toTwelve = kind === "to12";
-      const hint12 = h === 0 ? "The hour 00 is just after midnight, which is 12 am." : h === 12 ? "The hour 12 is just after midday, which is 12 pm." : h > 12 ? "Take 12 away from the hour; it's pm." : "The hour stays; it's am.";
-      const hint24 = h === 0 ? "12 am is just after midnight, so the hour becomes 00." : h === 12 ? "12 pm is just after midday, so the hour stays 12." : h > 12 ? "It's pm, so add 12 to the hour." : "It's am, so the hour stays (with two digits).";
+    const kind = rng.pick(["between12", "add12", "add", "sub", "order"]);
+    if (kind === "between12") {
+      // two 12-hour times either side of midday: minutes between them
+      const s0 = 5 * rng.int(96, 142);
+      const e0 = 5 * rng.int(156, 228);
+      const place = rng.pick(["A shop opens at", "A museum opens at", "A swimming pool opens at", "A library opens at"]);
       return {
-        prompt: toTwelve ? `Write **${t24(t)}** in 12-hour time.${TIME12}` : `Write **${t12(t)}** in 24-hour time.${TIME24}`,
-        answerType: "text", ...textTime(t, toTwelve),
-        explanation: `${toTwelve ? hint12 : hint24} So ${toTwelve ? t24(t) : t12(t)} is **${toTwelve ? t12(t) : t24(t)}**.`,
-        hints: [toTwelve ? hint12 : hint24, "Keep the minutes exactly as they are."],
-        params: { kind, t, out: toTwelve ? "12" : "24" },
+        prompt: `${place} **${t12(s0)}** and closes at **${t12(e0)}** the same day. For how many minutes is it open?`,
+        answerType: "number", answer: e0 - s0, tolerance: 0, ...EXACT,
+        explanation: `Change both to 24-hour time: ${t24(s0)} to ${t24(e0)}. That is ${dur(e0 - s0)} = **${e0 - s0} minutes**.`,
+        hints: ["Put both times into 24-hour form first, so the pm time does not cause a slip.", "Count the hours and minutes between them, then turn the hours into minutes (1 h = 60 min)."],
+        params: { kind, s: s0, e: e0 },
+      };
+    }
+    if (kind === "add12") {
+      let start, d;
+      do {
+        start = 5 * rng.int(108, 142);
+        d = 60 * rng.int(1, 4) + 5 * rng.int(1, 11);
+      } while (start + d < 735 || start + d > 1380);
+      const [a, b, c] = rng.pick(CONTEXTS_ADD);
+      return {
+        prompt: `${a} **${t12(start)}** ${b} **${dur(d)}**. ${c}${TIME12}`,
+        answerType: "text", ...textTime(start + d, true),
+        explanation: `${t12(start)} is ${t24(start)} in 24-hour time. ${t24(start)} + ${dur(d)} = ${t24(start + d)}, which is **${t12(start + d)}**.`,
+        hints: ["Add the hours and then the minutes, carrying an hour if the minutes pass 60.", "Passing 12 o'clock switches am to pm."],
+        params: { kind, start, d, out: "12" },
       };
     }
     if (kind === "add") {
@@ -351,6 +364,7 @@ function verifyClock(q, answer) {
     const vals = letters.map((l) => readClock(p.shown["ABCD".indexOf(l)]));
     return vals.every((v, i) => Number.isFinite(v) && (i === 0 || v > vals[i - 1]));
   }
+  if (p.kind === "between12") return Number(answer) > 0 && readClock(t12(p.s)) + Number(answer) === readClock(t12(p.e));
   if (p.kind === "elapsed") return Number(answer) > 0 && mod(p.start + Number(answer), 1440) === p.end;
   if (p.kind === "overnight") {
     const h = Number(answer.h), m = Number(answer.min);
@@ -379,6 +393,7 @@ function verifyClock(q, answer) {
       return readClock(shown) === v;
     }
     case "add":
+    case "add12":
     case "night-add":
       return mod(v - p.d, 1440) === mod(p.start, 1440);
     case "sub":
@@ -453,31 +468,30 @@ function genCalendar(difficulty, rng) {
   }
 
   if (difficulty === "medium") {
-    const kind = rng.pick(["later", "between", "weekday-after", "dim-feb"]);
-    if (kind === "later") {
+    const kind = rng.pick(["weeks-from", "feb-between", "weekday-after", "dim-feb"]);
+    if (kind === "weeks-from") {
       const z = randDate(rng, 2023, 2028);
-      const n = rng.int(20, 100);
-      const { y, m } = daysToCivil(z);
+      const w = rng.int(3, 14);
+      const d = rng.int(1, 6);
+      const n = 7 * w + d;
+      const { m } = daysToCivil(z);
       return {
-        prompt: `What date is **${n} days after ${fmtZ(z)}**? (Give the day, month and year.)`,
+        prompt: `What date is **${plural(w, "week")} and ${plural(d, "day")} after ${fmtZ(z)}**? (Give the day, month and year.)`,
         answerType: "date", precision: "day", answer: fmtZ(z + n),
-        explanation: monthWalk(z, n) + ` So the date is **${fmtZ(z + n)}**.`,
-        hints: [`Count the days left in ${MONTHS[m - 1]} first (${MONTHS[m - 1]} ${y} has ${daysInMonth(y, m)} days).`, "Then take away whole months one at a time (check how many days each has, and whether February is in a leap year)."],
-        params: { kind, z, n },
+        explanation: `${plural(w, "week")} and ${plural(d, "day")} = ${w} × 7 + ${d} = ${n} days. ${monthWalk(z, n)} So the date is **${fmtZ(z + n)}**.`,
+        hints: ["Turn the weeks into days first (1 week = 7 days) and add the extra days.", `Then count on from ${MONTHS[m - 1]}, taking away whole months one at a time.`],
+        params: { kind, z, w, d },
       };
     }
-    if (kind === "between") {
-      const y = rng.int(2023, 2028);
-      let z1, z2;
-      do {
-        z1 = randDate(rng, y, y);
-        z2 = randDate(rng, y, y);
-      } while (!(z2 - z1 >= 20 && daysToCivil(z1).m !== daysToCivil(z2).m));
+    if (kind === "feb-between") {
+      const y = rng.pick([2023, 2024, 2025, 2026, 2027, 2028]);
+      const z1 = civilToDays(y, 2, rng.int(12, 26));
+      const z2 = civilToDays(y, 3, rng.int(3, 20));
       return {
         prompt: `How many days is it **from ${fmtZ(z1)} to ${fmtZ(z2)}**? (Count the days you move forward, so from the 1st to the 3rd is 2 days.)`,
         answerType: "number", answer: z2 - z1, tolerance: 0, ...EXACT,
-        explanation: betweenWalk(z1, z2) + ` Total: **${z2 - z1}** days.`,
-        hints: [`Count the days left in ${MONTHS[daysToCivil(z1).m - 1]} after the ${daysToCivil(z1).d}th.`, "Add the full months in between, then the day number of the last date."],
+        explanation: `${betweenWalk(z1, z2)} Total: **${z2 - z1}** days.`,
+        hints: ["The two dates are either side of the end of February, so you need to know how long February is that year.", `Count the days left in February after the ${daysToCivil(z1).d}th, then add the March days.`],
         params: { kind, z1, z2 },
       };
     }
@@ -499,7 +513,7 @@ function genCalendar(difficulty, rng) {
       prompt: `How many days are there in **February ${y}**?`,
       answerType: "number", answer: daysInMonth(y, 2), tolerance: 0, ...EXACT,
       explanation: `${y} ${y % 4 !== 0 ? "is not divisible by 4" : y % 100 !== 0 ? "is divisible by 4 (and is not a century year)" : y % 400 === 0 ? "is a century year divisible by 400" : "is a century year not divisible by 400"}, so it ${isLeapYear(y) ? "is" : "is not"} a leap year: February has **${daysInMonth(y, 2)}** days.`,
-      hints: ["February has 29 days in a leap year and 28 otherwise.", "Leap years are divisible by 4, except century years (like 1900), which must be divisible by 400."],
+      hints: ["February is the one month whose length depends on the year.", "Leap years are divisible by 4, except century years (like 1900), which must be divisible by 400."],
       params: { kind, y },
     };
   }
@@ -646,6 +660,10 @@ function monthWalk(z, n) {
 function verifyCalendar(q, answer) {
   const p = q.params;
   switch (p.kind) {
+    case "weeks-from": {
+      const ms = readDate(answer);
+      return ms !== null && ms === utcAdd(utcOf(p.z), 7 * p.w + p.d);
+    }
     case "later": case "before": {
       const ms = readDate(answer);
       return ms !== null && ms === utcAdd(utcOf(p.z), p.kind === "later" ? p.n : -p.n);
@@ -657,7 +675,7 @@ function verifyCalendar(q, answer) {
     }
     case "weeks":
       return Number(answer) - p.d === 7 * p.w;
-    case "between":
+    case "between": case "feb-between":
       return Number(answer) === utcDiff(utcOf(p.z1), utcOf(p.z2));
     case "span":
       return Number(answer) === utcDiff(utcOf(p.z1), utcOf(p.z2)) + (p.incl ? 1 : 0);
@@ -817,7 +835,7 @@ function genZones(difficulty, rng) {
       prompt: `${offsetsLine(A, B)}\n\nA flight leaves ${A[0]} at **${t24(t)} on ${WEEKDAYS[w]}** and lands in ${B[0]} at **${t24(arr)} on ${WEEKDAYS[mod(w + shift, 7)]}** (both local times). How long is the flight?`,
       answerType: "multi",
       parts: [
-        { id: "h", label: "h", ask: "Whole hours", answerType: "number", answer: Math.floor(f / 60), tolerance: 0, ...EXACT, hint: `Put both times in one zone first: ${diffText(A, B)}.` },
+        { id: "h", label: "h", ask: "Whole hours", answerType: "number", answer: Math.floor(f / 60), tolerance: 0, ...EXACT, hint: `Put both times in one zone first: use the offsets above to move the landing time into ${A[0]} time.` },
         { id: "min", label: "min", ask: "Remaining minutes (0–59)", answerType: "number", answer: f % 60, tolerance: 0, ...EXACT, hint: "Then count from take-off to landing in that one zone, including any midnight." },
       ],
       explanation: `In ${A[0]} time, the landing is ${t24(arr)} ${B[1] > A[1] ? "−" : "+"} ${dur(Math.abs(B[1] - A[1]))} = ${t24(t + f)}${Math.floor((t + f) / 1440) ? ` on ${WEEKDAYS[mod(w + Math.floor((t + f) / 1440), 7)]}` : ""}. From ${t24(t)} to that is **${dur(f)}**.`,

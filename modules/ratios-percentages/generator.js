@@ -19,7 +19,7 @@ function clean(n) {
 const show = (n) => String(clean(n));
 
 // True when the exact value sits (nearly) on a half at the 2nd decimal, e.g. 1.625.
-const isTie = (x) => isHalfStep(x, 2, 1e-4);
+const isTie = (x) => isHalfStep(x, 2, 1e-2);
 
 function fmtAns(n, fmt) {
   if (fmt !== "2dp") return show(n);
@@ -497,7 +497,7 @@ function genRatios(difficulty, rng) {
     params: { kind: "similar", lo, hi, p, known: up ? smallQ : bigQ, up },
     hints: [
       `Lengths scale by ${hi}/${lo}. ${vol ? "Volumes scale by the length factor cubed" : "Areas scale by the length factor squared"}, not by the length factor itself.`,
-      `Going from the ${up ? "smaller" : "larger"} solid to the ${up ? "larger" : "smaller"} one, the ${what} factor is \`(${up ? `${hi}/${lo}` : `${lo}/${hi}`})^${p}\` = ${show(up ? (hi / lo) ** p : (lo / hi) ** p)}.`,
+      `Going from the ${up ? "smaller" : "larger"} solid to the ${up ? "larger" : "smaller"} one, the ${what} factor is \`(${up ? `${hi}/${lo}` : `${lo}/${hi}`})^${p}\`${smallQ === 1 && up ? "." : ` = ${show(up ? (hi / lo) ** p : (lo / hi) ** p)}.`}`,
       `Multiply the known ${what === "area" ? "surface area" : "volume"}, ${up ? smallQ : bigQ} ${unit}, by that factor.`,
     ],
   };
@@ -533,12 +533,111 @@ const INVERSE = [
 function genProportion(difficulty, rng) {
   const kinds = {
     easy: ["direct", "rate", "inverse"],
-    medium: ["direct", "rate", "inverse"],
+    medium: ["speed-conv", "rate-scale", "inverse-join"],
     hard: ["power", "power", "power-inv", "power-pct"],
   }[difficulty];
   const kind = rng.pick(kinds);
   const easy = difficulty === "easy";
   const fmt = easy ? "whole" : "2dp";
+
+  if (kind === "speed-conv") {
+    // a unit change inside a speed: km and minutes to m/s, or m and seconds to km/h
+    const form = rng.int(0, 1);
+    let a, b, exact, prompt, base;
+    if (form === 0) {
+      a = rng.int(2, 30);
+      b = rng.int(5, 60);
+      exact = (a * 1000) / (b * 60);
+      prompt = `A cyclist rides ${a} km in ${b} minutes at a steady speed. What is the speed in **metres per second**?${NOTE["2dp"]}`;
+      base = {
+        prompt,
+        explanation: [
+          `Change the distance to metres and the time to seconds, then divide.`,
+          [given("_km", a), given("_min", b), row("_m", "_km * 1000", a * 1000), row("_s", "_min * 60", b * 60), row("_speed", "_m / _s", final(exact, fmt, "m/s"))].join("\n"),
+        ].join("\n\n"),
+        hints: [
+          `Speed in m/s needs the distance in metres and the time in seconds.`,
+          `Convert both: \`_km * 1000\` for the distance and \`_min * 60\` for the time.`,
+          `Divide the metres by the seconds.${RND(fmt)}`,
+        ],
+      };
+    } else {
+      a = rng.int(20, 400);
+      b = rng.int(5, 90);
+      exact = (a / b) * 3.6;
+      prompt = `A runner covers ${a} metres in ${b} seconds at a steady speed. What is the speed in **kilometres per hour**?${NOTE["2dp"]}`;
+      base = {
+        prompt,
+        explanation: [
+          `Find the speed in metres per second, then change to km/h (1 m/s = 3.6 km/h).`,
+          [given("_m", a), given("_s", b), row("_mps", "_m / _s", show(Math.round((a / b) * 10000) / 10000)), row("_kmh", "_mps * 3.6", final(exact, fmt, "km/h"))].join("\n"),
+        ].join("\n\n"),
+        hints: [
+          `First find the speed in metres per second: distance ÷ time.`,
+          `There are 1000 m in a km and 3600 s in an hour, so a speed of 1 m/s is 3.6 km/h.`,
+          `Use \`_mps * 3.6\` with the unrounded m/s value.${RND(fmt)}`,
+        ],
+      };
+    }
+    base.params = { kind: "speed-conv", form, a, b };
+    return finish(base, exact, fmt, form === 0 ? [(a * 1000) / b, a / b, (a / b) * 60, (a * 1000) / (b * 3600)] : [a / b, (a / b) / 3.6, (a * 3.6) / b / 60, a * b * 3.6], rng);
+  }
+
+  if (kind === "rate-scale") {
+    // rate first (per minute), then scale to a longer time given in hours
+    const C = rng.pick([
+      { who: "A machine packs", what: "boxes", ask: "How many boxes does it pack in" },
+      { who: "A printer prints", what: "pages", ask: "How many pages does it print in" },
+      { who: "A bakery oven turns out", what: "rolls", ask: "How many rolls does it turn out in" },
+      { who: "A conveyor belt moves", what: "parcels", ask: "How many parcels does it move in" },
+    ]);
+    const v = rng.int(12, 90);
+    const m = rng.int(4, 25);
+    const h = rng.pick([1.5, 2, 2.5, 3, 4, 5]);
+    const exact = (v / m) * 60 * h;
+    const base = {
+      prompt: `${C.who} ${v} ${C.what} in ${m} minutes. ${C.ask} **${h} hours** at the same rate?${NOTE["2dp"]}`,
+      explanation: [
+        `Find the rate per minute, then multiply by the number of minutes in ${h} hours.`,
+        [given("_n", v), given("_min", m), given("_h", h), row("_perMin", "_n / _min", show(Math.round((v / m) * 10000) / 10000)), row("_mins", "_h * 60", h * 60), row("_total", "_perMin * _mins", final(exact, fmt))].join("\n"),
+      ].join("\n\n"),
+      params: { kind: "rate-scale", v, m, h },
+      hints: [
+        `Start with the rate per minute: divide the amount by the minutes.`,
+        `The time is given in hours, so change it to minutes first: \`_h * 60\`.`,
+        `Multiply the rate per minute by the number of minutes. Keep the unrounded rate.${RND(fmt)}`,
+      ],
+    };
+    return finish(base, exact, fmt, [(v / m) * h, (v * m) / 60 * h, v * h * 60, (v / m) * 60], rng);
+  }
+
+  if (kind === "inverse-join") {
+    // work for d days alone, then more people join at the same rate
+    const things = rng.pick([
+      { w: "workers", job: "paint a fence" },
+      { w: "volunteers", job: "pack a delivery of food parcels" },
+      { w: "builders", job: "tile a floor" },
+    ]);
+    const n = rng.int(3, 12);
+    const t = rng.int(8, 30);
+    const d = rng.int(2, Math.floor(t / 2));
+    const k = rng.int(1, 6);
+    const exact = d + (n * t - n * d) / (n + k);
+    const base = {
+      prompt: `${n} ${things.w}, all working at the same rate, take ${t} days to ${things.job}. They work alone for ${d} days, then ${k} more ${things.w} join them at that same rate. How many days does the whole job take, counting from the start?${NOTE["2dp"]}`,
+      explanation: [
+        `Measure the job in "worker-days": the whole job is ${n} × ${t}. After ${d} days some of it is done; share what is left among everyone.`,
+        [given("_n", n), given("_t", t), given("_d", d), given("_k", k), row("_left", "_n * _t - _n * _d", n * t - n * d), row("_more", "_left / (_n + _k)", show(Math.round(((n * t - n * d) / (n + k)) * 10000) / 10000)), row("_days", "_d + _more", final(exact, fmt, "days"))].join("\n"),
+      ].join("\n\n"),
+      params: { kind: "inverse-join", n, t, d, k },
+      hints: [
+        `Count the job in worker-days: the number of workers times the days they would take.`,
+        `Take away the worker-days already done in the first ${d} days to see how much is left.`,
+        `Share what is left among all the workers now (\`_n + _k\`), then add the days already worked.${RND(fmt)}`,
+      ],
+    };
+    return finish(base, exact, fmt, [(n * t) / (n + k), (n * t) / (n + k) + d, t - d, (n * t - n * d) / (n + k)], rng);
+  }
 
   if (kind === "direct") {
     const C = rng.pick(DIRECT);
@@ -988,6 +1087,16 @@ function exactOf(p) {
       return 1 / (p.n / p.v);
     case "inverse":
       return p.t1 / (p.n2 / p.n1);
+    case "speed-conv":
+      // km/h-style route: via the other unit (1 m/s = 3.6 km/h)
+      return p.form === 0 ? p.a / (p.b / 60) / 3.6 : (p.a * 3600) / p.b / 1000;
+    case "rate-scale":
+      return p.v * ((p.h * 60) / p.m);
+    case "inverse-join": {
+      // fraction of the job left, at the combined speed
+      const left = 1 - p.d / p.t;
+      return p.d + left / (((p.n + p.k) / p.n) / p.t);
+    }
     case "power":
       return p.y1 * Math.exp(p.p * Math.log(p.x2 / p.x1));
     case "power-x":

@@ -17,6 +17,8 @@ Example: for `2, 3, 3, 8`, the mean is 16 ÷ 4 = 4, the median is (3 + 3) ÷ 2 =
 
 **Watch out:** the median of an unsorted list is not just the middle of what you see. Sort it first.
 
+**Hard:** a frequency table is the whole list written short: mean = Σ(value × frequency) ÷ Σ frequency. For a missing value, turn the mean into a total (mean × count) and subtract the values you know. When a value is added, sort the new list before finding the middle: the count changes, so the middle moves.
+
 **Expert: working back from a mean.** Turn every mean into a total (mean × count). A new value is the jump between two totals; a missing value is the total minus the values you can see; a copying mistake is fixed by taking the wrong value out of the total and putting the right one in. Example: 4 tests average 70 (total 280), 5 tests average 72 (total 360), so test 5 scored 80.
 
 ## Range and IQR
@@ -30,6 +32,8 @@ Example: `1, 3, 5, 7, 9, 11, 13` → lower half `1, 3, 5` (Q1 = 3), upper half `
 
 **Watch out:** the range uses the smallest and largest values, not the first and last ones in an unsorted list.
 
+**Hard:** an outlier lies more than 1.5 × IQR below Q1 or above Q3: work out Q1, Q3 and the IQR first, then both fences, then check every value. To compare two sets, find each IQR separately before subtracting.
+
 **Expert: outliers and missing values.** The fences are `Q1 - 1.5 × IQR` and `Q3 + 1.5 × IQR`; a value strictly outside them is an outlier. To find a missing value from the IQR, work out the quartile that doesn't involve it, use the IQR to get the other one, then undo the median of that half (if the quartile is halfway between x and a neighbour, x = 2 × quartile - neighbour).
 
 ## Probability
@@ -40,6 +44,8 @@ Example: `1, 3, 5, 7, 9, 11, 13` → lower half `1, 3, 5` (Q1 = 3), upper half `
 4. Simplify a fraction answer, or round a decimal to 2 places.
 
 Example: two dice, both showing a 6: `1/6 × 1/6 = 1/36`.
+
+**Medium and Hard:** "not" and "neither … nor" count what is left (total minus the excluded). "Given that" in a two-way table shrinks the group: divide by that row's or column's total, not the grand total.
 
 **Watch out:** "at least one in 3 rolls" is not 3 × P(one roll). Use 1 - P(none).
 

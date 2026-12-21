@@ -47,6 +47,8 @@ Example: for 3, 6, 12, …, r = 2, so u(6) = 3 × 2⁵ = 96.
 2. If you know only the last term, count the terms first: `(last - first) / d + 1`.
 3. Geometric sum: `S(n) = a × (r^n - 1) / (r - 1)`. The power is n here.
 4. Sum to infinity (only when -1 < r < 1): `S = a / (1 - r)`. To find r instead, use `r = 1 - a / S`.
+5. A sum written with k (such as the sum of `3k + 2` for k from 4 to 20): the values go up by the same amount each time, so it is an arithmetic series. Count the values of k (last - first + 1), work out the first and last terms by substituting, then use `n × (first + last) / 2`.
+6. Given two terms of a geometric sequence: divide them to get r to the power of the gap, take that root for r, step back to find a, then use the geometric sum.
 
 Example: 1 + 2 + … + 100 has 100 terms, so S = 100 × (1 + 100) / 2 = 5050.
 

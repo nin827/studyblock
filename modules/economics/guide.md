@@ -12,6 +12,7 @@
 2. Move the P terms to one side and the numbers to the other, then divide to get P.
 3. Put P back into either equation to get Q.
 4. At a fixed price, find Qd and Qs. Qd > Qs is a shortage, and Qs > Qd is a surplus.
+5. **Working backwards (Medium):** to find the price that leaves a shortage of X units, solve Qd − Qs = X for P (for a surplus, Qd − Qs = −X).
 
 Example: 200 − 4P = 20 + 2P gives 180 = 6P, so P = 30 and Q = 80.
 

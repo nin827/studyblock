@@ -17,7 +17,7 @@ Example: a recipe for 4 uses 300 g flour. For 6: `300 × 6 / 4 = 450` g.
 
 Baker's percentages: flour is 100% and everything else is a percent of the flour. The dough is (100 + all the other percents)% of the flour, so divide the dough mass by that, written as a decimal.
 
-**Watch out:** the most servings is limited by the ingredient that runs out first, not the one you have most of.
+**Watch out:** when several ingredients are asked for together, add their amounts before (or after) scaling, but scale them by the same factor. The most servings is limited by the ingredient that runs out first, not the one you have most of.
 
 ## Kitchen measures
 
@@ -26,6 +26,7 @@ Baker's percentages: flour is 100% and everything else is a percent of the flour
 3. Grams to cups: divide by the grams in one cup of that ingredient. Cups to grams: multiply.
 4. Pounds and ounces: turn everything into ounces first (1 lb = 16 oz), then into grams.
 5. °C to °F: × 9 / 5, then + 32. °F to °C: − 32 first, then × 5 / 9.
+6. Two units to cross (tbsp → tsp → mL)? Do one conversion at a time. Things sold in packs or blocks: divide, then round **up** to whole packs.
 
 Example: 2½ cups × 16 = 40 tbsp.
 

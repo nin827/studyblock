@@ -106,24 +106,22 @@ function genLinear(difficulty, rng) {
     b = rng.int(1, 20);
     c = a * x + b;
   } else if (difficulty === "medium") {
-    a = intWithMinAbs(rng, -12, 12, 2);
-    const x = rng.int(-15, 15);
-    b = intWithMinAbs(rng, -40, 40, 1);
+    // Medium needs a twist: a negative coefficient, a negative constant or a negative answer
+    // (all-positive "ax + b = c" with x > 0 is the Easy template).
+    let x;
+    do {
+      a = intWithMinAbs(rng, -12, 12, 2);
+      x = rng.int(-15, 15);
+      b = intWithMinAbs(rng, -40, 40, 1);
+    } while (a > 0 && b > 0 && x > 0);
     c = a * x + b;
   } else if (difficulty === "hard") {
-    a = intWithMinAbs(rng, -15, 15, 2);
-    b = rng.int(-50, 50);
-    c = rng.int(-50, 50);
-    // Never land exactly on a rounding half-step (x.xx5): redraw b and c with the same rng.
-    while ((200 * (c - b)) % a === 0 && Math.abs((1000 * (c - b)) / a) % 10 === 5) {
-      b = rng.int(-50, 50);
-      c = rng.int(-50, 50);
-    }
+    return genLinearHard(rng);
   } else {
     throw new Error(`Unknown difficulty: ${difficulty}`);
   }
 
-  const rounded = difficulty === "hard";
+  const rounded = false;
   const x = (c - b) / a;
   const exact = Number.isInteger(x);
   const answerNum = exact ? x : round2(x);
@@ -176,10 +174,56 @@ function genLinear(difficulty, rng) {
   return { ...base, answer: answerNum, answerType: "number", choices: undefined };
 }
 
+// linear / hard: x on both sides, sometimes with a bracket (ax + b = cx + d, or a(x + b) = cx + d).
+function linearHardHints(bracket, a, b, c, d) {
+  const hints = [];
+  if (bracket) hints.push(`Expand the bracket first: multiply both x and ${b} by ${a}.`);
+  hints.push(`Collect the x terms on one side (move the ${coefX(c)} term across, changing its sign) and the plain numbers on the other.`);
+  hints.push(`Combine like terms into one x term equal to one number, divide by the x coefficient, then round to 2 decimal places.`);
+  return hints;
+}
+
+function genLinearHard(rng) {
+  let a, b, c, d, bracket;
+  const draw = () => {
+    bracket = rng.next() < 0.5;
+    a = intWithMinAbs(rng, -12, 12, 2);
+    c = intWithMinAbs(rng, -12, 12, 1);
+    b = intWithMinAbs(rng, -30, 30, 1);
+    d = intWithMinAbs(rng, -30, 30, 1);
+  };
+  draw();
+  // x must not vanish, the answer should not be a whole number, and never sit on a rounding half-step.
+  const slope = () => a - c;
+  const konst = () => (bracket ? a * b : b) - d;
+  while (slope() === 0 || (-konst()) % slope() === 0 || ((200 * -konst()) % slope() === 0 && Math.abs((1000 * -konst()) / slope()) % 10 === 5)) draw();
+
+  const lhs = bracket ? `${a}(x${signedTerm(b)})` : `${coefX(a)}${signedTerm(b)}`;
+  const rhs = `${coefX(c)}${signedTerm(d)}`;
+  const eq = `${lhs} = ${rhs}`;
+  const x = -konst() / slope();
+  const answerNum = round2(x);
+  const steps = [`Start with \`${eq}\`.`];
+  if (bracket) steps.push(`Expand: \`${a * 1}x${signedTerm(a * b)} = ${rhs}\`.`);
+  steps.push(`Collect x terms on the left and numbers on the right: \`${slope()}x = ${-konst()}\`.`);
+  steps.push(`Divide by ${slope()}: \`x = ${-konst()} / ${slope() < 0 ? `(${slope()})` : slope()} ≈ ${fmtNum(answerNum)}\`.`);
+  return {
+    prompt: `Solve for x: \`${eq}\`. Give your answer to 2 decimal places.`,
+    answer: answerNum,
+    answerType: "number",
+    choices: undefined,
+    tolerance: 0.005,
+    explanation: steps.join("\n\n"),
+    params: { kind: "linear-both", a, b, c, d, bracket },
+    given: givenRows([["_a", a], ["_b", b], ["_c", c], ["_d", d]]),
+    hints: linearHardHints(bracket, a, b, c, d),
+  };
+}
+
 function genQuadratic(difficulty, rng) {
   let R;
   if (difficulty === "medium") R = 9;
-  else if (difficulty === "hard") R = 15;
+  else if (difficulty === "hard") return genQuadHard(rng);
   else throw new Error(`quadratic-roots has no "${difficulty}" level`);
 
   const r1 = rng.int(-R, R);
@@ -222,6 +266,71 @@ function genQuadratic(difficulty, rng) {
         -p, // took the sum of roots
         q, // took the product
       ],
+      rng
+    );
+    return { ...base, answer, answerType: "choice", choices };
+  }
+  return { ...base, answer: big, answerType: "number", choices: undefined };
+}
+
+// quadratic-roots / hard: the equation is not in the form x² + px + q = 0, so rearrange or expand first.
+//   form "move":  x² = Bx + C
+//   form "brackets": (x + m)(x + n) = k   (the roots are NOT -m and -n)
+function genQuadHard(rng) {
+  const r1 = rng.int(-12, 12);
+  let r2;
+  do {
+    r2 = rng.int(-12, 12);
+  } while (r2 === r1);
+  const form = rng.next() < 0.5 ? "move" : "brackets";
+  const sum = r1 + r2; // x² - sum·x + r1·r2 = 0
+  const prod = r1 * r2;
+  let m = 0, n = 0, k = 0, B = 0, C = 0, eq, steps, hints;
+  const big = Math.max(r1, r2);
+  const small = Math.min(r1, r2);
+  if (form === "move") {
+    B = sum;
+    C = -prod;
+    eq = `x² = ${B === 0 ? "" : coefX(B)}${B === 0 ? String(C) : signedTerm(C)}`;
+    steps = [
+      `Move everything to the left: \`x²${signedTerm(-B, "x")}${signedTerm(-C)} = 0\`.`,
+      `Find two numbers that multiply to ${prod} and add to ${-sum}: ${fmtNum(-r1)} and ${fmtNum(-r2)}.`,
+      `So x = ${big} or x = ${small}. The larger root is **${big}**.`,
+    ];
+    hints = [
+      `A quadratic must equal 0 before you factorise: bring every term onto the left of \`${eq}\`.`,
+      `After that, find two numbers that multiply to the constant term and add to the x coefficient (check the signs after moving terms).`,
+      `Each bracket then gives a root. Give the **larger** one.`,
+    ];
+  } else {
+    do {
+      m = rng.int(-8, 8);
+      n = -sum - m;
+    } while (m === 0 || n === 0);
+    k = m * n - prod;
+    eq = `(x${signedTerm(m)})(x${signedTerm(n)}) = ${k}`;
+    steps = [
+      `Expand the left side: \`x²${signedTerm(m + n, "x")}${signedTerm(m * n)} = ${k}\`.`,
+      `Move ${k} across: \`${quadText(-sum, prod)}\`, which factorises as \`${factor(big)}${factor(small)} = 0\`.`,
+      `So x = ${big} or x = ${small}. The larger root is **${big}**.`,
+    ];
+    hints = [
+      `The right side is not 0, so you cannot read the roots straight from the brackets. Expand the left side first.`,
+      `Then subtract the number on the right so the equation equals 0.`,
+      `Factorise the result (two numbers that multiply to the constant and add to the x coefficient) and give the **larger** root.`,
+    ];
+  }
+  const base = {
+    prompt: `Find the larger root of \`${eq}\``,
+    tolerance: 0,
+    explanation: steps.join("\n\n"),
+    params: { kind: "quad-hard", form, B, C, m, n, k },
+    hints,
+  };
+  if (rng.next() < 0.4) {
+    const { answer, choices } = buildChoices(
+      big,
+      [small, -big, -small, form === "brackets" ? -m : B, form === "brackets" ? -n : C],
       rng
     );
     return { ...base, answer, answerType: "choice", choices };
@@ -601,6 +710,24 @@ export function verify(question, answer) {
       return Math.abs(x * 100 - X) < 1e-6 && 2 * Math.abs(p.a * X + 100 * (p.b - p.c)) < Math.abs(p.a);
     }
     return Number.isInteger(x) && residual === 0;
+  }
+
+  if (p.kind === "linear-both") {
+    const slope = p.a - p.c;
+    const k = (p.bracket ? p.a * p.b : p.b) - p.d;
+    if (slope === 0) return false;
+    // In hundredths, with integers: |slope·X + 100k| < |slope|/2 strictly.
+    const X = Math.round(x * 100);
+    return Math.abs(x * 100 - X) < 1e-6 && 2 * Math.abs(slope * X + 100 * k) < Math.abs(slope);
+  }
+
+  if (p.kind === "quad-hard") {
+    if (!Number.isInteger(x)) return false;
+    // Substitute into the equation as displayed; the other root comes from the sum of roots.
+    const holdsAt = (v) => (p.form === "move" ? v * v === p.B * v + p.C : (v + p.m) * (v + p.n) === p.k);
+    if (!holdsAt(x)) return false;
+    const sum = p.form === "move" ? p.B : -(p.m + p.n);
+    return x >= sum - x;
   }
 
   if (p.kind === "quadratic") {
