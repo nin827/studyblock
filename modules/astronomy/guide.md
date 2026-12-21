@@ -60,4 +60,6 @@ Example: twice Earth's mass and twice its radius gives `2 / 2² = 0.5` times Ear
 
 **Watch out:** mass (kg) stays the same everywhere; only weight (N) changes.
 
+**Medium comparisons:** to rank several worlds, work out mass ÷ radius² for each and compare the results; a big mass can be outweighed by a big radius.
+
 **Expert: eclipses and G × M ÷ R².** Work out the Moon's and the Sun's angular sizes the same way; if the Moon looks bigger the eclipse is total, if smaller it is annular. For gravity, use `g = G × M ÷ R²` with R in metres; backwards, `R = √(G × M ÷ g)`.

@@ -15,6 +15,10 @@ const fix = (n) => Math.round(n * 1e6) / 1e6;
 const clean = (n) => (Math.abs(n - Math.round(n)) < 1e-7 ? Math.round(n) : n);
 
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
+// True when x (to 2 dp) sits on, or within display distance of, a rounding half-step.
+const tie2 = (x) => Math.abs(((Math.abs(x) * 100) % 1) - 0.5) < 0.02;
+// True when the answer's number also appears as a number in a hint.
+const leaksIn = (exact, hints) => hints.some((h) => h.replace(/[`,]/g, "").split(/[^0-9.]+/).some((t) => t !== "" && Number(t) === Math.round(exact * 100) / 100));
 
 // "a 8 kg box" -> "an 8 kg box" (eight, eleven, eighteen, eighty... start with a vowel sound).
 function articles(text) {
@@ -39,6 +43,7 @@ const CONV = {
   km: { si: "m", f: 1000, suffix: "km", calc: "* 1000", how: "multiply by 1000" },
   kN: { si: "N", f: 1000, suffix: "kN", calc: "* 1000", how: "multiply by 1000" },
   ms: { si: "s", f: 1 / 1000, suffix: "ms", calc: "/ 1000", how: "divide by 1000" },
+  kW: { si: "W", f: 1000, suffix: "kW", calc: "* 1000", how: "multiply by 1000" },
 };
 const toSI = (v, u) => (u ? v * CONV[u].f : v);
 
@@ -134,6 +139,7 @@ function single(q, rng) {
 // One numeric part of a multi-part question; spec is what verify() rechecks for that part.
 function numPart(id, label, ask, exact, hint, spec) {
   return {
+    tie: tie2(exact),
     part: { id, label, ask, answerType: "number", answer: round2(exact), tolerance: 0.005, hint },
     spec: { id, ...spec, rounded: true },
   };
@@ -149,6 +155,18 @@ function multi(prompt, partList, explanation, values, units, skip = []) {
   };
   const given = givenFrom(values, units, null, skip);
   if (given.length) q.given = given;
+  if (partList.some((p) => p.tie)) TIED.add(q);
+  return q;
+}
+
+// Redraw a multi-part question whose answer sits on a rounding half-step (deterministic: same rng).
+const TIED = new WeakSet();
+function retryTie(rng, make) {
+  let q;
+  for (let i = 0; i < 30; i++) {
+    q = make();
+    if (!TIED.has(q)) break;
+  }
   return q;
 }
 
@@ -554,9 +572,119 @@ const DEVICES = [
   ["hair dryer", "electrical", "thermal"],
 ];
 
+
+// Hard work-power: one scenario, two ideas (a conversion chain, an efficiency on top of a power/energy step).
+function workHard(rng) {
+  const kind = rng.pick(["journey-W", "pump-P", "eff-E", "pin-P"]);
+  const q = draw(rng, () => {
+    if (kind === "journey-W") {
+      const F = 10 * rng.int(20, 300);
+      const v = rng.int(18, 120);
+      const t = rng.int(2, 45);
+      const who = fitName(rng.pick(VEHICLES), VEHICLES, { v: v / 3.6 }) ?? "car";
+      const exact = (F * (v / 3.6) * t * 60) / 1000;
+      const units = { v: "km/h", t: "min", W: "kJ" };
+      const conv = convSteps({ v, t }, units, "W");
+      return {
+        exact, formula: "jwork", unknown: "W", values: { F, v, t }, units, unit: "kJ",
+        prompt: `${An(who)} travels at a steady ${v} km/h for ${t} minutes. Its engine provides a constant driving force of ${F} N. How much work does the engine do in that time, in kJ?${DP}`,
+        steps: [
+          "Work = force × distance, so first find the distance travelled: `d = v × t`, with v in m/s and t in s.",
+          ...conv,
+          `\`W = F × v × t = ${num(F)} × ${num(v / 3.6)} × ${num(t * 60)}\` J. Divide by 1000 for kJ:`,
+          `\`W = ${num(F * (v / 3.6) * t * 60)} / 1000\``,
+        ],
+        hints: [
+          "You need the distance first: speed × time, with the speed in m/s and the time in seconds.",
+          `Convert: ${num(v)} km/h = ${num(v / 3.6)} m/s and ${t} min = ${t * 60} s. Then \`W = F × d\`.`,
+          `Substitute: \`W = ${num(F)} × (${num(v / 3.6)} × ${t * 60})\` J, then divide by 1000 (in the calculator: \`_F * (_v_kmh / 3.6) * (_t_min * 60) / 1000\`).${THEN}`,
+        ],
+        candidates: [(F * v * t) / 1000, (F * (v / 3.6) * t) / 1000, F * (v / 3.6) * t * 60, (F * v * t * 60) / 1000],
+        ok: exact >= 1,
+      };
+    }
+    if (kind === "pump-P") {
+      const m = 10 * rng.int(5, 300);
+      const h = rng.int(3, 60);
+      const t = rng.int(20, 600);
+      const eff = 5 * rng.int(8, 18);
+      const exact = (m * G * h * 100) / (t * eff);
+      return {
+        exact, formula: "pump", unknown: "P", values: { m, g: G, h, t, eff }, units: {}, unit: "W",
+        prompt: `A pump lifts ${m} kg of water through ${h} m in ${t} s. It is ${eff}% efficient. Using g = 9.8 N/kg, what power must be supplied to the pump, in W?${DP}`,
+        steps: [
+          "Useful work = the gain in potential energy, `m × g × h`. The useful power is that divided by the time.",
+          `\`useful power = ${num(m)} × 9.8 × ${num(h)} / ${num(t)}\` = ${num((m * G * h) / t)} W`,
+          "Only the efficiency's share of the supplied power is useful, so `supplied = useful / (efficiency / 100)`:",
+          `\`P = ${num((m * G * h) / t)} / (${num(eff)} / 100)\``,
+        ],
+        hints: [
+          "Two steps: the useful power needed to raise the water, then the larger power that has to be supplied because of the efficiency.",
+          "Useful power = `m × g × h / t`. The supplied power is the useful power divided by the efficiency as a decimal.",
+          `Substitute: \`P = (${num(m)} × 9.8 × ${num(h)} / ${num(t)}) / (${num(eff)} / 100)\` (in the calculator: \`_m * _g * _h / _t / (_eff / 100)\`).${THEN}`,
+        ],
+        candidates: [(m * G * h) / t, ((m * G * h) / t) * (eff / 100), (m * G * h) / (t * eff), m * G * h * 100 / eff],
+        ok: exact >= 5,
+      };
+    }
+    if (kind === "eff-E") {
+      const P = rng.int(5, 150) / 10;
+      const t = rng.int(2, 90);
+      const eff = rng.int(40, 95);
+      const exact = (P * t * 60 * eff) / 100; // kJ (kW × s = kJ)
+      const dev = rng.pick(["An electric motor", "A pump", "A winch motor", "A conveyor motor"]);
+      const units = { P: "kW", t: "min", Eout: "kJ" };
+      const conv = convSteps({ P, t }, units, "Eout");
+      return {
+        exact, formula: "effE", unknown: "Eout", values: { P, t, eff }, units, unit: "kJ",
+        prompt: `${dev} is supplied with ${num(P)} kW and runs for ${t} minutes. It is ${eff}% efficient. How much useful energy does it transfer, in kJ?${DP}`,
+        steps: [
+          "Energy supplied = power × time, with P in W and t in s. Only the efficiency's share of it is useful.",
+          ...conv,
+          `\`E in = ${num(P * 1000)} × ${num(t * 60)}\` = ${num(P * 1000 * t * 60)} J. Then \`useful = ${num(eff)} / 100 × ${num(P * 1000 * t * 60)}\` J. Divide by 1000 for kJ:`,
+          `\`useful = ${num(eff)} / 100 × ${num(P * 1000 * t * 60)} / 1000\``,
+        ],
+        hints: [
+          "First the energy supplied (power × time, in J), then the useful part of it from the efficiency.",
+          `Convert: ${num(P)} kW = ${num(P * 1000)} W and ${t} min = ${t * 60} s. Useful energy = efficiency / 100 × energy supplied.`,
+          `Substitute: \`${num(eff)} / 100 × ${num(P * 1000)} × ${num(t * 60)}\` J, then divide by 1000 (in the calculator: \`_eff / 100 * (_P_kW * 1000) * (_t_min * 60) / 1000\`).${THEN}`,
+        ],
+        candidates: [(P * t * eff) / 100, P * t * 60, (P * 1000 * t * 60 * eff) / 100, (P * t * 60 * 100) / eff],
+        ok: exact >= 1,
+      };
+    }
+    // pin-P
+    const F = 10 * rng.int(30, 250);
+    const v = rng.int(30, 120);
+    const eff = rng.int(20, 40);
+    const exact = ((F * (v / 3.6)) / (eff / 100)) / 1000; // kW
+    const who = fitName(rng.pick(VEHICLES), VEHICLES, { v: v / 3.6 }) ?? "car";
+    const units = { v: "km/h", Pin: "kW" };
+    const conv = convSteps({ v }, units, "Pin");
+    return {
+      exact, formula: "pin", unknown: "Pin", values: { F, v, eff }, units, unit: "kW",
+      prompt: `${An(who)}'s engine provides a driving force of ${F} N at a steady ${v} km/h. The engine is ${eff}% efficient. At what rate does it take in energy from its fuel, in kW?${DP}`,
+      steps: [
+        "Useful power = force × velocity, with v in m/s. The fuel power is larger, because only the efficiency's share is useful.",
+        ...conv,
+        `\`useful = ${num(F)} × ${num(v / 3.6)}\` = ${num(F * (v / 3.6))} W. Then \`fuel power = useful / (${num(eff)} / 100)\` W. Divide by 1000 for kW:`,
+        `\`fuel = ${num(F * (v / 3.6))} / (${num(eff)} / 100) / 1000\``,
+      ],
+      hints: [
+        "Find the useful power the engine delivers first (force × speed in m/s), then the power it must take in.",
+        `Convert ${num(v)} km/h to m/s (divide by 3.6). The input power is the useful power divided by the efficiency as a decimal, then ÷ 1000 for kW.`,
+        `Substitute: \`(${num(F)} × ${num(v / 3.6)}) / (${num(eff)} / 100) / 1000\` (in the calculator: \`_F * (_v_kmh / 3.6) / (_eff / 100) / 1000\`).${THEN}`,
+      ],
+      candidates: [(F * v) / (eff / 100) / 1000, (F * (v / 3.6)) / 1000, (F * (v / 3.6) * (eff / 100)) / 1000, F * (v / 3.6) / (eff / 100)],
+      ok: exact >= 1,
+    };
+  }, (r) => r.ok && !tie2(r.exact) && !leaksIn(r.exact, r.hints));
+  return single({ ...q, rounded: true }, rng);
+}
+
 function genWork(d, rng) {
   const rounded = d === "hard";
-  if (rounded && rng.next() < 0.3) return workMulti(rng);
+  if (rounded) return rng.next() < 0.3 ? retryTie(rng, () => workMulti(rng)) : workHard(rng);
   const kinds =
     d === "easy" ? ["work-W", "work-F", "power-P", "power-E", "eff"]
       : d === "medium" ? ["work-W", "work-d", "power-P", "power-t", "power-E", "pfv", "eff", "eff-out"]
@@ -885,9 +1013,118 @@ const HAND_THROW = 15;
 const upVerb = (u) => (u > HAND_THROW ? "launched by a catapult" : "thrown");
 const DROPS = ["stone", "rock", "parcel", "sandbag", "ball", "melon", "brick"];
 
+
+// Hard energy: one scenario, two ideas (energy lost to friction, a stated % kept, work done by a braking force,
+// a change of kinetic energy between two speeds).
+function energyHard(rng) {
+  const kind = rng.pick(["slide-loss", "keeff-v", "stop-d", "dke"]);
+  const q = draw(rng, () => {
+    if (kind === "slide-loss") {
+      const who = rng.pick(["skier", "snowboarder", "sledger"]);
+      const m = rng.int(40, 95);
+      const h = rng.int(20, 150);
+      const vmax = Math.floor(Math.sqrt(2 * G * h) * 0.9 * 10);
+      const v = rng.int(Math.ceil(vmax * 0.4), vmax) / 10;
+      const exact = (m * (G * h - 0.5 * v * v)) / 1000; // kJ
+      const units = { Wf: "kJ" };
+      return {
+        exact, formula: "slideloss", unknown: "Wf", values: { m, g: G, h, v }, units, unit: "kJ",
+        prompt: `A ${m} kg ${who} starts from rest at the top of a slope that is ${h} m higher than the bottom, and reaches the bottom moving at ${num(v)} m/s. Using g = 9.8 N/kg, how much energy is transferred to heat and sound by friction and air resistance, in kJ?${DP}`,
+        steps: [
+          "The potential energy lost is shared between kinetic energy gained and energy wasted: `Ep lost = Ek gained + wasted`.",
+          `\`Ep lost = ${num(m)} × 9.8 × ${num(h)}\` = ${num(m * G * h)} J and \`Ek gained = ½ × ${num(m)} × ${num(v)}²\` = ${num(0.5 * m * v * v)} J.`,
+          `\`wasted = ${num(m * G * h)} - ${num(0.5 * m * v * v)}\` J. Divide by 1000 for kJ:`,
+          `\`wasted = (${num(m * G * h)} - ${num(0.5 * m * v * v)}) / 1000\``,
+        ],
+        hints: [
+          "Compare the potential energy the skier loses with the kinetic energy gained. The difference went somewhere else.",
+          "Potential energy lost = `m × g × h`; kinetic energy gained = `½ × m × v²`. The wasted energy is the first minus the second.",
+          `Substitute: \`(${num(m)} × 9.8 × ${num(h)} - 0.5 × ${num(m)} × ${num(v)}²) / 1000\` (in the calculator: \`(_m * _g * _h - 0.5 * _m * _v^2) / 1000\`).${THEN}`,
+        ],
+        candidates: [(0.5 * m * v * v) / 1000, (m * G * h) / 1000, (m * G * h + 0.5 * m * v * v) / 1000, m * (G * h - v * v)/1000],
+        ok: exact >= 0.5,
+      };
+    }
+    if (kind === "keeff-v") {
+      const m = rng.int(5, 120);
+      const h = rng.int(5, 90);
+      const eff = 5 * rng.int(10, 19);
+      const exact = Math.sqrt((2 * G * h * eff) / 100);
+      return {
+        exact, formula: "keeff", unknown: "v", values: { m, g: G, h, eff }, units: {}, unit: "m/s",
+        prompt: `A ${m} kg cart is released from rest at the top of a hill ${h} m high. Because of friction, only ${eff}% of its lost potential energy becomes kinetic energy. Using g = 9.8 N/kg, how fast is it moving at the bottom, in m/s?${DP}`,
+        steps: [
+          "The kinetic energy at the bottom is the stated share of the potential energy lost: `½ × m × v² = eff/100 × m × g × h`.",
+          `\`Ek = ${num(eff)} / 100 × ${num(m)} × 9.8 × ${num(h)}\` = ${num((eff / 100) * m * G * h)} J.`,
+          `\`v = √(2 × Ek / m) = √(2 × ${num((eff / 100) * m * G * h)} / ${num(m)})\``,
+        ],
+        hints: [
+          "Work out the potential energy lost, then keep only the stated percentage of it as kinetic energy.",
+          "Set `½ × m × v² = eff/100 × m × g × h` and solve for v (the mass cancels).",
+          `Substitute: \`v = √(2 × ${num(eff)} / 100 × 9.8 × ${num(h)})\` (in the calculator: \`sqrt(2 * _eff / 100 * _g * _h)\`).${THEN}`,
+        ],
+        candidates: [Math.sqrt(2 * G * h), (eff / 100) * Math.sqrt(2 * G * h), (2 * G * h * eff) / 100, Math.sqrt(G * h * eff / 100)],
+        ok: exact >= 1,
+      };
+    }
+    if (kind === "stop-d") {
+      const who = fitName(rng.pick(VEHICLES), VEHICLES, {}) ?? "car";
+      const m = 50 * rng.int(16, 50);
+      const v = rng.int(30, 110);
+      const F = rng.int(30, 120) / 10; // kN
+      const exact = (0.5 * m * (v / 3.6) ** 2) / (F * 1000);
+      const units = { v: "km/h", F: "kN" };
+      const conv = convSteps({ v, F }, units, "d");
+      return {
+        exact, formula: "stop", unknown: "d", values: { m, v, F }, units, unit: "m",
+        prompt: `${An(`${m} kg ${who}`)} is travelling at ${v} km/h when the brakes apply a constant braking force of ${num(F)} kN. How far does it travel before it stops, in m?${DP}`,
+        steps: [
+          "All of its kinetic energy is removed by the work done by the braking force: `½ × m × v² = F × d`.",
+          ...conv,
+          `\`Ek = ½ × ${num(m)} × ${num(v / 3.6)}²\` = ${num(0.5 * m * (v / 3.6) ** 2)} J.`,
+          `\`d = Ek / F = ${num(0.5 * m * (v / 3.6) ** 2)} / ${num(F * 1000)}\``,
+        ],
+        hints: [
+          "The kinetic energy has to be removed by the work done by the brakes: `Ek = F × d`.",
+          `Convert the speed to m/s (÷ 3.6) and the force to newtons (× 1000), then find the kinetic energy.`,
+          `Substitute: \`d = (0.5 × ${num(m)} × ${num(v / 3.6)}²) / ${num(F * 1000)}\` (in the calculator: \`0.5 * _m * (_v_kmh / 3.6)^2 / (_F_kN * 1000)\`).${THEN}`,
+        ],
+        candidates: [(0.5 * m * v * v) / (F * 1000), (0.5 * m * (v / 3.6) ** 2) / F, (m * (v / 3.6) ** 2) / (F * 1000), (0.5 * m * (v / 3.6)) / (F * 1000)],
+        ok: exact >= 1,
+      };
+    }
+    // dke
+    const who = fitName(rng.pick(VEHICLES), VEHICLES, {}) ?? "car";
+    const m = 50 * rng.int(16, 50);
+    const u = rng.int(10, 60);
+    const v = u + rng.int(15, 60);
+    const exact = (0.5 * m * ((v / 3.6) ** 2 - (u / 3.6) ** 2)) / 1000; // kJ
+    const units = { u: "km/h", v: "km/h", dE: "kJ" };
+    const conv = convSteps({ u, v }, units, "dE");
+    return {
+      exact, formula: "dke", unknown: "dE", values: { m, u, v }, units, unit: "kJ",
+      prompt: `${An(`${m} kg ${who}`)} speeds up from ${u} km/h to ${v} km/h. How much kinetic energy does it gain, in kJ?${DP}`,
+      steps: [
+        "The gain is the final kinetic energy minus the initial kinetic energy: `½ × m × v² - ½ × m × u²`, with speeds in m/s.",
+        ...conv,
+        `\`gain = ½ × ${num(m)} × ${num(v / 3.6)}² - ½ × ${num(m)} × ${num(u / 3.6)}²\` J. Divide by 1000 for kJ:`,
+        `\`gain = (${num(0.5 * m * (v / 3.6) ** 2)} - ${num(0.5 * m * (u / 3.6) ** 2)}) / 1000\``,
+      ],
+      hints: [
+        "Find the kinetic energy at each speed, then subtract. (Squaring the speed difference gives the wrong answer.)",
+        `Convert both speeds to m/s (÷ 3.6) before using \`Ek = ½ × m × v²\`.`,
+        `Substitute: \`(0.5 × ${num(m)} × ${num(v / 3.6)}² - 0.5 × ${num(m)} × ${num(u / 3.6)}²) / 1000\` (in the calculator: \`0.5 * _m * ((_v_kmh / 3.6)^2 - (_u_kmh / 3.6)^2) / 1000\`).${THEN}`,
+      ],
+      candidates: [(0.5 * m * ((v - u) / 3.6) ** 2) / 1000, (0.5 * m * (v * v - u * u)) / 1000, (0.5 * m * (v / 3.6) ** 2) / 1000, (0.5 * m * ((v / 3.6) ** 2 - (u / 3.6) ** 2))],
+      ok: exact >= 1,
+    };
+  }, (r) => r.ok && !tie2(r.exact) && !leaksIn(r.exact, r.hints));
+  return single({ ...q, rounded: true }, rng);
+}
+
 function genEnergy(d, rng) {
   const rounded = d === "hard";
-  if (rounded && rng.next() < 0.3) return energyMulti(rng);
+  if (rounded) return rng.next() < 0.3 ? retryTie(rng, () => energyMulti(rng)) : energyHard(rng);
   const kinds =
     d === "easy" ? ["ke-E", "ke-m", "gpe-E", "gpe-h"]
       : d === "medium" ? ["ke-E", "ke-v", "gpe-E", "gpe-h", "fall-v", "rise-h"]
@@ -1171,7 +1408,7 @@ const BALLS = [
 
 function genMomentum(d, rng) {
   const rounded = d === "hard";
-  if (rounded && rng.next() < 0.3) return momentumMulti(rng);
+  if (rounded && rng.next() < 0.3) return retryTie(rng, () => momentumMulti(rng));
   const kinds =
     d === "easy" ? ["p", "p-v", "explode", "ift-dp", "ift-F"]
       : d === "medium" ? ["p", "p-v", "p-m", "stick", "explode", "impulse-F"]
@@ -2247,7 +2484,7 @@ export function generate({ subtopic, difficulty, rng }) {
 // and look at the residual. Whole-number answers must be integers that satisfy the law exactly;
 // a rounded answer x is right when the law changes sign between x - 0.005 and x + 0.005.
 
-const SI_FACTOR = { g: 0.001, "km/h": 1000 / 3600, min: 60, kJ: 1000, km: 1000, kN: 1000, ms: 0.001 };
+const SI_FACTOR = { g: 0.001, "km/h": 1000 / 3600, min: 60, kJ: 1000, km: 1000, kN: 1000, ms: 0.001, kW: 1000 };
 
 const LAWS = {
   fma: (k) => k.F - k.m * k.a,
@@ -2258,6 +2495,15 @@ const LAWS = {
   "lift-R": (k) => k.R - (k.T - k.m * k.g),
   "lift-a": (k) => k.m * k.a - (k.T - k.m * k.g),
   work: (k) => k.W - k.F * k.d,
+  // hard work-power / energy, two ideas each (SI after conversion)
+  jwork: (k) => k.W - k.F * k.v * k.t,
+  pump: (k) => 100 * k.m * k.g * k.h - k.eff * k.P * k.t,
+  effE: (k) => 100 * k.Eout - k.eff * k.P * k.t,
+  pin: (k) => k.eff * k.Pin - 100 * k.F * k.v,
+  slideloss: (k) => k.Wf - k.m * (k.g * k.h - 0.5 * k.v * k.v),
+  keeff: (k) => 50 * k.m * k.v * k.v - k.eff * k.m * k.g * k.h,
+  stop: (k) => k.F * k.d - 0.5 * k.m * k.v * k.v,
+  dke: (k) => k.dE - 0.5 * k.m * (k.v * k.v - k.u * k.u),
   power: (k) => k.P * k.t - k.E,
   "power-fd": (k) => k.P * k.t - k.F * k.d,
   pfv: (k) => k.P - k.F * k.v,

@@ -93,8 +93,76 @@ function deviceFor(drawn, { V, I, R, P }) {
 // ---------------------------------------------------------------------------------------------
 // Ohm's law: V = I × R. Medium works in mA and kΩ (mA × kΩ = V).
 
+// True when x (to 2 dp) sits on, or within display distance of, a rounding half-step.
+const tie2 = (x) => Math.abs(((Math.abs(x) * 100) % 1) - 0.5) < 0.02;
+
+// Hard Ohm's law: two resistors in series on a supply, in mA and kΩ. Find the circuit current, the voltage
+// across the second resistor, or the missing second resistor. mA × kΩ = V keeps the units consistent.
+function genOhmHard(rng) {
+  const devDrawn = rng.pick(["a lamp", "a heating element", "a small motor", "an LED circuit"]);
+  const unknown = rng.pick(["I", "V2", "R2"]);
+  for (let tries = 0; tries < 60; tries++) {
+    const R1 = rng.int(5, 90) / 10; // kΩ
+    const V = rng.int(30, 480) / 10; // V
+    // Missing-resistor questions state the current, so draw it as a clean tenth of a mA and derive R2.
+    const I0 = rng.int(5, 400) / 10;
+    const R2 = unknown === "R2" ? V / I0 - R1 : rng.int(5, 90) / 10; // kΩ
+    const I = unknown === "R2" ? I0 : V / (R1 + R2); // mA
+    let exact, unit, prompt, intro, lines, candidates, gv, hints, values;
+    const dev = devDrawn;
+    if (unknown === "I") {
+      exact = I;
+      unit = "mA";
+      values = { V, R1, R2 };
+      prompt = `A ${V} V supply drives ${dev} in series with two resistors of ${num(R1)} kΩ and ${num(R2)} kΩ. What current flows in the circuit, in mA?${DP2}`;
+      intro = "In series the resistances add, then Ohm's law gives the current: `I = V / R_total`. With V in volts and R in kΩ, I comes out in mA.";
+      lines = [given("_V", V), given("_R1", R1), given("_R2", R2), step("_R_total", "_R1 + _R2", `${num(R1 + R2)} kΩ`), step("_I", "_V / _R_total", final(exact, true, unit))];
+      gv = [["_V", V], ["_R1", R1], ["_R2", R2]];
+      candidates = [V / R1, V / R2, V * (R1 + R2), (V / (R1 + R2)) * 1000];
+      hints = [
+        "The same current flows through both resistors in series, so first add the resistances to get the total.",
+        "Then use `I = V / R_total`. A voltage in volts divided by a resistance in kΩ gives a current in mA.",
+        `Substitute: \`I = ${V} / (${num(R1)} + ${num(R2)})\` (in the calculator: \`_V / (_R1 + _R2)\`). Then round to 2 decimal places.`,
+      ];
+    } else if (unknown === "V2") {
+      exact = (V * R2) / (R1 + R2);
+      unit = "V";
+      values = { V, R1, R2 };
+      prompt = `A ${V} V supply is connected across two resistors in series, ${num(R1)} kΩ and ${num(R2)} kΩ. What is the voltage across the ${num(R2)} kΩ resistor, in V?${DP2}`;
+      intro = "Find the circuit current from the total resistance (mA when V is in volts and R in kΩ), then apply Ohm's law to the second resistor alone: `V2 = I × R2`.";
+      lines = [given("_V", V), given("_R1", R1), given("_R2", R2), step("_I", "_V / (_R1 + _R2)", `${num(I)} mA`), step("_V2", "_I * _R2", final(exact, true, unit))];
+      gv = [["_V", V], ["_R1", R1], ["_R2", R2]];
+      candidates = [V / 2, (V * R1) / (R1 + R2), I * 1, (V * R2) / R1];
+      hints = [
+        "The same current flows through both resistors. Find it first from the supply voltage and the total resistance.",
+        "Then the voltage across one resistor is that current times that resistor's resistance (mA × kΩ gives V).",
+        `Calculate: \`I = ${V} / (${num(R1)} + ${num(R2)})\`, then \`V2 = I × ${num(R2)}\` (in the calculator: \`_V / (_R1 + _R2) * _R2\`). Round to 2 decimal places.`,
+      ];
+    } else {
+      exact = R2;
+      unit = "kΩ";
+      values = { V, I, R1 };
+      prompt = `${dev[0].toUpperCase()}${dev.slice(1)} circuit has a ${num(R1)} kΩ resistor in series with a second resistor, on a ${V} V supply. The current is ${num(I)} mA. What is the resistance of the second resistor, in kΩ?${DP2}`;
+      intro = "Total resistance `R_total = V / I` (kΩ when V is in volts and I in mA); the second resistor is the total minus the first.";
+      lines = [given("_V", V), given("_mA", I), given("_R1", R1), step("_R_total", "_V / _mA", `${num(V / I)} kΩ`), step("_R2", "_R_total - _R1", final(exact, true, unit))];
+      gv = [["_V", V], ["_mA", I], ["_R1", R1]];
+      candidates = [V / I, V / I + R1, R1 + I, (V / I) * 1000];
+      hints = [
+        "Find the total resistance of the circuit from the supply voltage and the current: `R_total = V / I`.",
+        "The two resistors are in series, so the total is the sum. Subtract the one you know.",
+        `Calculate: \`R_total = ${V} / ${num(I)}\`, then subtract ${num(R1)} (in the calculator: \`_V / _mA - _R1\`). Round to 2 decimal places.`,
+      ];
+    }
+    if (tie2(exact) || exact < 0.3 || exact > 2000) continue;
+    const base = { prompt, explanation: explain(intro, lines), params: { formula: "ohm-series", unknown, values, rounded: true }, given: givenRows(gv), hints };
+    return finish(base, exact, true, candidates, rng);
+  }
+  throw new Error("ohms-law hard: no valid draw");
+}
+
 function genOhm(difficulty, rng) {
   checkDifficulty(difficulty);
+  if (difficulty === "hard") return genOhmHard(rng);
   const rounded = difficulty === "hard";
   const unknown = rng.pick(["V", "I", "R"]);
   const devDrawn = rng.pick(DEVICES);
@@ -227,7 +295,7 @@ function genPower(difficulty, rng) {
       ? ["vi-P", "vi-I", "i2r-P"]
       : difficulty === "medium"
         ? ["v2r-P", "v2r-R", "i2r-I", "vi-V"]
-        : ["energy", "cost", "vi-I", "v2r-P"]
+        : ["energy", "cost", "i2r-energy", "two-cost"]
   );
   const devDrawn = rng.pick(DEVICES);
   let dev = devDrawn;
@@ -384,15 +452,85 @@ function genPower(difficulty, rng) {
         `Substitute: \`R = ${num(V)}² / ${num(P)}\` (in the calculator: \`_V^2 / _P\`).${thenRound}`,
       ];
     }
+  } else if (kind === "i2r-energy" || kind === "two-cost") {
+    // Hard, two formulas: P = I²R then E = Pt; or two appliances' energy added, then priced.
+    let ok = false;
+    for (let tries = 0; tries < 60 && !ok; tries++) {
+      if (kind === "i2r-energy") {
+        const I = rng.int(2, 14) / 2; // 1 to 7 A
+        const R = rng.int(4, 60);
+        const h4 = rng.int(1, 32); // quarter hours, up to 8 h
+        const days = rng.int(5, 31);
+        const hours = h4 / 4;
+        const P = I * I * R;
+        const E = (P * hours * days) / 1000;
+        if (tie2(E) || E < 0.05) continue;
+        formula = "i2r-energy";
+        unknown = "E";
+        exact = E;
+        unit = "kWh";
+        values = { I, R, hours, days };
+        prompt = `A heating element of ${R} Ω carries a steady current of ${num(I)} A for ${num(hours)} ${hours === 1 ? "hour" : "hours"} a day for ${days} days. How much energy does it use in total, in kWh?${end}`;
+        intro = "First find the power from the current and resistance, `P = I² × R` (in W). Then energy = power in kW × total hours.";
+        lines = [given("_I", I), given("_R", R), step("_P", "_I^2 * _R", `${num(P)} W`), given("_hours", hours * days), step("_E", "_P / 1000 * _hours", final(exact, rounded, unit))];
+        gv = [["_I", I], ["_R", R], ["_h_per_day", hours], ["_days", days]];
+        candidates = [P * hours * days, (I * R * hours * days) / 1000, (P * hours) / 1000, (P * hours * days) / 100];
+        hints = [
+          "There are two steps: the power first, then the energy over the whole time.",
+          "Power from current and resistance: `P = I² × R`, in watts. Then energy in kWh = power in kW × hours, so convert watts to kilowatts.",
+          `Substitute: \`P = ${num(I)}² × ${R}\`, then \`E = P / 1000 × ${num(hours)} × ${days}\` (in the calculator: \`_I^2 * _R / 1000 * _h_per_day * _days\`).${thenRound}`,
+        ];
+        ok = true;
+      } else {
+        const a = rng.pick(APPLIANCES);
+        const b = rng.pick(APPLIANCES.filter((x) => x !== a));
+        const pw = (x) => 10 * rng.int(x.W[0] / 10, x.W[1] / 10);
+        const hr = (x) => rng.int(1, x.maxH * 4) / 4;
+        const Pa = pw(a), Pb = pw(b), ha = hr(a), hb = hr(b);
+        const days = rng.int(5, 31);
+        const price = rng.int(8, 40) / 100;
+        const kWh = ((Pa * ha + Pb * hb) * days) / 1000;
+        const cost = kWh * price;
+        if (tie2(cost) || cost < 0.2) continue;
+        formula = "two-cost";
+        unknown = "C";
+        exact = cost;
+        unit = "$";
+        values = { Pa, Pb, ha, hb, days, price };
+        const cap = (t) => `${t[0].toUpperCase()}${t.slice(1)}`;
+        prompt = `${cap(a.name)} (${Pa} W) runs for ${num(ha)} ${ha === 1 ? "hour" : "hours"} a day and ${b.name} (${Pb} W) runs for ${num(hb)} ${hb === 1 ? "hour" : "hours"} a day, both for ${days} days. Electricity costs ${cash(price)} per kWh. What is the total cost of running both, in dollars?${end}`;
+        intro = "Find each appliance's energy (power in kW × hours), add the two, then multiply by the price per kWh.";
+        lines = [
+          given("_P1", Pa), given("_h1", ha), given("_P2", Pb), given("_h2", hb), given("_days", days), given("_price", price),
+          step("_E", "(_P1 * _h1 + _P2 * _h2) / 1000 * _days", `${num(kWh)} kWh`),
+          step("_cost", "_E * _price", final(exact, rounded, unit)),
+        ];
+        gv = [["_P1", Pa], ["_h1", ha], ["_P2", Pb], ["_h2", hb], ["_days", days], ["_price", price]];
+        candidates = [kWh, (Pa * ha + Pb * hb) * days * price, (Pa * ha * days * price) / 1000, (Pa * ha + Pb * hb) * price / 1000];
+        hints = [
+          "The two appliances use energy separately. Find each one's energy in kWh for a day, or add their daily watt-hours first.",
+          "Add the daily energies, multiply by the number of days, and convert watt-hours to kWh by dividing by 1000.",
+          `Cost = total kWh × price: \`((${Pa} × ${num(ha)} + ${Pb} × ${num(hb)}) / 1000 × ${days}) × ${price}\` (in the calculator: \`_E * _price\` after finding \`_E\`).${thenRound}`,
+        ];
+        ok = true;
+      }
+    }
+    if (!ok) throw new Error("power hard: no valid draw");
   } else {
     // Hard: energy in kWh, optionally its cost.
-    const a = rng.pick(APPLIANCES);
-    const P = 10 * rng.int(a.W[0] / 10, a.W[1] / 10);
-    // 0.25 h steps; a draw above the appliance's daily maximum wraps round into range (same rng draw).
-    const q4 = rng.int(1, 40);
-    const hours = (q4 > a.maxH * 4 ? ((q4 - 1) % (a.maxH * 4)) + 1 : q4) / 4;
-    const days = rng.int(5, 31);
-    const E = (P * hours * days) / 1000;
+    let a, P, hours, days, E, price0;
+    for (let tries = 0; tries < 60; tries++) {
+      a = rng.pick(APPLIANCES);
+      P = 10 * rng.int(a.W[0] / 10, a.W[1] / 10);
+      // 0.25 h steps; a draw above the appliance's daily maximum wraps round into range (same rng draw).
+      const q4 = rng.int(1, 40);
+      hours = (q4 > a.maxH * 4 ? ((q4 - 1) % (a.maxH * 4)) + 1 : q4) / 4;
+      days = rng.int(5, 31);
+      E = (P * hours * days) / 1000;
+      if (kind === "energy") { if (!tie2(E)) break; continue; }
+      price0 = rng.int(8, 40) / 100;
+      if (!tie2(E * price0)) break;
+    }
     const appl = `${a.name[0].toUpperCase()}${a.name.slice(1)}`;
     const setup = `${appl} rated ${P} W runs for ${num(hours)} ${hours === 1 ? "hour" : "hours"} a day for ${days} days.`;
     lines = [given("_P_kW", P / 1000), given("_hours", hours * days)];
@@ -416,7 +554,7 @@ function genPower(difficulty, rng) {
     } else {
       formula = "cost";
       unknown = "C";
-      const price = rng.int(8, 40) / 100;
+      const price = price0;
       exact = E * price;
       unit = "$";
       values = { P, hours, days, price };
@@ -641,7 +779,8 @@ const xs = (n) => String(xr(n, 4));
 // True when n sits within 2% of a unit of a rounding tie at dp decimals.
 function xTie(n, dp) {
   const f = Math.abs(n) * 10 ** dp;
-  return Math.abs(f - Math.floor(f) - 0.5) < 0.02;
+  // Working is shown to 4 decimals, so at 3 dp a value that merely displays as "…5" counts as a tie too.
+  return Math.abs(f - Math.floor(f) - 0.5) < Math.max(0.02, 0.6 * 10 ** (dp - 4));
 }
 const xDpWord = (dp) => (dp === 0 ? "to the nearest whole number" : dp === 1 ? "to 1 decimal place" : `to ${dp} decimal places`);
 
@@ -1155,6 +1294,11 @@ export function verify(question, answer) {
       residual = k.I * k.R - k.V;
       sens = p.unknown === "I" ? k.R : p.unknown === "R" ? k.I : 1;
       break;
+    case "ohm-series": // mA × kΩ = V
+      if (p.unknown === "I") { residual = x * (k.R1 + k.R2) - k.V; sens = k.R1 + k.R2; }
+      else if (p.unknown === "V2") { residual = x * (k.R1 + k.R2) - k.V * k.R2; sens = k.R1 + k.R2; }
+      else { residual = k.I * (k.R1 + x) - k.V; sens = k.I; }
+      break;
     case "vi": // P = V·I
       residual = k.V * k.I - k.P;
       sens = p.unknown === "I" ? k.V : p.unknown === "V" ? k.I : 1;
@@ -1173,6 +1317,14 @@ export function verify(question, answer) {
       break;
     case "cost": // 1000·C = P·h·days·price
       residual = 1000 * x - k.P * k.hours * k.days * k.price;
+      sens = 1000;
+      break;
+    case "i2r-energy": // 1000·E = I²·R·h·days
+      residual = 1000 * x - k.I * k.I * k.R * k.hours * k.days;
+      sens = 1000;
+      break;
+    case "two-cost": // 1000·C = (Pa·ha + Pb·hb)·days·price
+      residual = 1000 * x - (k.Pa * k.ha + k.Pb * k.hb) * k.days * k.price;
       sens = 1000;
       break;
     case "series":

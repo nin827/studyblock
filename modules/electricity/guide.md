@@ -18,6 +18,8 @@ Example: 12 V across 4 Ω gives `I = 12 / 4 = 3` A.
 
 **Watch out:** mA × kΩ already gives volts, but V ÷ kΩ gives mA, not A.
 
+**Hard questions:** two resistors share one supply in series. Add them first, then `I = V / R_total`; the voltage across one resistor is the same current × that resistor (or the supply × its share of the total). With V in volts and R in kΩ, I comes out in mA.
+
 **Expert:** treat a source's internal resistance r as a resistor in series with the circuit: `I = emf / (R + r)`, and the terminal voltage is `I × R`. In a potential divider the same current flows through both resistors, so the voltages are in the ratio of the resistances. For an ohmic resistor, the change in voltage ÷ the change in current is also R.
 
 ## Power and energy
@@ -30,6 +32,8 @@ Example: 12 V across 4 Ω gives `I = 12 / 4 = 3` A.
 Example: a 2000 W heater for 3 h uses `2 × 3 = 6` kWh.
 
 **Watch out:** square only the current (or the voltage), not the whole product. And divide watts by 1000 before working out kWh.
+
+**Hard questions:** two formulas in one: find the power first (`P = I² × R`), then the energy `P(kW) × hours × days`; or add two appliances' energy before multiplying by the price.
 
 **Expert:** a fuse is the smallest rating above the normal current. Heating water needs `Q = m × c × ΔT`; only the efficient part of the power heats it, so time = Q ÷ (power × efficiency). Power wasted in a cable is `I² × R` with the cable's resistance; never use the supply voltage across the cable.
 

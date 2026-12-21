@@ -29,6 +29,8 @@ Example: 2 kJ in 40 s gives `P = 2000 / 40 = 50` W.
 
 **Watch out:** minutes and kJ must be converted first, or the answer is off by 60 or 1000.
 
+**Hard questions:** chain two ideas. A steady speed and time give the distance, then work = force × distance. For a pump or engine with an efficiency, find the useful power first, then divide by the efficiency (as a decimal) to get the power that must be supplied.
+
 **Expert:** at a steady top speed the driving force equals the resistance, so `F = P / v`. A pull at an angle θ to the motion does work `F cos θ × d`. Working backwards with efficiency: energy supplied = useful energy ÷ (efficiency ÷ 100), which is always the bigger number.
 
 ## Energy
@@ -40,6 +42,8 @@ Example: 2 kJ in 40 s gives `P = 2000 / 40 = 50` W.
 Example: 2 kg at 3 m/s gives `Ek = ½ × 2 × 3² = 9` J.
 
 **Watch out:** square the speed before multiplying, and don't forget the square root when finding v.
+
+**Hard questions:** use an energy balance. Energy lost to friction = potential energy lost - kinetic energy gained; a stated % kept means `½mv² = (%/100) × mgh`; a braking force does work `F × d` equal to the kinetic energy; and a speed-up gains `½m(v² - u²)`, not `½m(v - u)²`.
 
 **Expert:** use an energy balance: energy at the start = energy at the end + energy lost. Friction along a slope wastes `force × slope length`. A bounce that keeps a fraction k of the energy multiplies the height by k and the speed by √k. If a percentage is lost, divide by the fraction kept to work back to the start height.
 

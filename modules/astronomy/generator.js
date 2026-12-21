@@ -799,7 +799,7 @@ function genAngles(d, rng) {
   }
 
   if (d === "medium") {
-    const kind = rng.pick(["angle-deg", "angle-deg", "g-ratio"]);
+    const kind = rng.pick(["angle-deg", "angle-deg", "g-compare"]);
     if (kind === "angle-deg") {
       const OBJ = [
         () => ({ what: "The Moon", D: 3470, dist: rng.int(356, 407) * 1000, u: "km", ctx: "from Earth" }),
@@ -826,19 +826,31 @@ function genAngles(d, rng) {
         given: [G("_D", o.D), G("_dist", o.dist)],
       }, rng);
     }
-    let name, M, R;
-    if (rng.next() < 0.4) ({ name, M, R } = rng.pick(ROCKY));
-    else { name = rng.pick(EXO); M = rng.int(20, 2000) / 100; R = rng.int(5, 30) / 10; }
-    const exact = M / (R * R);
-    return single({
-      prompt: `Surface gravity compared with Earth = mass ratio ÷ (radius ratio)². ${cap(name)} has ${num(M)} times Earth's mass and ${num(R)} times Earth's radius. How many times Earth's surface gravity does it have?${DP(2)}`,
-      exact, dp: 2, rounded: true, unit: "times Earth's",
-      steps: [`\`${num(R)}² = ${num(R * R)}\``, `\`g ratio = ${num(M)} / ${num(R * R)}\``],
-      hints: ["Square the radius ratio first.", `Then divide the mass ratio by it (in the calculator: \`_M / _R^2\`).${THEN(2)}`],
-      candidates: [M / R, M * R * R, M / (2 * R)],
-      params: { kind: "g-ratio", M, R },
-      given: [G("_M", M), G("_R", R)],
-    }, rng);
+    // g-compare: rank four worlds by M ÷ R² (a different skill from one ratio: four calculations and a comparison)
+    const high = rng.next() < 0.6;
+    let worlds, gs, best;
+    for (let tries = 0; tries < 60; tries++) {
+      const names = rng.shuffle([...EXO]).slice(0, 4);
+      worlds = names.map((name) => ({ name, M: rng.int(20, 2000) / 100, R: rng.int(5, 30) / 10 }));
+      gs = worlds.map((w) => w.M / (w.R * w.R));
+      const order = gs.map((g, i) => [g, i]).sort((x, y) => x[0] - y[0]);
+      best = high ? order[3] : order[0];
+      const next = high ? order[2] : order[1];
+      if (Math.abs(best[0] - next[0]) / next[0] >= 0.1) break;
+    }
+    const w = worlds[best[1]];
+    return {
+      prompt: `Surface gravity compared with Earth = mass ratio ÷ (radius ratio)². Four worlds are compared with Earth: ${worlds.map((x) => `${x.name} (${num(x.M)} times Earth's mass, ${num(x.R)} times Earth's radius)`).join("; ")}. Which world has the ${high ? "strongest" : "weakest"} surface gravity?`,
+      answer: w.name,
+      answerType: "choice",
+      choices: rng.shuffle(worlds.map((x) => x.name)),
+      explanation: `Work out mass ÷ radius² for each world.\n\n${worlds.map((x, i) => `- ${x.name}: \`${num(x.M)} / ${num(x.R)}²\` = ${Number(gs[i].toPrecision(4))}`).join("\n")}\n\nThe ${high ? "largest" : "smallest"} is **${w.name}**.`,
+      hints: [
+        "A bigger mass pulls harder, but a bigger radius weakens the pull at the surface: compare mass ÷ radius² for every world.",
+        `Calculate \`mass ÷ radius²\` for each of the four (in the calculator: \`_M / _R^2\`), then pick the ${high ? "largest" : "smallest"}.`,
+      ],
+      params: { kind: "g-compare", worlds: worlds.map((x) => [x.name, x.M, x.R]), high },
+    };
   }
 
   // hard
@@ -1037,6 +1049,12 @@ export function verify(question, answer) {
       const a = answer && typeof answer === "object" ? answer : {};
       return Array.isArray(p.parts) && p.parts.every((s) => numOk(s, a[s.id]) && wellPosed(s, a[s.id]));
     }
+    if (p.kind === "g-compare") {
+      const ch = question.choices;
+      if (!Array.isArray(p.worlds) || p.worlds.length !== 4 || !Array.isArray(ch) || ch.length !== 4 || new Set(ch).size !== 4 || !ch.includes(String(answer))) return false;
+      const ranked = p.worlds.map(([name, M, R]) => ({ name, g: M / (R * R) })).sort((a, b) => (p.high ? b.g - a.g : a.g - b.g));
+      return ranked[0].name === String(answer) && Math.abs(ranked[0].g - ranked[1].g) / ranked[1].g >= 0.1 && ch.every((c) => p.worlds.some((w) => w[0] === c));
+    }
     if (p.kind === "mass-same") {
       const ch = question.choices;
       return Array.isArray(ch) && ch.length === 4 && new Set(ch).size === 4 && ch.includes(String(answer)) &&
@@ -1070,7 +1088,8 @@ const xRound = (n, dp) => {
 };
 const xTie = (x, dp) => {
   const f = Math.abs(x) * 10 ** dp;
-  return Math.abs(f - Math.floor(f) - 0.5) < 1e-6;
+  // Working is shown to about 7 significant digits, so a value that merely displays as "…5" counts as a tie too.
+  return Math.abs(f - Math.floor(f) - 0.5) < Math.max(0.02, 0.6 * 10 ** (dp - 4));
 };
 const xFix = (x, dp) => xRound(x, dp).toFixed(dp);
 const xN = (n) => String(xRound(n, 6));
@@ -1317,7 +1336,7 @@ function xComet(rng) {
       [
         xNum("a", "Semi-major axis", "What is the semi-major axis of its orbit, in AU?", a, 2,
           "Average the closest and farthest distances.", "cf-a"),
-        xNum("T", "Period", "What is its orbital period, in years?", T, 2,
+        xNum("t", "Period", "What is its orbital period, in years?", T, 2,
           "Use `T² = a³`, so `T = √(a³)` = a^1.5.", "cf-T"),
         xNum("half", "Out and back", "How many years does it take to travel from perihelion to aphelion?", half, 2,
           "That is one half of a complete orbit (it moves fast near the Sun and slowly far out, but the two halves take the same time).", "cf-half"),
@@ -1496,7 +1515,7 @@ function xGravity(rng) {
     [
       xNum("g", "Surface gravity", "What is the surface gravity, in N/kg?", g, 2,
         "Turn the radius into metres before squaring it.", "gv-g"),
-      xNum("R", "Earth-like radius", "What radius would a world of the same mass need for a surface gravity of 9.8 N/kg, in km?", Rs, 0,
+      xNum("r", "Earth-like radius", "What radius would a world of the same mass need for a surface gravity of 9.8 N/kg, in km?", Rs, 0,
         "Rearrange `g = G × M ÷ R²` for R: `R = √(G × M ÷ g)`. That gives metres; ÷ 1000 for km.", "gv-R"),
     ],
     [

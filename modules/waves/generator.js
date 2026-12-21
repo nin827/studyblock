@@ -535,7 +535,7 @@ function genRefraction(d, rng) {
   const index = { dp: 2, rounded: true };
 
   if (d === "easy") {
-    kind = rng.pick(["n-from-v", "v-from-n", "n-from-angles"]);
+    kind = rng.pick(["n-from-v", "v-from-n", "n-from-v"]);
     if (kind === "n-from-v") {
       const v = rng.int(120, 280) / 100;
       o = index;

@@ -174,6 +174,18 @@ CSV acceptance: every cell still has ≥ 10 rows, the module loads with no warni
 
 Each feature package: test in the 8100 UI at 360px and 1280px, light and dark, keyboard only; send CSS snippets to the main session. WP-C, D, E, F and H start after WP-B's API is fixed.
 
+
+### Phase 3b — worked solutions and "what to improve" (user request 2026-12-21)
+The user asked for math-based and logical answers to show how-to steps in the solution, and what could be improved.
+Measured (8 seeds per cell): these generator modules mostly give a one-line explanation, 50% or more of questions with a single step: arithmetic (100%), number-patterns (99%), time-dates (92%), shopping-money (84%), code-writing (82%), recipes-scaling (80%), travel (75%), management (75%), structures (72%), electronics (63%), fluid-systems (53%), finance-theory (53%), project-scheduling (53%), mechanisms (49%), syllogisms (44%), accounting-theory (44%), fractions (39%), business-theory (39%).
+
+| Pkg | Files (owned) | Content |
+|---|---|---|
+| **WP-W UI** (Opus) | `js/views/quiz.js`, `js/views/results.js`, new `js/lib/diagnose.js` | Feedback, review and History show the explanation as a **"How to solve"** numbered step list: open when wrong or close, collapsed when right. It uses the explanation-step splitter guided mode already has (or a shared one). It adds a **"What to improve"** line when the answer is wrong or close, from `diagnose.js`, generic and pure: sign flipped, off by a power of 10, reciprocal, a percent written as a decimal or the other way round, rounded to the wrong number of dp or truncated instead of rounded, transposed digits, the answer is a number given in the prompt (used an input unchanged), off by a common unit factor (60, 100, 1000, 3600), and a whole-number part right with a wrong fraction. It also offers an optional per-module hook: a generator may export `diagnose(question, answer) → string | null`, and choices may carry `choiceWhy: { [choice]: reason }` (validated, ≤ 200 chars, escaped, never stored). Text is neutral and kind ("Check the sign: …"). It never shows the correct answer before Check, and never in guided mode before Show solution. |
+| **X1–X3 explanation upgrades** (after each module's difficulty package) | The listed modules' `generator.js` | Rewrite thin explanations as numbered steps ("1. …"): the method, each intermediate value with its working, the answer last; for logic, the reason that rules each option out. Built from values already drawn, with no rng. Fingerprint: prompt, answer and choices are identical per seed, and only `explanation` and hints may change. Where natural, add `choiceWhy` for the distractors the generator builds from known mistakes. |
+
+Explanation step convention (for CLAUDE.md): a numbered markdown list, one operation per step with its numbers, the final step stating the answer with its unit and rounding, at most 6 steps; no tables inside list items (markdown.js can't nest them).
+
 ### Phase 4 — late work
 | Pkg | Content |
 |---|---|
