@@ -11,7 +11,7 @@ import { formulaMass, massList } from "../../js/lib/chem.js";
 //   mark-fractions   fractions of a quantity, successive percentages, ratio shares      (Examiner)
 //   diagnose-data    mean from a frequency table, speed with units, percentage change   (Tutor)
 //   diagnose-moles   moles to product mass, concentration to mass, mass to concentration (Tutor)
-// Tiers: medium = step + final (2 parts); hard = step, fix, final (3); expert = + marks under a
+// Tiers: medium = step + final (2 parts); hard = step, kind (slip or wrong operation), final (3); expert = step, fix, final + marks under a
 // stated scheme (4); expert-plus = step, final, error type | next step (segmented), marks (4).
 
 // ---------- helpers ----------
@@ -49,6 +49,7 @@ const NEXT = {
   unit: "Convert units before calculating",
   sign: "Practise negatives on a number line",
 };
+const KIND_CHOICES = ["Right operation, wrong value", "A different operation"];
 const TYPE_KEY = "Error types: **Arithmetic slip** (right operation, wrong value), **Wrong operation** (the wrong kind of operation: multiplying instead of dividing, adding instead of multiplying, or the reverse), **Sign error** (a sign the wrong way round: adding instead of subtracting or the reverse, a dropped minus sign, or a difference taken the wrong way round), **Wrong base or divisor** (the wrong whole or the wrong count), **Unit error** (a wrong unit conversion).";
 
 // A step: d = the operation described, f = value from the earlier lines (array), st = the line's
@@ -334,6 +335,12 @@ function compose(rng, tier, subtopic) {
       const alts = variants.filter((x) => x.type !== "slip");
       V = alts.length && rng.next() < 0.7 ? rng.pick(alts) : rng.pick(variants.filter((x) => x.type === "slip"));
     } else V = rng.pick(variants);
+    // Hard only (drawn after V): about half the questions use a wrong-operation line, so the kind part has two live answers.
+    if (tier === "hard") {
+      const wantAlt = rng.next() < 0.5;
+      const pool = variants.filter((x) => (x.type !== "slip") === wantAlt);
+      if (pool.length) V = rng.pick(pool);
+    }
     const w = V.k;
     const delta = V.type === "slip" ? slipOf(rng, truthVals[w]) : null;
     const shown = [];
@@ -419,6 +426,11 @@ function build(rng, subtopic, tier) {
     tier === "expert"
       ? (C.ft ? "Follow-through is allowed, so only the wrong line loses its marks, and the final answer earns nothing." : "With no follow-through, the wrong line and every later line earn nothing.")
       : "Decide whether the mistake is a slip or another kind of error first: that tells you which marks the wrong line keeps. Later lines follow through.");
+  const kindPart = {
+    id: "kind", label: "Kind of mistake", ask: "In that step, did the student use the right operation with a wrong value, or a different operation from the one the step needed?", answerType: "choice",
+    answer: typeKey === "slip" ? KIND_CHOICES[0] : KIND_CHOICES[1], choices: KIND_CHOICES.slice(),
+    hint: "Compare the operation the student described with the one the step needed. If they match, only the value can be wrong.",
+  };
   let diag = null;
   if (tier === "expert-plus") {
     const { answer, choices } = diagOptions(rng, typeKey);
@@ -429,7 +441,7 @@ function build(rng, subtopic, tier) {
     };
   }
   if (tier === "medium") parts.push(fin);
-  else if (tier === "hard") parts.push(fix, fin);
+  else if (tier === "hard") parts.push(kindPart, fin);
   else if (tier === "expert") parts.push(fix, fin, marksPart);
   else parts.push(fin, diag, marksPart);
 
@@ -437,6 +449,7 @@ function build(rng, subtopic, tier) {
   exp.push(`Redo each line from the line above it: ${rights.map((v, k) => `Step ${k + 1} should be ${N(v)}${k === w ? "" : " (it is)"}`).join("; ")}.`);
   exp.push(`The first line that does not follow is **Step ${w + 1}**: it should be **${N(rights[w])}**, not ${N(shown[w])}. ${typeKey === "slip" ? "The method is right but the value is wrong, so it is an arithmetic slip." : `The student wrote "${descs[w]}" instead of "${T.steps[w].d}": ${TYPES[typeKey].toLowerCase()}.`}`);
   exp.push(`Carrying on correctly gives the right answer, **${N(T.truth)}**.`);
+  if (tier === "hard") exp.push(`Kind: the student wrote "${descs[w]}"${typeKey === "slip" ? `, the operation the step needed, so the operation is right and only the value is wrong.` : ` but the step needed "${T.steps[w].d}", so a **different operation** was used.`}`);
   if (tier === "expert") exp.push(`Marks: ${C.ft ? `follow-through gives every line its marks except Step ${w + 1}, and the final answer is wrong: ${sum(C.wts)} − ${C.wts[w]} = **${C.marks}** out of ${C.total}.` : `no follow-through: only the lines before Step ${w + 1} count, ${C.wts.slice(0, w).join(" + ") || "0"} = **${C.marks}** out of ${C.total}.`}`);
   if (tier === "expert-plus") {
     exp.push(`Diagnosis: **${TYPES[typeKey]}**, so the next step is "${NEXT[typeKey]}".`);
@@ -530,6 +543,8 @@ export function verify(question, answer) {
   // Error type: a slip keeps the stated operation; any other error changed it.
   const slip = p.descs[w] === p.rightDescs[w];
   if (slip !== (p.typeKey === "slip")) return false;
+  if (has("kind") && partStr(answer, "kind") !== (slip ? "Right operation, wrong value" : "A different operation")) return false;
+  if (has("kind") && parts.find((x) => x.id === "kind").choices.length !== 2) return false;
   if (has("diag")) {
     const want = `${TYPES[p.typeKey]} | ${NEXT[p.typeKey]}`;
     if (partStr(answer, "diag") !== want) return false;

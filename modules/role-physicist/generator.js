@@ -61,16 +61,26 @@ function genRamp(rng, tier) {
     const L = med ? rng.pick([2.5, 10, 22.5, 40, 62.5, 1.6, 3.6, 6.4, 14.4, 25.6, 32.4]) : rng.int(4, 24) / 2;
     const m = med ? rng.pick([0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 15, 20]) : rng.pick([0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8]);
     const obj = rng.pick(["block", "crate", "trolley", "sledge"]);
+    // Expert only (drawn after every existing draw): the ramp ends at a table edge h0 metres above the floor.
+    const edge = tier === "expert";
+    const h0 = edge ? rng.int(5, 20) / 5 : 0;
     const st = (rd) => {
       const a = rd("a", G * Math.sin(rad(th)));
+      if (edge) {
+        const v = rd("v", Math.sqrt(2 * a * L));
+        const vs = v * Math.sin(rad(th));
+        const tair = rd("tair", (-vs + Math.sqrt(vs * vs + 4 * (G / 2) * h0)) / G);
+        const dist = rd("dist", v * Math.cos(rad(th)) * tair);
+        return { a, v, tair, dist };
+      }
       const t = rd("t", Math.sqrt((2 * L) / a));
       const v = rd("v", a * t);
       const ke = rd("ke", 0.5 * m * v * v);
       return { a, t, v, ke };
     };
-    const dps = { a: 2, t: 2, v: 2, ke: 0 };
+    const dps = { a: 2, t: 2, v: 2, ke: 0, tair: 2, dist: 2 };
     const n = TIER_PARTS[tier];
-    const use = ["a", "t", "v", "ke"].slice(0, n);
+    const use = edge ? ["a", "v", "tair", "dist"] : ["a", "t", "v", "ke"].slice(0, n);
     const sub = Object.fromEntries(use.map((k) => [k, dps[k]]));
     if (!stableOk(st, sub)) continue;
     const r = st((k, v) => v);
@@ -80,15 +90,29 @@ function genRamp(rng, tier) {
       numPart("v", "Speed", "Speed at the bottom (m/s)", r.v, 2, "From rest, v = a × t (or v² = 2aL)."),
       numPart("ke", "Energy", "Kinetic energy at the bottom (J)", r.ke, 0, "KE = ½ m v². It also equals the potential energy lost, m g h, where h = L × sin(angle)."),
     ].slice(0, n);
-    const ex = [
+    if (edge) {
+      all.length = 0;
+      all.push(
+        numPart("a", "Acceleration", `Acceleration of the ${obj} down the ramp (m/s²)`, r.a, 2, "Only the part of gravity along the slope accelerates the block: a = g × sin(angle)."),
+        numPart("v", "Speed", "Speed at the bottom of the ramp (m/s)", r.v, 2, "From rest, v² = 2 a L."),
+        numPart("tair", "Fall time", `Time from leaving the table edge until it hits the floor (s)`, r.tair, 2, "It leaves moving downwards at v sin(angle), then speeds up under gravity: h₀ = (v sin angle) t + ½ g t². That is a quadratic in t; take the positive root."),
+        numPart("dist", "Landing distance", "Horizontal distance from the table edge to where it lands (m)", r.dist, 2, "The horizontal speed stays at v cos(angle) while it falls, so distance = horizontal speed × fall time."),
+      );
+    }
+    const ex = edge ? [
+      `**Acceleration:** g sin ${th}° = 10 × ${fmt(Math.sin(rad(th)), 4)} = **${fixed(r.a, 2)} m/s²**.`,
+      `**Speed:** v = √(2 a L) = √(2 × ${fixed(r.a, 2)} × ${L}) = **${fixed(r.v, 2)} m/s**.`,
+      `**Fall time:** ${h0} = ${fixed(r.v * Math.sin(rad(th)), 2)} t + 5 t², so t = **${fixed(r.tair, 2)} s**.`,
+      `**Landing distance:** ${fixed(r.v, 2)} × cos ${th}° × ${fixed(r.tair, 2)} = **${fixed(r.dist, 2)} m**.`,
+    ].join("\n\n") : [
       `**Acceleration:** g sin ${th}° = 10 × ${fmt(Math.sin(rad(th)), 4)} = **${fixed(r.a, 2)} m/s²**.`,
       `**Time:** L = ½ a t², so t = √(2L ÷ a) = √(${fmt(2 * L, 2)} ÷ ${fixed(r.a, 2)}) = **${fixed(r.t, 2)} s**.`,
       `**Speed:** v = a t = ${fixed(r.a, 2)} × ${fixed(r.t, 2)} = **${fixed(r.v, 2)} m/s**.`,
       `**Energy:** ½ × ${m} × ${fixed(r.v, 2)}² = **${fixed(r.ke, 0)} J**. Check: m g L sin ${th}° = ${m} × 10 × ${L} × ${fmt(Math.sin(rad(th)), 4)} gives the same.`,
     ].slice(0, n).join("\n\n");
     return finish(
-      `You are testing a ramp. A **${m} kg** ${obj} is released from rest at the top of a smooth (frictionless) ramp that makes **${th}°** with the horizontal. The ramp is **${L} m** long. Take g = 10 m/s².`,
-      all, ex, "ph-ramp", { th, L, m, n }, [["_angle", th], ["_len", L], ["_mass", m]],
+      `You are testing a ramp. A **${m} kg** ${obj} is released from rest at the top of a smooth (frictionless) ramp that makes **${th}°** with the horizontal. The ramp is **${L} m** long. Take g = 10 m/s².${edge ? ` The bottom of the ramp is the edge of a table **${h0} m** above the floor: the ${obj} leaves it at the speed it has at the bottom, travelling **${th}° below the horizontal**, and falls to the floor. Ignore air resistance.` : ""}`,
+      all, ex, "ph-ramp", { th, L, m, n, ...(edge ? { h0 } : {}) }, [["_angle", th], ["_len", L], ["_mass", m]].concat(edge ? [["_edge", h0]] : []),
       ["Resolve gravity along the slope first, then use the equations of motion from rest.", "Round each answer as asked; using a rounded earlier answer gives the same later answer."],
     );
   }
@@ -103,7 +127,17 @@ function genProjectile(rng, tier) {
     const u = med ? rng.pick([10, 20, 30, 40, 50, 60, 24, 36, 44]) : rng.int(12, 40);
     const ball = rng.pick(["ball", "stone", "football", "rock"]);
     const wall = tier === "expert-plus";
+    // Expert only (drawn after every existing draw): launched from a cliff h0 metres above the ground.
+    const cliff = tier === "expert";
+    const h0 = cliff ? rng.int(5, 30) : 0;
     const st = (rd) => {
+      if (cliff) {
+        const vy = rd("vy", u * Math.sin(rad(th)));
+        const H = rd("H", h0 + (vy * vy) / (2 * G));
+        const T = rd("T", (vy + Math.sqrt(vy * vy + 2 * G * h0)) / G);
+        const R = rd("R", u * Math.cos(rad(th)) * T);
+        return { vy, H, T, R };
+      }
       const vy = rd("vy", u * Math.sin(rad(th)));
       const T = rd("T", (2 * vy) / G);
       const R = rd("R", u * Math.cos(rad(th)) * T);
@@ -111,7 +145,7 @@ function genProjectile(rng, tier) {
       return { vy, T, R, H };
     };
     const n = TIER_PARTS[tier];
-    const use = wall ? ["vy", "T", "R"] : ["vy", "T", "R", "H"].slice(0, n);
+    const use = wall ? ["vy", "T", "R"] : cliff ? ["vy", "H", "T", "R"] : ["vy", "T", "R", "H"].slice(0, n);
     const dps = { vy: 2, T: 2, R: 1, H: 2 };
     const sub = Object.fromEntries(use.map((k) => [k, dps[k]]));
     if (!stableOk(st, sub)) continue;
@@ -132,8 +166,21 @@ function genProjectile(rng, tier) {
     ];
     if (wall) all.push(yesNo("clears", "Clears wall?", `Does the ${ball} clear the ${h} m wall ${d} m away?`, clears, "Find the time to reach the wall (distance ÷ horizontal speed), then the height at that moment, and compare it with the wall."));
     else all.push(numPart("H", "Max height", "Maximum height reached (m)", r.H, 2, "At the top the vertical speed is zero: H = vy² ÷ (2g)."));
-    const parts = all.slice(0, n);
-    const ex = [
+    let parts = all.slice(0, n);
+    if (cliff) {
+      parts = [
+        all[0],
+        numPart("H", "Max height", "Maximum height reached above the ground (m)", r.H, 2, "It rises vy² ÷ (2g) above the cliff top; add the height of the cliff."),
+        numPart("T", "Flight time", "Time from launch until it hits the ground (s)", r.T, 2, "Take the cliff top as height h₀: solve h₀ + vy t − ½ g t² = 0 for the positive t."),
+        numPart("R", "Range", "Horizontal distance from the cliff to the landing point (m)", r.R, 1, "The horizontal speed stays at u × cos(angle) for the whole flight, so range = horizontal speed × flight time."),
+      ];
+    }
+    const ex = cliff ? [
+      `**Vertical speed:** ${u} × sin ${th}° = **${fixed(r.vy, 2)} m/s**.`,
+      `**Maximum height:** ${h0} + ${fixed(r.vy, 2)}² ÷ 20 = **${fixed(r.H, 2)} m**.`,
+      `**Flight time:** ${h0} + ${fixed(r.vy, 2)} t − 5 t² = 0, so t = **${fixed(r.T, 2)} s**.`,
+      `**Range:** ${u} × cos ${th}° × ${fixed(r.T, 2)} = **${fixed(r.R, 1)} m**.`,
+    ] : [
       `**Vertical speed:** ${u} × sin ${th}° = **${fixed(r.vy, 2)} m/s**.`,
       `**Flight time:** 2 × ${fixed(r.vy, 2)} ÷ 10 = **${fixed(r.T, 2)} s**.`,
       `**Range:** ${u} × cos ${th}° × ${fixed(r.T, 2)} = **${fixed(r.R, 1)} m**.`,
@@ -142,10 +189,10 @@ function genProjectile(rng, tier) {
       const tw = d / (u * Math.cos(rad(th)));
       const y = u * Math.sin(rad(th)) * tw - 0.5 * G * tw * tw;
       ex.push(`**The wall:** it reaches ${d} m after ${d} ÷ (${u} cos ${th}°) = ${fmt(tw, 3)} s, where its height is vy t − ½ g t² = ${fmt(y, 2)} m. That is ${clears ? "above" : "below"} ${h} m, so **${clears ? "Yes" : "No"}**.`);
-    } else ex.push(`**Maximum height:** ${fixed(r.vy, 2)}² ÷ 20 = **${fixed(r.H, 2)} m**.`);
+    } else if (!cliff) ex.push(`**Maximum height:** ${fixed(r.vy, 2)}² ÷ 20 = **${fixed(r.H, 2)} m**.`);
     return finish(
-      `A ${ball} is launched from level ground at **${u} m/s**, **${th}°** above the horizontal. Ignore air resistance and take g = 10 m/s².${wall ? ` A wall **${h} m** high stands **${d} m** away along the line of flight.` : ""}`,
-      parts, ex.slice(0, n).join("\n\n"), "ph-proj", { th, u, d, h, n, wall }, [["_speed", u], ["_angle", th]].concat(wall ? [["_dist", d], ["_wallh", h]] : []),
+      `A ${ball} is launched ${cliff ? `from the top of a cliff **${h0} m** above level ground` : "from level ground"} at **${u} m/s**, **${th}°** above the horizontal. Ignore air resistance and take g = 10 m/s².${cliff ? ` It lands on the ground below.` : ""}${wall ? ` A wall **${h} m** high stands **${d} m** away along the line of flight.` : ""}`,
+      parts, ex.slice(0, n).join("\n\n"), "ph-proj", { th, u, d, h, n, wall, ...(cliff ? { h0 } : {}) }, [["_speed", u], ["_angle", th]].concat(wall ? [["_dist", d], ["_wallh", h]] : []).concat(cliff ? [["_cliff", h0]] : []),
       ["Split the launch velocity into horizontal and vertical parts; each is a separate, simple motion.", "The horizontal speed is constant; the vertical motion has acceleration g downwards."],
     );
   }
@@ -812,7 +859,21 @@ const ALT = {
   "ph-ramp": (p) => {
     const h = p.L * Math.sin(rad(p.th)); // energy route
     const v = Math.sqrt(2 * G * h);
-    return { a: (v * v) / (2 * p.L), t: (2 * p.L) / v, v, ke: p.m * G * h };
+    const out = { a: (v * v) / (2 * p.L), t: (2 * p.L) / v, v, ke: p.m * G * h };
+    if (p.h0) {
+      // Time-step simulation of the fall from the table edge (dt = 1e-4).
+      const vx = v * Math.cos(rad(p.th));
+      let vy = v * Math.sin(rad(p.th)), y = p.h0, x = 0, t = 0;
+      const dt = 1e-4;
+      while (y > 0) {
+        const y0 = y;
+        y -= vy * dt + 0.5 * G * dt * dt; vy += G * dt;
+        if (y > 0) { x += vx * dt; t += dt; } else { const f = y0 / (y0 - y); x += vx * dt * f; t += dt * f; }
+      }
+      out.tair = t;
+      out.dist = x;
+    }
+    return out;
   },
   "ph-proj": (p) => {
     const ux = p.u * Math.cos(rad(p.th));
@@ -821,6 +882,20 @@ const ALT = {
     if (p.wall) {
       const y = p.d * Math.tan(rad(p.th)) - (G * p.d * p.d) / (2 * ux * ux);
       out.clears = YN(y > p.h);
+    }
+    if (p.h0) {
+      // Cliff launch: step the flight until it is back at ground level (dt = 1e-4).
+      let y = p.h0, vy = uy, t = 0, top = p.h0;
+      const dt = 1e-4;
+      while (y > 0) {
+        const y0 = y;
+        y += vy * dt - 0.5 * G * dt * dt; vy -= G * dt;
+        if (y > 0) t += dt; else t += dt * (y0 / (y0 - y));
+        if (y > top) top = y;
+      }
+      out.T = t;
+      out.R = ux * t;
+      out.H = top;
     }
     return out;
   },

@@ -35,3 +35,5 @@ From two known pairs, subtract the equations: a·(x1 − x2) ≡ (y1 − y2) mod
 Rate = count ÷ minutes. A mean is the total divided by the number of buckets. A share is part ÷ total × 100.
 
 For a flag byte, turn each hex digit into four bits and read bit 0 from the right. The risk score is the sum of the weights of the set bits. A rule that changes a limit based on the score is applied first, and then the observed count is compared with the limit times the window.
+
+Some rules lock on either of two conditions joined by "or" (the mean is too high, or any two neighbouring minutes together are too high). Check each condition on its own; either one is enough. For the burst test, add each pair of neighbouring minutes and keep the largest.

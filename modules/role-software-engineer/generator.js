@@ -718,6 +718,10 @@ function genApiTier(rng, tier) {
     const B = rng.int(30, 120) * 4;
     const R = rng.pick([50, 100, 200, 250, 500, 1000]);
     const idxChoices = rng.shuffle(ORDERS.slice());
+    // Expert only (drawn after every existing draw): rows come back in pages, each with its own latency.
+    const expertT = tier === "expert";
+    const P = expertT ? rng.pick([60, 75, 120, 150, 180, 220, 350]) : 0; // not divisors of the (multiple-of-1000) row counts, so the last page is part-full
+    const lat = expertT ? rng.pick([20, 40, 80]) : 0;
     const match = rows.filter((r) => (sOp === "=" ? r.status === sVal : r.status !== sVal) && cmpNum(r.total, nOp, T));
     const c = match.length;
     if (c < 1 || c > 7) continue;
@@ -727,6 +731,9 @@ function genApiTier(rng, tier) {
     const prodRows = c * m;
     const secs = (prodRows * B * 8) / (R * 1e6);
     if (nearTie2(secs) || secs < 0.05) continue;
+    const pages = expertT ? Math.ceil(prodRows / P) : 0;
+    const total = expertT ? secs + (pages * lat) / 1000 : 0;
+    if (expertT && (Math.abs(prodRows / P - Math.round(prodRows / P)) < 0.02 || nearTie2(total) || Math.abs(((total * 100) % 1) - 0.5) < 0.05)) continue;
     const sql = `SELECT * FROM orders\nWHERE status ${sOp} '${sVal}' AND total ${nOp} ${T};`;
     const cols = ["id", "customer", "status", "total"];
     const hard = tier === "hard";
@@ -734,32 +741,41 @@ function genApiTier(rng, tier) {
       `You own the \`GET /orders\` endpoint of a shop's API, and it has become slow. Here is a sample of the \`orders\` table:\n\n` +
       `${mdTable("orders", cols, rows)}\n\nThe endpoint runs this query:\n\n\`\`\`sql\n${sql}\n\`\`\`\n\n` +
       `In production the table has **${commas(N)}** rows, and the same share of them match as in the sample. Each returned row is sent to the app as a JSON object of **${B} bytes**, over a **${R} Mbps** link (${MBPS}). Text matches exactly, including capitals.` +
-      (hard ? ` The endpoint also ${look.what}.` : "");
+      (hard ? ` The endpoint also ${look.what}.` : "") +
+      (expertT ? ` The app fetches the matching rows in pages of **${P} rows**; each page is a separate request that adds **${lat} ms** of latency on top of the transfer time (headers are ignored).` : "");
     const parts = [
       numPart("rows", "SQL", "How many rows does the query return on this sample?", c, 0,
         `Split the WHERE into its two tests (status ${sOp} '${sVal}', total ${nOp} ${T}) and tick each row that passes both. Watch whether the number test includes ${T} itself.`),
-      hard
+      expertT
+        ? numPart("pages", "Paging", `How many page requests does it take to fetch all the matching production rows? (a whole number, rounding up)`, pages, 0,
+          `Scale up your SQL answer by ${commas(N)} ÷ 8 to get the production rows, divide by the rows per page, and round up: a part-full page is still a request.`)
+        : hard
         ? choicePart("index", "Indexes", `With a B-tree index on \`${look.col}\`, how does the work for that second task grow with n rows?`, look.ans[1], idxChoices,
           "A B-tree keeps keys sorted in a balanced tree: one root-to-leaf path is about log n steps, and its leaves can be read in order.")
         : numPart("probes", "Algorithms", `An index on \`id\` finds a key like a binary search over the ${commas(N)} sorted keys. In the worst case, how many keys does it compare against (one per halving step; a whole number)?`, probes, 0,
           "Each comparison halves the keys still in play, and the search ends when one is left. The worst case is ⌊log₂ n⌋ + 1 comparisons, and log₂ n = ln(n) ÷ ln(2)."),
-      numPart("transfer", "Networking", `How many seconds does it take to send all the matching production rows? Ignore latency and headers.${ROUND2}`, secs, 2,
-        `Scale up your SQL answer by ${commas(N)} ÷ 8. Then bytes × 8 gives bits, and bits ÷ (\`_mbps\` × 1,000,000) gives seconds.`),
+      expertT
+        ? numPart("total", "Networking", `How many seconds does it take to fetch all the matching production rows, counting the transfer time plus the latency of every page request?${ROUND2}`, total, 2,
+          `Transfer time = bytes × 8 ÷ (\`_mbps\` × 1,000,000). Add the pages × latency, after converting milliseconds to seconds.`)
+        : numPart("transfer", "Networking", `How many seconds does it take to send all the matching production rows? Ignore latency and headers.${ROUND2}`, secs, 2,
+          `Scale up your SQL answer by ${commas(N)} ÷ 8. Then bytes × 8 gives bits, and bits ÷ (\`_mbps\` × 1,000,000) gives seconds.`),
     ];
     const pass = match.map((r) => `${r.id} (${r.status}, ${r.total})`).join("; ");
     const explanation =
       `**SQL.** A row must pass both tests: status ${sOp} '${sVal}' and total ${nOp} ${T}. Passing rows: ${pass}. So the query returns **${c}** rows.\n\n` +
-      (hard ? `**Indexes.** ${look.why} With the index: **${look.ans[1]}**.\n\n`
+      (expertT ? `**Paging.** ${commas(prodRows)} ÷ ${P} = ${(Math.round((prodRows / P) * 100) / 100)}, rounded up to **${pages}** requests.\n\n`
+        : hard ? `**Indexes.** ${look.why} With the index: **${look.ans[1]}**.\n\n`
         : `**Algorithms.** 2^${probes - 1} = ${commas(2 ** (probes - 1))} ≤ ${commas(N)} < 2^${probes} = ${commas(2 ** probes)}, so the worst case is **${probes}** comparisons.\n\n`) +
       `**Networking.** ${c} of 8 rows match, so production returns ${c} × ${commas(N)} ÷ 8 = ${commas(prodRows)} rows.\n\n` +
       [row("_n", N), row("_row_bytes", B), row("_mbps", R),
         step("_rows", `${c} * _n / 8`, commas(prodRows)),
         step("_bits", "_rows * _row_bytes * 8", commas(prodRows * B * 8)),
-        step("_secs", "_bits / (_mbps * 1e6)", `${num(secs)}, which rounds to **${f2(secs)} s**`)].join("\n");
+        step("_secs", "_bits / (_mbps * 1e6)", expertT ? `${num(secs)} s of transfer` : `${num(secs)}, which rounds to **${f2(secs)} s**`),
+        ...(expertT ? [row("_page_ms", lat), step("_total", "_secs + " + pages + " * _page_ms / 1000", `${num(total)}, which rounds to **${f2(total)} s**`)] : [])].join("\n");
     return {
       prompt, answerType: "multi", parts, explanation,
-      given: given([["_n", N], ["_row_bytes", B], ["_mbps", R]]),
-      params: { kind: "api-t", tier, sql, rows: rows.map((r) => ({ ...r })), look: look.key, N, B, R },
+      given: given([["_n", N], ["_row_bytes", B], ["_mbps", R]].concat(expertT ? [["_page_ms", lat]] : [])),
+      params: { kind: "api-t", tier, sql, rows: rows.map((r) => ({ ...r })), look: look.key, N, B, R, ...(expertT ? { P, lat } : {}) },
     };
   }
   throw new Error("api-endpoint: no draw");
@@ -811,6 +827,7 @@ function genLedgerTier(rng, tier, lang) {
     for (let i = 0; i < 8; i++) rows.push({ id: base + i + 1, account: rng.pick(accts), kind: rng.pick(KINDS), amountC: rng.int(150, 25000) });
     const bp = rng.pick([140, 175, 190, 215, 250, 290, 320]);
     const fixedC = expert ? 0 : rng.pick([10, 15, 20, 25, 30]);
+    const minC = expert ? rng.pick([100, 150, 200]) : 0; // Expert: a per-payment minimum fee instead of a fixed one
     const okId = rng.pick(GOOD_FIXES);
     const wrongPool = rng.shuffle(Object.keys(FIXES).filter((k) => !GOOD_FIXES.includes(k)));
     const order = rng.shuffle([0, 1, 2]);
@@ -829,36 +846,41 @@ function genLedgerTier(rng, tier, lang) {
     const wrongIds = wrongPool.filter((k) => FIXES[k].run(amounts, t) !== trueC).slice(0, 2);
     if (wrongIds.length < 2) continue;
     const choiceIds = order.map((i) => [okId, ...wrongIds][i]);
-    const feeC = match.reduce((s, r) => s + Math.round((r.amountC * bp) / 10000) + fixedC, 0);
+    const feeOf = (r) => Math.max(Math.round((r.amountC * bp) / 10000), minC) + fixedC;
+    if (expert) {
+      const hits = match.filter((r) => Math.round((r.amountC * bp) / 10000) < minC).length;
+      if (hits < 1 || hits === match.length) continue; // the minimum must bite on some payments, not all
+    }
+    const feeC = match.reduce((s, r) => s + feeOf(r), 0);
     const shown = rows.map((r) => ({ id: r.id, account: r.account, kind: r.kind, amount: dec(r.amountC) }));
     const sql = `SELECT SUM(amount) FROM payments\nWHERE account = '${acct}' AND kind = 'card';`;
     const code = floatSnippet(lang, match.map((r) => dec(r.amountC)));
     const pct = num(bp / 100);
-    const feeRule = fixedC ? `**${pct}% + ${usd(fixedC)}**` : `**${pct}%**`;
+    const feeRule = fixedC ? `**${pct}% + ${usd(fixedC)}**` : expert ? `**${pct}%, but never less than ${usd(minC)}**` : `**${pct}%**`;
     const parts = [
       numPart("total", "SQL", `What does the query return, in dollars?${ROUND2}`, trueC / 100, 2,
         `Keep only rows where account is '${acct}' and kind is 'card', then add their amounts. Add in cents if you can.`),
       numPart("fees", "Fees", `What are the total processor fees on those payments, in dollars?${ROUND2}`, feeC / 100, 2,
-        `Work out each payment's fee on its own: amount × ${pct} ÷ 100, rounded to the cent${fixedC ? `, plus ${usd(fixedC)}` : ""}. Then add the fees up.`),
+        `Work out each payment's fee on its own: amount × ${pct} ÷ 100, rounded to the cent${fixedC ? `, plus ${usd(fixedC)}` : ""}${expert ? `, then raised to ${usd(minC)} if it comes out lower` : ""}. Then add the fees up.`),
       numPart("cents", "Floats", "What whole number does the old code store in `cents`?", cents, 0,
         `Compare the stated \`total\` with your SQL answer: is it a hair above or below? Multiplying by 100 keeps that tiny error, and \`${cut}\` cuts towards zero rather than rounding.`),
     ];
-    if (expert) parts.push(choicePart("fix", "Fix", "Which replacement for the line that sets `cents` gives the exact total in cents for these amounts?", fixTick(okId, lang), choiceIds.map((k) => fixTick(k, lang)),
+    if (false) parts.push(choicePart("fix", "Fix", "Which replacement for the line that sets `cents` gives the exact total in cents for these amounts?", fixTick(okId, lang), choiceIds.map((k) => fixTick(k, lang)),
       "Truncating is the bug. A correct line rounds to the nearest cent somewhere, and works in cents, not dollars or tenths."));
     const lines = match.map((r) => {
       const raw = (r.amountC * bp) / 10000;
-      return `- ${usd(r.amountC)}: ${dec(r.amountC)} × ${pct}% = ${num(raw / 100)} → ${usd(Math.round(raw))}${fixedC ? `, + ${usd(fixedC)} = ${usd(Math.round(raw) + fixedC)}` : ""}`;
+      return `- ${usd(r.amountC)}: ${dec(r.amountC)} × ${pct}% = ${num(raw / 100)} → ${usd(Math.round(raw))}${fixedC ? `, + ${usd(fixedC)} = ${usd(Math.round(raw) + fixedC)}` : ""}${expert ? (Math.round(raw) < minC ? `, below the minimum, so ${usd(minC)}` : `, above the minimum, so ${usd(Math.round(raw))}`) : ""}`;
     });
     const explanation =
       `**SQL.** Rows for ${acct} with kind 'card': ${match.map((r) => usd(r.amountC)).join(" + ")} = **${usd(trueC)}** (${commas(trueC)} cents).\n\n` +
       `**Fees.** Each fee is rounded on its own, then added:\n\n${lines.join("\n")}\n\nTotal fees: **${usd(feeC)}**.\n\n` +
       `**Floats.** The running total is ${String(t)}, a hair ${t < clean ? "below" : "above"} ${dec(trueC)}. × 100 gives about ${num(t * 100)}, and \`${cut}\` cuts off the fraction: **${commas(cents)}**${cents === trueC ? " (right this time, but only by luck)" : `, one cent short of ${commas(trueC)}`}.` +
-      (expert ? `\n\n**Fix.** ${fixTick(okId, lang)} ${FIXES[okId].why}, so it gives ${commas(trueC)}. ${wrongIds.map((k) => `${fixTick(k, lang)} gives ${commas(FIXES[k].run(amounts, t))}`).join("; ")}.` : "");
+      "";
     return {
       prompt: `You're on the payments team. Finance wants the card total for account **${acct}** checked against the bank. A sample of the \`payments\` table:\n\n${mdTable("payments", ["id", "account", "kind", "amount"], shown)}\n\nThe report runs:\n\n\`\`\`sql\n${sql}\n\`\`\`\n\nThe card processor charges ${feeRule} per card payment, and each payment's fee is rounded to the nearest cent (halves round up).\n\nThe old report code, in ${langTitle(lang)} (${castNote(lang)}; \`amounts\` holds the matched payments, in table order). After the loop, \`total\` is the double-precision number whose shortest decimal form is **${String(t)}**:\n\n\`\`\`${fence(lang)}\n${code}\n\`\`\``,
       answerType: "multi", parts, explanation,
-      given: given(fixedC ? [["_fee_pct", bp / 100], ["_fixed_fee", fixedC / 100]] : [["_fee_pct", bp / 100]]),
-      params: { kind: "ledger-t", tier, sql, rows: shown.map((r) => ({ ...r })), bp, fixedC, printed: String(t), choiceIds: expert ? choiceIds : [], lang },
+      given: given(fixedC ? [["_fee_pct", bp / 100], ["_fixed_fee", fixedC / 100]] : expert ? [["_fee_pct", bp / 100], ["_min_fee", minC / 100]] : [["_fee_pct", bp / 100]]),
+      params: { kind: "ledger-t", tier, sql, rows: shown.map((r) => ({ ...r })), bp, fixedC, ...(expert ? { minC } : {}), printed: String(t), choiceIds: [], lang },
     };
   }
   throw new Error("ledger-check: no draw");
@@ -914,14 +936,24 @@ function genLoopTier(rng, tier, lang) {
     const rec = rng.pick(RECS);
     const R = rng.pick([20, 50, 100, 200, 500, 1000]);
     const timeChoices = rng.shuffle(BIG_O4.slice());
+    // Expert only (drawn after every existing draw, R stays drawn but is no longer used): a memory cap in whole MB.
+    const capShare = tier === "expert" ? rng.int(3, 17) / 20 : 0;
     const recBytes = (rec.bits[0] + rec.bits[1]) / 8;
     const mb = (L.recs(N) * recBytes) / 1e6;
     const secs = (mb * 8) / R;
     if (tier !== "medium" && (nearTie2(mb) || round2(mb) < 0.05)) continue;
-    if (tier === "expert" && (nearTie2(secs) || round2(secs) < 0.05 || f2((round2(mb) * 8) / R) !== f2(secs) || nearTie2((round2(mb) * 8) / R))) continue;
+    let capMB = 0, maxn = 0;
+    if (tier === "expert") {
+      capMB = Math.max(2, Math.round(mb * capShare));
+      const fits = (n) => L.recs(n) * recBytes <= capMB * 1e6;
+      let lo = 1, hi = N;
+      while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (fits(mid)) lo = mid; else hi = mid - 1; }
+      maxn = lo;
+      if (!fits(1) || maxn < 3 || maxn >= N || L.recs(maxn + 1) * recBytes <= capMB * 1e6) continue; // integer arithmetic: maxn + 1 must really not fit
+    }
     const hot = L.hot(small);
     const snip = loopSnippet(L.key, 0, lang);
-    const extra = tier === "medium" ? "" : ` In production **n = ${commas(N)}**. For sizing, count each pair as **${rec.desc}** (no other overhead; 1 MB = 1,000,000 bytes)${tier === "expert" ? `, then uploads those bytes over a **${R} Mbps** link (${MBPS})` : ""}.`;
+    const extra = tier === "medium" ? "" : ` In production **n = ${commas(N)}**. For sizing, count each pair as **${rec.desc}** (no other overhead; 1 MB = 1,000,000 bytes).${tier === "expert" ? ` The job may use at most **${capMB} MB** for these pairs.` : ""}`;
     const prompt = `${loopIntro(job, snip, lang)}${extra ? `\n\n${extra.trim()}` : ""}`;
     const parts = [
       numPart("runs", "Trace", `How many times does line ${snip.hotLine} run when n = ${small}?`, hot, 0,
@@ -931,8 +963,8 @@ function genLoopTier(rng, tier, lang) {
     ];
     if (tier !== "medium") parts.push(numPart("size", "Data size", `How many megabytes do the pairs built by \`${snip.fn}\` take in production?${ROUND2}`, mb, 2,
       "Bytes per pair = total bits ÷ 8. Count the pairs for the production n with the same rule you used in your trace, multiply, then divide by 1,000,000."));
-    if (tier === "expert") parts.push(numPart("upload", "Networking", `How many seconds does the upload take? Use your size answer and ignore protocol overhead.${ROUND2}`, secs, 2,
-      "Megabytes × 8 gives megabits; divide by the link speed in Mbps to get seconds."));
+    if (tier === "expert") parts.push(numPart("maxn", "Capacity", `What is the largest n whose pairs still fit within ${capMB} MB? (a whole number)`, maxn, 0,
+      `Work out how many pairs ${capMB} MB can hold (cap in bytes ÷ bytes per pair), then find the largest n whose pair count, by the same rule as your trace, is no more than that.`));
     const recExpr = L.key === "square" ? "_n * _n" : L.key === "triangle" ? "_n * (_n - 1) / 2" : L.key === "three" ? "3 * _n" : L.key === "evens" ? "ceil(_n / 2)" : "_n";
     const smallHow = L.key === "triangle" ? `${Array.from({ length: small }, (_, i) => small - 1 - i).join(" + ")} = ${hot}`
       : L.key === "doubling" ? `j goes 1 → 2 → … until it reaches ${small}: ${Math.ceil(Math.log2(small))} doublings, × ${small} values of i = ${hot}`
@@ -941,15 +973,15 @@ function genLoopTier(rng, tier, lang) {
     let explanation = `**Trace.** For n = ${small}: ${smallHow}, so line ${snip.hotLine} runs **${hot}** times.\n\n**Big-O.** ${L.why} Time grows like **${L.time}**.`;
     if (tier !== "medium") {
       explanation += `\n\n**Data size.** One pair is ${rec.bits[0]} + ${rec.bits[1]} = ${rec.bits[0] + rec.bits[1]} bits = ${recBytes} bytes.\n\n` +
-        [row("_n", N), row("_pair_bytes", recBytes), ...(tier === "expert" ? [row("_mbps", R)] : []),
+        [row("_n", N), row("_pair_bytes", recBytes),
           step("_pairs", recExpr, commas(L.recs(N))),
-          step("_mb", "_pairs * _pair_bytes / 1e6", `${num(mb)} → **${f2(mb)} MB**`),
-          ...(tier === "expert" ? [step("_secs", "_mb * 8 / _mbps", `${num(secs)}, which rounds to **${f2(secs)} s**`)] : [])].join("\n");
+          step("_mb", "_pairs * _pair_bytes / 1e6", `${num(mb)} → **${f2(mb)} MB**`)].join("\n");
+      if (tier === "expert") explanation += `\n\n**Capacity.** ${capMB} MB = ${commas(capMB * 1e6)} bytes, which holds ${commas(Math.floor((capMB * 1e6) / recBytes))} pairs of ${recBytes} bytes. The pair count for n = ${commas(maxn)} is ${commas(L.recs(maxn))} (fits) and for n = ${commas(maxn + 1)} it is ${commas(L.recs(maxn + 1))} (too many), so the largest n is **${commas(maxn)}**.`;
     }
     return {
       prompt, answerType: "multi", parts, explanation,
-      given: given(tier === "medium" ? [["_n", small]] : tier === "hard" ? [["_n", N]] : [["_n", N], ["_mbps", R]]),
-      params: { kind: "loop-t", tier, loop: L.key, small, N, bits: rec.bits.slice(), R, lang, hotLine: snip.hotLine },
+      given: given(tier === "medium" ? [["_n", small]] : tier === "hard" ? [["_n", N]] : [["_n", N], ["_cap_mb", capMB]]),
+      params: { kind: "loop-t", tier, loop: L.key, small, N, bits: rec.bits.slice(), R, ...(tier === "expert" ? { capMB } : {}), lang, hotLine: snip.hotLine },
     };
   }
   throw new Error("hot-loop: no draw");
@@ -970,9 +1002,11 @@ function genFxTier(rng, tier) {
     const N = rng.int(150, 5000);
     const conc = rng.pick([4, 8, 10, 16, 25, 32, 50]);
     const ms = rng.int(8, 60) * 10;
+    // Expert only (drawn after every existing draw): the euro amount a payee should receive, for the "send" part.
+    const targetE = tier === "expert" ? rng.int(100, 6000) : 0;
     const pctX = amountC * bp;
     const pctRem = pctX % 10000;
-    if (Math.abs(pctRem - 5000) <= 1) continue;
+    if (Math.abs(pctRem - 5000) <= (tier === "expert" ? 60 : 1)) continue;
     const pctC = Math.floor(pctX / 10000) + (pctRem > 5000 ? 1 : 0);
     const feeC = Math.max(minC, pctC);
     const x = (amountC - feeC) * rate;
@@ -988,6 +1022,19 @@ function genFxTier(rng, tier) {
     const settle = cur;
     const batches = Math.ceil(N / conc);
     const secs = (batches * ms) / 1000;
+    // Smallest payment (in cents) whose converted amount reaches the target: fee first, then convert, round down.
+    const outOf = (aC) => {
+      const px = aC * bp, rm = px % 10000;
+      const pc = Math.floor(px / 10000) + (rm >= 5000 ? 1 : 0);
+      return Math.floor(((aC - Math.max(minC, pc)) * rate) / 10000);
+    };
+    let sendC = 0;
+    if (tier === "expert") {
+      sendC = Math.max(minC + 1, Math.floor((targetE * 100 * 10000) / rate));
+      while (outOf(sendC) < targetE * 100) sendC++;
+      while (sendC > 1 && outOf(sendC - 1) >= targetE * 100) sendC--;
+      if (outOf(sendC) < targetE * 100 || outOf(sendC - 1) >= targetE * 100 || sendC > 10000000) continue;
+    }
     const pct = num(bp / 100);
     const rateTxt = (rate / 10000).toFixed(4);
     const lines = [
@@ -995,7 +1042,7 @@ function genFxTier(rng, tier) {
       `- Rate: **$1 = €${rateTxt}** (a made-up rate). The converted amount is **rounded down** to the whole euro cent.`,
     ];
     if (!medium) lines.push(`- Timing: the payment was submitted on **${WEEKDAYS[sub.w]} ${fmtDay(sub)}**. ${tier === "expert" ? "A payment submitted on a weekend starts on the next business day. " : ""}Funds arrive **${k} business day${k > 1 ? "s" : ""}** after the ${tier === "expert" ? "start" : "submission"} day (T+${k}). Business days are Monday to Friday; ignore public holidays.`);
-    if (tier === "expert") lines.push(`- Batch: tonight the service sends **${commas(N)}** payouts to the bank's API, **${conc}** requests at a time. Each group takes **${ms} ms**, and the next group starts when it ends.`);
+    
     const parts = [
       numPart("fee", "Fee", `What is the fee, in dollars?${ROUND2}`, feeC / 100, 2,
         minC ? `Work out ${pct}% of the amount and round it to the cent, then compare it with the minimum fee: the fee is the larger of the two.` : `Work out ${pct}% of the amount (amount × ${pct} ÷ 100) and round it to the cent.`),
@@ -1004,11 +1051,11 @@ function genFxTier(rng, tier) {
     ];
     if (!medium) parts.push({ id: "arrives", label: "Settlement", ask: "On what date do the funds arrive?", answerType: "date", precision: "day", answer: fmtDay(settle),
       hint: tier === "expert" ? "First find the start day: the same day if it is a weekday, otherwise the next Monday. Then count forward that many weekdays, skipping Saturdays and Sundays." : "Count forward that many weekdays from the submission day, skipping Saturdays and Sundays." });
-    if (tier === "expert") parts.push(numPart("batch", "Throughput", "How many seconds does tonight's batch take? Ignore everything but the request time. Round to 2 decimal places.", secs, 2,
-      `Groups needed = ${commas(N)} ÷ ${conc}, rounded **up** (a part-full last group still takes a full ${ms} ms). Multiply by the time per group and convert ms to seconds.`));
+    if (tier === "expert") parts.push(numPart("send", "Working back", `Another customer wants the payee to receive at least **${eur(targetE * 100)}**. What is the smallest dollar amount, to the cent, that customer must pay (same fee rule and rate)?${ROUND2}`, sendC / 100, 2,
+      "Work backwards: the euros come from the dollars left after the fee, so find the smallest amount whose result, after the fee and conversion rounded down, reaches the target. Check that one cent less is not enough."));
     const g = [["_amount", amountC / 100], ["_fee_pct", bp / 100], ["_rate", rate / 10000]];
     if (minC) g.push(["_min_fee", minC / 100]);
-    if (tier === "expert") g.push(["_payouts", N], ["_concurrency", conc], ["_group_ms", ms]);
+    if (tier === "expert") g.push(["_target_eur", targetE]);
     let explanation =
       `**Fee.** ${pct}% of ${usd(amountC)} = ${num(pctX / 1e6)}, which rounds to ${usd(pctC)}. ` +
       (minC ? `${pctC >= minC ? "That is at least" : "That is below"} the ${usd(minC)} minimum, so the fee is **${usd(feeC)}**.` : `So the fee is **${usd(feeC)}**.`) + "\n\n" +
@@ -1017,11 +1064,11 @@ function genFxTier(rng, tier) {
         step("_eur", "_net * _rate", `${num((amountC - feeC) * rate / 1e6)}`),
         step("_received", "floor(_eur * 100) / 100", `**${eur(outC)}**`)].join("\n");
     if (!medium) explanation += `\n\n**Settlement.** ${tier === "expert" && !isBizDay(day0.w) ? `It was submitted on a weekend, so it starts on ${WEEKDAYS[start.w]} ${fmtDay(start)}. ` : ""}Counting ${k} business day${k > 1 ? "s" : ""} forward from ${WEEKDAYS[start.w]} ${fmtDay(start)} gives **${WEEKDAYS[settle.w]} ${fmtDay(settle)}**.`;
-    if (tier === "expert") explanation += `\n\n**Throughput.** ${commas(N)} ÷ ${conc} = ${num(N / conc)}, rounded up to ${commas(batches)} groups. ${commas(batches)} × ${ms} ms = ${commas(batches * ms)} ms = **${f2(secs)} s**.`;
+    if (tier === "expert") explanation += `\n\n**Working back.** Paying ${usd(sendC)}: fee ${usd(Math.max(minC, Math.floor((sendC * bp) / 10000) + ((sendC * bp) % 10000 >= 5000 ? 1 : 0)))}, euros ${eur(outOf(sendC))}, which reaches ${eur(targetE * 100)}. Paying ${usd(sendC - 1)} gives ${eur(outOf(sendC - 1))}, which does not. So the smallest amount is **${usd(sendC)}**.`;
     return {
       prompt: `You're building the payout service for a marketplace. A customer pays **${usd(amountC)}** to ${payee}, who is paid in euros.\n\n${lines.join("\n")}`,
       answerType: "multi", parts, explanation, given: given(g),
-      params: { kind: "fx-t", tier, amountC, bp, minC, rate, sub: [sub.y, sub.m, sub.d], k, N, conc, ms },
+      params: { kind: "fx-t", tier, amountC, bp, minC, rate, sub: [sub.y, sub.m, sub.d], k, N, conc, ms, ...(tier === "expert" ? { targetE } : {}) },
     };
   }
   throw new Error("fx-payout: no draw");
@@ -1053,6 +1100,12 @@ function verifyApiTier(q, a) {
     const ix = q.parts.find((x) => x.id === "index");
     const want = LOOKUP_TRUTH[p.look] && LOOKUP_TRUTH[p.look][1];
     if (!want || !ix || ix.choices.filter((x) => x === want).length !== 1 || a.index !== want) return false;
+  } else if (p.tier === "expert") {
+    // Count pages by taking P rows at a time; total = transfer + pages × latency.
+    let left = c * (p.N / 8), pages = 0;
+    while (left > 0) { left -= p.P; pages++; }
+    if (!sameInt(a.pages, pages)) return false;
+    return same2dp(a.total, (c * (p.N / 8) * p.B * 8) / 1e6 / p.R + (pages * p.lat) / 1000);
   } else {
     let size = p.N, probes = 0;
     while (size > 0) { probes++; size = Math.floor(size / 2); }
@@ -1079,7 +1132,7 @@ function verifyLedgerTier(q, a) {
   const trueC = match.reduce((s, r) => s + centsOf(r.amount), 0);
   if (!same2dp(a.total, trueC / 100)) return false;
   let fee = 0;
-  for (const r of match) { const f = halfUp(centsOf(r.amount) * p.bp); if (f === null) return false; fee += f + p.fixedC; }
+  for (const r of match) { const f = halfUp(centsOf(r.amount) * p.bp); if (f === null) return false; fee += Math.max(f, p.minC || 0) + p.fixedC; }
   if (!same2dp(a.fees, fee / 100)) return false;
   const amounts = match.map((r) => Number(r.amount));
   let t = 0;
@@ -1087,12 +1140,9 @@ function verifyLedgerTier(q, a) {
   if (String(t) !== p.printed) return false;
   if (!sameInt(a.cents, t * 100 < 0 ? Math.ceil(t * 100) : Math.floor(t * 100))) return false;
   if (p.tier === "hard") return true;
-  const fix = q.parts.find((x) => x.id === "fix");
-  if (!fix || fix.choices.length !== 3 || new Set(fix.choices).size !== 3) return false;
-  const passing = p.choiceIds.filter((k) => FIXES[k] && FIXES[k].run(amounts, t) === trueC);
-  if (passing.length !== 1) return false;
-  const want = fixTick(passing[0], p.lang);
-  return fix.choices.includes(want) && String(a.fix) === want;
+  // Expert: no code-fix part; the minimum fee must bite on some payments but not all of them.
+  const low = match.filter((r) => halfUp(centsOf(r.amount) * p.bp) < p.minC).length;
+  return !q.parts.some((x) => x.id === "fix") && low >= 1 && low < match.length;
 }
 
 function verifyLoopTier(q, a) {
@@ -1126,7 +1176,16 @@ function verifyLoopTier(q, a) {
   const bytes = (pairsAt(p.loop, p.N) * (p.bits[0] + p.bits[1])) / 8;
   if (!same2dp(a.size, bytes / 1e6)) return false;
   if (p.tier === "hard") return true;
-  return same2dp(a.upload, (bytes * 8) / (p.R * 1e6)) && same2dp(a.upload, (Number(a.size) * 8) / p.R);
+  // Expert: the largest n whose pairs fit the cap, from closed forms, checked against the loop counts.
+  const recBytes = (p.bits[0] + p.bits[1]) / 8;
+  const r = Math.floor((p.capMB * 1e6) / recBytes);
+  const want = p.loop === "square" ? Math.floor(Math.sqrt(r))
+    : p.loop === "triangle" ? Math.floor((1 + Math.sqrt(1 + 8 * r)) / 2)
+    : p.loop === "three" ? Math.floor(r / 3) : p.loop === "evens" ? 2 * r : r;
+  let m = want;
+  while (pairsAt(p.loop, m + 1) * recBytes <= p.capMB * 1e6) m++;
+  while (m > 1 && pairsAt(p.loop, m) * recBytes > p.capMB * 1e6) m--;
+  return sameInt(a.maxn, m);
 }
 
 function verifyFxTier(q, a) {
@@ -1146,9 +1205,17 @@ function verifyFxTier(q, a) {
   for (let i = 0; i < p.k; i++) { do cur = nextDay(cur); while (!biz(cur)); }
   if (String(a.arrives ?? "").trim() !== `${cur[2]} ${MONTHS[cur[1] - 1]} ${cur[0]}`) return false;
   if (p.tier === "hard") return true;
-  let left = p.N, groups = 0;
-  while (left > 0) { left -= p.conc; groups++; }
-  return same2dp(a.batch, (groups * p.ms) / 1000);
+  // send: forward-check the answer and one cent less with the same rules (fee first, euros rounded down).
+  const out = (aC) => {
+    const e = (aC * p.bp) / 10000, l = Math.floor(e);
+    const f = Math.max(p.minC, e - l >= 0.5 ? l + 1 : l);
+    const pr = (aC - f) * p.rate;
+    return (pr - (pr % 10000)) / 10000;
+  };
+  if (!isNum(a.send)) return false;
+  const sendC = Math.round(Number(a.send) * 100);
+  if (Math.abs(Number(a.send) * 100 - sendC) > 1e-6) return false;
+  return out(sendC) >= p.targetE * 100 && out(sendC - 1) < p.targetE * 100;
 }
 
 // ---------------------------------------------------------------------------------------------

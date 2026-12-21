@@ -24,6 +24,8 @@
 3. Range = horizontal speed × flight time. Maximum height = vy² ÷ (2g).
 4. For a wall: time to the wall = distance ÷ horizontal speed, then height = vy t − ½ g t².
 
+Off a table edge or cliff, the vertical motion starts from the edge height: h = (downward speed) × t + ½ g t² for a fall, or h₀ + vy t − ½ g t² = 0 for a launch from a cliff. Solve the quadratic for the positive t, then the horizontal speed × t gives the distance. A cliff adds its height to the maximum height above the ground.
+
 ## Orbits and signals
 
 **Light delay**

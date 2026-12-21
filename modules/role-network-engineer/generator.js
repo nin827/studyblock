@@ -378,15 +378,18 @@ function genLog(rng, tier) {
       if (tot < 10 || !stableOk(st, { mean: 1 })) continue;
       const r = st((k, v) => v);
       if (Math.abs(tot / 5 - T) < 0.4) continue;
-      const lock = tot / 5 > T;
+      let win = 0;
+      for (let j = 0; j < 4; j++) win = Math.max(win, cs[j] + cs[j + 1]);
+      if (Math.abs(win - 3 * T) < 1) continue; // the burst rule must not sit exactly on its limit
+      const lock = tot / 5 > T || win > 3 * T;
       const parts = [
-        intPart("total", "Total failures", "Total failed logins over the five minutes", tot, "Add the five counts."),
-        numPart("mean", "Mean per minute", "Mean failures per minute", r.mean, 1, "Mean = total ÷ 5 minutes."),
-        yesNo("lock", "Lock the account?", `The rule locks an account when the mean is more than ${T} failures per minute. Is it locked?`, lock, "Compare your mean with the limit."),
+        numPart("mean", "Mean per minute", "Mean failures per minute over the five minutes", r.mean, 1, "Mean = total ÷ 5 minutes."),
+        intPart("window", "Worst two minutes", "Most failures in any two consecutive minutes", win, "Add each neighbouring pair of minutes and keep the largest."),
+        yesNo("lock", "Lock the account?", `The rule locks an account when the mean is more than ${T} failures per minute **or** any two consecutive minutes hold more than ${3 * T} failures. Is it locked?`, lock, "Check both conditions separately; either one is enough to lock."),
       ];
-      const ex = exWith([`**Total:** ${cs.join(" + ")} = **${tot}**.`, `**Mean:** ${tot} ÷ 5 = **${fixed(r.mean, 1)}**.`, `**Rule:** ${fixed(tot / 5, 2)} is ${lock ? "above" : "not above"} ${T}, so **${lock ? "Yes" : "No"}**.`], n);
+      const ex = exWith([`**Mean:** (${cs.join(" + ")}) ÷ 5 = ${tot} ÷ 5 = **${fixed(r.mean, 1)}**.`, `**Worst pair:** the neighbouring sums are ${cs.slice(0, 4).map((v, j) => v + cs[j + 1]).join(", ")}, so **${win}**.`, `**Rule:** the mean is ${tot / 5 > T ? "above" : "not above"} ${T} and ${win} is ${win > 3 * T ? "above" : "not above"} ${3 * T}, so **${lock ? "Yes" : "No"}**.`], n);
       return finish(`The log for one address, counted per minute:\n\n${mdTable(["Minute", "1", "2", "3", "4", "5"], [["Failures", ...cs]])}`, parts, ex, "ne-log2", { tier, cs, T, n }, cs.map((v, j) => [`_m${j + 1}`, v]),
-        ["Add the counts first; the mean is the total over the number of minutes.", "A rule that says 'more than' is a strict comparison."]);
+        ["Find the mean from the total; then add each pair of neighbouring minutes for the burst check.", "The rule has two conditions joined by 'or': a strict comparison on each."]);
     }
     // expert: six ten-minute buckets
     const cs = Array.from({ length: 6 }, () => rng.int(2, 60));
@@ -548,7 +551,12 @@ const ALT = {
     return { a, b, word: [...p.cw].map((c) => rev[c]).join(""), strong: YN(312 / p.Rk >= p.T) };
   },
   "ne-log": (p) => ({ rate: p.F / p.W, lock: YN(p.F / p.W > p.T) }),
-  "ne-log2": (p) => { const t = p.cs.reduce((s, v) => s + v, 0); return { total: t, mean: t / p.cs.length, lock: YN(t / p.cs.length > p.T) }; },
+  "ne-log2": (p) => {
+    const t = p.cs.reduce((s, v) => s + v, 0);
+    let w = 0;
+    for (let i = 0; i + 1 < p.cs.length; i++) w = Math.max(w, p.cs[i] + p.cs[i + 1]);
+    return { total: t, mean: t / p.cs.length, window: w, lock: YN(t / p.cs.length > p.T || w > 3 * p.T) };
+  },
   "ne-log3": (p) => {
     const t = p.cs.reduce((s, v) => s + v, 0);
     const mx = [...p.cs].sort((a, b) => b - a)[0];

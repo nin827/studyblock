@@ -16,6 +16,10 @@
 
 Example: 3 of 8 sample rows on 800,000 rows → 300,000 rows × 200 bytes × 8 = 480,000,000 bits; at 100 Mbps that is 4.8 s.
 
+With paging, the number of requests is the matching rows ÷ the page size, rounded up; each request adds its own latency on top of the transfer time (convert ms to seconds).
+
+For a fee with a minimum per payment, round each fee to the cent first, then raise it to the minimum if it is lower. For a memory cap, find how many pairs the cap holds, then the largest n whose pair count stays within it. To work back to a payment, find the smallest dollar amount whose result (after the fee and rounding down) reaches the target, and check that one cent less is not enough.
+
 ## Reconcile a payment ledger
 
 1. **SQL:** keep the rows for the account with kind 'card' and add the amounts. Add cents as whole numbers to avoid rounding drift.

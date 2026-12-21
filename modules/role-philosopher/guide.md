@@ -35,6 +35,10 @@ Regret = the best payoff in that state − this option's payoff. An option's max
 
 Value of perfect information = (sum over states of the best payoff in that state × its probability) − the best expected value of any single option.
 
+For a "what if the probability changed" part, move the stated percentage points between the two states, leave the others alone, and work out every expected value again: the winner may change.
+
+For a withdrawn choice in a ballot, strike it from every row first, so each row ranks one fewer choice, then recount the points by position.
+
 ## Ballots and voting
 
 Pairwise: a choice beats another when more members rank it higher. Add the member counts of every row that puts the first above the second; the other side gets the rest of the members.

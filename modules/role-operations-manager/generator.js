@@ -160,16 +160,24 @@ function genLoad(rng, tier) {
         numPart("pallets", "Pallets", "Pallets needed (a part-full pallet still counts as one)", pallets, 0, `Pallets = boxes ÷ ${p}, rounded up. Use your whole number of boxes.`),
         numPart("trucks", "Trucks", "Trucks needed", trucks, 0, `Trucks = pallets ÷ ${q}, rounded up.`),
         numPart("cpu", "Cost per unit", "Delivery cost per unit ($)", cpu, 2, `Total cost = trucks × $${cost}; divide by the ${commas(N)} units.`),
-      ].slice(0, n);
-      const ex = [
-        `**Boxes:** ${commas(N)} ÷ ${b} = ${fixed(N / b, 2)}, rounded up to **${boxes}**.`,
-        `**Pallets:** ${boxes} ÷ ${p} = ${fixed(boxes / p, 2)}, rounded up to **${pallets}**.`,
-        `**Trucks:** ${pallets} ÷ ${q} = ${fixed(pallets / q, 2)}, rounded up to **${trucks}**.`,
-        `**Cost per unit:** ${trucks} × $${cost} = $${trucks * cost}; ÷ ${commas(N)} = **$${fixed(cpu, 2)}**.`,
-      ].slice(0, n).join("\n\n");
+      ];
+      // Hard and Expert drop the Boxes part and ask what is left over in the trucks instead.
+      const spare = trucks * q * U - N;
+      all.push(numPart("spare", "Spare capacity", "Extra units that would still fit in the trucks already needed", spare, 0, `Each truck carries ${q} pallets of ${p} boxes of ${b} units. Find the total the trucks could carry and take away the order.`));
+      const ids = tier === "medium" ? ["boxes", "pallets"] : tier === "hard" ? ["pallets", "trucks", "spare"] : ["pallets", "trucks", "spare", "cpu"];
+      const parts = ids.map((id) => all.find((x) => x.id === id));
+      if (tier !== "medium") parts[0] = { ...parts[0], ask: "Pallets needed (round up to whole boxes first, then to whole pallets)", hint: `Boxes = units ÷ ${b}, rounded up; pallets = boxes ÷ ${p}, rounded up.` };
+      const exAll = {
+        boxes: `**Boxes:** ${commas(N)} ÷ ${b} = ${fixed(N / b, 2)}, rounded up to **${boxes}**.`,
+        pallets: `**Pallets:** ${tier === "medium" ? "" : `boxes first: ${commas(N)} ÷ ${b} rounds up to ${boxes}; then `}${boxes} ÷ ${p} = ${fixed(boxes / p, 2)}, rounded up to **${pallets}**.`,
+        trucks: `**Trucks:** ${pallets} ÷ ${q} = ${fixed(pallets / q, 2)}, rounded up to **${trucks}**.`,
+        spare: `**Spare capacity:** ${trucks} trucks × ${q} pallets × ${U} units = ${commas(trucks * q * U)}; minus ${commas(N)} = **${commas(spare)} units**.`,
+        cpu: `**Cost per unit:** ${trucks} × $${cost} = $${trucks * cost}; ÷ ${commas(N)} = **$${fixed(cpu, 2)}**.`,
+      };
+      const ex = ids.map((id) => exAll[id]).join("\n\n");
       return finish(
-        `A warehouse must ship **${commas(N)} units**. Each box holds **${b} units**, each pallet holds **${p} boxes**, and each truck carries **${q} pallets**.${n >= 4 ? ` Each truck trip costs **$${cost}**.` : ""}`,
-        all, ex, "op-load", { b, p, q, N, cost }, [["_units", N], ["_perbox", b], ["_perpallet", p], ["_perTruck", q]].concat(n >= 4 ? [["_trip", cost]] : []),
+        `A warehouse must ship **${commas(N)} units**. Each box holds **${b} units**, each pallet holds **${p} boxes**, and each truck carries **${q} pallets**.${ids.includes("cpu") ? ` Each truck trip costs **$${cost}**.` : ""}`,
+        parts, ex, "op-load", { b, p, q, N, cost, ids }, [["_units", N], ["_perbox", b], ["_perpallet", p], ["_perTruck", q]].concat(ids.includes("cpu") ? [["_trip", cost]] : []),
         ["Round up at every step: a part-filled box, pallet or truck still has to be used.", "Use your rounded whole numbers when you move on to the next step."],
       );
     }
@@ -405,7 +413,10 @@ const ALT = {
   "op-load": (p) => {
     const boxes = Math.ceil(p.N / p.b);
     const trucks = Math.ceil(p.N / (p.b * p.p * p.q));
-    return { boxes, pallets: Math.ceil(boxes / p.p), trucks: Math.ceil(Math.ceil(boxes / p.p) / p.q), cpu: (trucks * p.cost) / p.N };
+    // Spare: fill trucks one at a time until the order is covered, then count what is left.
+    let cap = 0, used = 0;
+    while (cap < p.N) { cap += p.q * p.p * p.b; used++; }
+    return { boxes, pallets: Math.ceil(boxes / p.p), trucks: Math.ceil(Math.ceil(boxes / p.p) / p.q), spare: cap - p.N, cpu: (trucks * p.cost) / p.N, used };
   },
   "op-loadback": (p) => {
     const U = p.b * p.p;

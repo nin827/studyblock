@@ -15,6 +15,8 @@ Undo the operations in reverse order. A negative coefficient means dividing by a
 
 With follow-through, only the wrong line loses its marks. Without it, the wrong line and every later line lose theirs.
 
+For "what kind of mistake": if the line uses the operation the step needed and only the value is wrong, it is a slip; if it uses a different operation (adding instead of subtracting, multiplying instead of dividing, a wrong divisor or unit conversion), it is not.
+
 ## Marking fractions, percentages and ratios
 
 Over a common denominator, the numerators add. A second percentage applies to the price after the first change. For a ratio, one part is the total divided by the number of parts, and a share is a multiple of one part.

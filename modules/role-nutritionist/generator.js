@@ -271,32 +271,40 @@ function genAct(rng, tier) {
     const st = (rd) => {
       const kc = rd("kcal", kcal);
       const kj = rd("kj", kc * KJ_PER_KCAL);
-      const kpm = rd("kpm", kc / min);
-      return { kcal: kc, kj, kpm };
+      const match = rd("match", (kc * 60) / (bM * kg));
+      return { kcal: kc, kj, match };
     };
-    const keys = sliceBy(tier, ["kcal", "kj", "kpm", "cmp"]);
-    const dps = { kcal: 0, kj: 0, kpm: 1 };
-    const use = {}; for (const k of ["kcal", "kj", "kpm"]) if (keys.includes(k)) use[k] = dps[k];
+    const keys = tier === "medium" ? ["kcal", "kj"] : tier === "hard" ? ["kcal", "kj", "match"] : ["kcal", "kj", "match", "weekly"];
+    const dps = { kcal: 0, kj: 0, match: 0 };
+    const use = {}; for (const k of ["kcal", "kj", "match"]) if (keys.includes(k)) use[k] = dps[k];
     if (!stableOk(st, use)) continue;
     const r = st((k, v) => v);
-    const aMore = kcal > k2;
+    // Expert only: a weekly kJ target, drawn after every existing draw.
+    let X = 0, weekly = 0;
+    if (keys.includes("weekly")) {
+      X = 500 * rng.int(8, 24);
+      const exact = X / (kcal * KJ_PER_KCAL), fromRounded = X / r.kj;
+      const nearWhole = (v) => Math.abs(v - Math.round(v)) < 0.02;
+      if (nearWhole(exact) || nearWhole(fromRounded) || Math.ceil(exact) !== Math.ceil(fromRounded)) continue;
+      weekly = Math.ceil(exact);
+    }
     const all = {
       kcal: numPart("kcal", "Session energy", "Energy used in the session (kcal)", r.kcal, 0, "Convert the minutes to hours first, then multiply MET × body mass × hours."),
       kj: numPart("kj", "In kilojoules", "The same energy in kJ", r.kj, 0, "Multiply the kcal by 4.184."),
-      kpm: numPart("kpm", "Per minute", "Average energy used per minute in session A (kcal per minute)", r.kpm, 1, "Divide the session's energy in kcal by its length in minutes."),
-      cmp: choicePart("cmp", "Which session", "Which session uses more energy?", aMore ? "Session A" : "Session B", ["Session A", "Session B"], "Work out session B's energy the same way (same body mass) and compare the two."),
+      match: numPart("match", "Matching minutes", `Minutes of session B's activity that use the same energy as session A (whole minutes, nearest)`, r.match, 0, "Session B uses the same formula; set its energy equal to session A's and solve for the time in hours, then convert to minutes."),
+      weekly: { id: "weekly", label: "Sessions a week", ask: `Sessions of A needed in a week to reach ${X} kJ (round up to a whole session)`, answerType: "number", answer: weekly, tolerance: 0, fuzzyNumber: 0, hint: "Divide the weekly kJ target by the kJ of one session, and round up so the target is reached." },
     };
     const exs = {
       kcal: `**Session A:** ${aM} × ${kg} × ${min} ÷ 60 = **${fixed(r.kcal, 0)} kcal**.`,
       kj: `**kJ:** ${fixed(r.kcal, 0)} × 4.184 = **${fixed(r.kj, 0)} kJ**.`,
-      kpm: `**Per minute:** ${fixed(r.kcal, 0)} ÷ ${min} = **${fixed(r.kpm, 1)} kcal per minute**.`,
-      cmp: `**Session B:** ${bM} × ${kg} × ${min2} ÷ 60 = ${fixed(k2, 0)} kcal, against ${fixed(kcal, 0)} kcal for A: **${aMore ? "Session A" : "Session B"}** uses more.`,
+      match: `**Matching minutes:** ${fixed(r.kcal, 0)} × 60 ÷ (${bM} × ${kg}) = **${fixed(r.match, 0)} minutes** of ${bN}.`,
+      weekly: `**Sessions a week:** ${X} ÷ ${fixed(r.kj, 0)} = ${fixed(X / r.kj, 2)}, rounded up: **${weekly}**.`,
     };
-    const needB = keys.includes("cmp");
+    const needB = keys.includes("match");
     return finish(
-      `A made-up person of **${kg} kg** does ${aN} (MET **${aM}**) for **${minTxt(min)}** as session A. Energy in kcal = MET × body mass in kg × time in hours, and 1 kcal = 4.184 kJ.${needB ? ` Session B is ${bN} (MET **${bM}**) for **${minTxt(min2)}**, same person.` : ""} ${PRACTICE}`,
-      keys.map((k) => all[k]), keys.map((k) => exs[k]).join("\n\n"), "nu-act", { aM, bM, kg, min, min2, keys },
-      [["_met", aM], ["_kg", kg], ["_min", min]].concat(needB ? [["_met_b", bM], ["_min_b", min2]] : []),
+      `A made-up person of **${kg} kg** does ${aN} (MET **${aM}**) for **${minTxt(min)}** as session A. Energy in kcal = MET × body mass in kg × time in hours, and 1 kcal = 4.184 kJ.${needB ? ` Session B is ${bN} (MET **${bM}**), done by the same person.` : ""}${X ? ` The weekly target for this exercise is **${X} kJ**.` : ""} ${PRACTICE}`,
+      keys.map((k) => all[k]), keys.map((k) => exs[k]).join("\n\n"), "nu-act", { aM, bM, kg, min, min2, keys, X },
+      [["_met", aM], ["_kg", kg], ["_min", min]].concat(needB ? [["_met_b", bM]] : []).concat(X ? [["_target_kj", X]] : []),
       ["Time must be in hours for the formula, so convert minutes first.", "Round each answer as asked; using a rounded earlier answer gives the same later answer."],
     );
   }
@@ -488,7 +496,10 @@ const ALT = {
   "nu-act": (p) => {
     const kcal = (p.aM * p.kg * p.min) / 60;
     const k2 = p.bM * p.kg * (p.min2 / 60);
-    return { kcal, kj: kcal / 0.239006, kpm: (p.aM * p.kg) / 60, cmp: kcal > k2 ? "Session A" : "Session B" };
+    // Match minutes by searching whole minutes of B for the closest energy.
+    let best = 1;
+    for (let m = 1; m <= 600; m++) if (Math.abs(p.bM * p.kg * (m / 60) - kcal) < Math.abs(p.bM * p.kg * (best / 60) - kcal)) best = m;
+    return { kcal, kj: kcal / 0.239006, match: best, weekly: p.X ? Math.ceil(p.X / (kcal / 0.239006) - 1e-9) : undefined };
   },
   "nu-actback": (p) => {
     const kg = p.E / ((p.aM * p.m1) / 60);

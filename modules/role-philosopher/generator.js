@@ -21,7 +21,7 @@
 
 // ---------- helpers ----------
 
-const TIER_PARTS = { medium: 2, hard: 3, expert: 3, "expert-plus": 4 };
+const TIER_PARTS = { medium: 2, hard: 3, expert: 4, "expert-plus": 4 };
 const TRY = 60000;
 const tooMany = () => { throw new Error("role-philosopher: no suitable draw"); };
 const f = (n) => String(+Number(n).toFixed(6));
@@ -365,6 +365,18 @@ function genDecision(rng, tier) {
       if (st.minimax.length !== 1 || st.perfect - evs[0] < 2.5) continue;
     }
     const target = rng.int(0, N - 1);
+    // Expert only (drawn after every existing draw): "what if the first state became 10 points likelier?"
+    let shiftBest = -1;
+    if (tier === "expert") {
+      if (tenths[1] < 2) continue;
+      const wantChange = rng.next() < 0.5;
+      const pctS = pct.map((v, j) => (j === 0 ? v + 10 : j === 1 ? v - 10 : v));
+      const stS = dtStats(pay, pctS);
+      const evS = [...stS.ev].sort((a, b) => b - a);
+      if (stS.evBest.length !== 1 || evS[0] - evS[1] < 2.5) continue;
+      if ((stS.evBest[0] !== st.evBest[0]) !== wantChange) continue;
+      shiftBest = stS.evBest[0];
+    }
     const header = `| Option | ${states.map((s, j) => `${s} (${pct[j]}%)`).join(" | ")} |\n| --- | ${states.map(() => "---:").join(" | ")} |\n${opts.map((o, r) => `| ${o} | ${pay[r].join(" | ")} |`).join("\n")}`;
     const rulesBase = "Rules for this exercise: the **expected value** of an option is the sum of each payoff times the probability of its state. **Maximin** picks the option whose worst payoff is highest. Payoffs are in dollars, and the probabilities are the percentages shown.";
     const rulesRegret = " The **regret** of an option in a state is the best payoff available in that state minus the option's payoff there; its **maximum regret** is its largest regret, and **minimax regret** picks the option whose maximum regret is smallest. The **value of perfect information** is the expected value if the best option were always chosen for the state that occurs, minus the best expected value of the options above.";
@@ -387,7 +399,11 @@ function genDecision(rng, tier) {
       return finish(intro + rulesBase, [evP("ev", "Expected value"), bestP, maxP], `${exEv(target)}\n\n${exBest}\n\n${exMax}`, "ph-dt2", params, [...givenP, ...givenPay], hintsBase);
     }
     if (tier === "expert") {
-      return finish(intro + rulesBase, [evP("ev", "Expected value"), bestP, maxP], `${exEv(target)}\n\n${exBest}\n\n${exMax}`, "ph-dt3", params, givenP, hintsBase);
+      const shiftP = choicePart("shift", "After the shift", `If the probability of "${states[0]}" rose by 10 percentage points, taken from "${states[1]}", which option would then have the highest expected value`, opts[shiftBest], shuffled(rng, opts), "Move 10 points of probability from the second state to the first, keep the others, and work out every option's expected value again.");
+      const pctS = pct.map((v, j) => (j === 0 ? v + 10 : j === 1 ? v - 10 : v));
+      const stS = dtStats(pay, pctS);
+      const exShift = `**After the shift** (${pctS.map((v) => `${v}%`).join(", ")}): ${opts.map((o, r) => `${o} ${f(stS.ev[r])}`).join(", ")} → **${opts[shiftBest]}**.`;
+      return finish(intro + rulesBase, [evP("ev", "Expected value"), bestP, maxP, shiftP], `${exEv(target)}\n\n${exBest}\n\n${exMax}\n\n${exShift}`, "ph-dt3", { ...params, shiftBest }, givenP, hintsBase);
     }
     const mxName = opts[target];
     const parts = [
@@ -443,7 +459,7 @@ function voteStats(m, groups) {
 }
 
 function genBallots(rng, tier) {
-  const m = tier === "expert-plus" ? 4 : 3;
+  const m = tier === "expert-plus" || tier === "expert" ? 4 : 3;
   const wantNone = rng.next() < 0.4;
   for (let i = 0; i < TRY; i++) {
     const th = rng.pick(VOTE_THEMES);
@@ -459,6 +475,18 @@ function genBallots(rng, tier) {
     if (tier === "expert-plus" && st.irv === -1) continue;
     const X = rng.int(0, m - 1);
     let Y = rng.int(0, m - 2); if (Y >= X) Y++;
+    // Expert only (drawn after X and Y): a candidate who withdraws, then a 3-candidate Borda recount.
+    let Z = -1, dropWin = -1, dropPts = [];
+    if (tier === "expert") {
+      Z = rng.int(0, m - 1);
+      if (Z === st.bordaWin) continue;
+      dropPts = Array(m).fill(0);
+      for (const gr of groups) gr.rank.filter((c) => c !== Z).forEach((c, pos) => { dropPts[c] += gr.n * (m - 2 - pos); });
+      const live = dropPts.filter((_, c) => c !== Z);
+      const top = Math.max(...live);
+      if (live.filter((v) => v === top).length !== 1) continue;
+      dropWin = dropPts.findIndex((v, c) => c !== Z && v === top);
+    }
     const nm = (c) => names[c];
     const cols = ["1st", "2nd", "3rd", "4th"].slice(0, m);
     const table = `| Members | ${cols.join(" | ")} |\n| ---: | ${cols.map(() => "---").join(" | ")} |\n${groups.map((gr) => `| ${gr.n} | ${gr.rank.map(nm).join(" | ")} |`).join("\n")}`;
@@ -484,7 +512,9 @@ function genBallots(rng, tier) {
     if (tier === "expert") {
       const bpP = numPart("bordapts", "Borda points", `Total Borda points of ${nm(X)}`, st.borda[X], 0, "A first place earns the most points and last earns none; weight each row's points by its member count.");
       const plP = choicePart("plurality", "Plurality winner", "Which choice has the most first places", nm(st.plurWin), shuffled(rng, names), "Only the first column matters here: add the member counts of the rows that put each choice first.");
-      return finish(intro + rulesBase + rulesBorda, [bpP, plP, condP], `**${nm(X)}:** ${st.borda[X]} Borda points.\n\n**First places:** ${names.map((n, c) => `${n} ${st.first[c]}`).join(", ")} → **${nm(st.plurWin)}**.\n\n${exCond}`, "ph-vt3", params, given, hints);
+      const dropP = choicePart("drop", "Borda without one", `Which choice has the most Borda points if ${nm(Z)} withdraws (${nm(Z)} is removed from every ranking and the remaining three choices get 2, 1, 0 points from first place to last)`, nm(dropWin), shuffled(rng, names.filter((_, c) => c !== Z)), `Strike ${nm(Z)} from every row first, so the rows now rank three choices, then recount points by position and weight each row by its member count.`);
+      const exDrop = `**Without ${nm(Z)}:** ${names.map((n, c) => (c === Z ? null : `${n} ${dropPts[c]}`)).filter(Boolean).join(", ")} → **${nm(dropWin)}**.`;
+      return finish(intro + rulesBase + rulesBorda, [bpP, plP, condP, dropP], `**${nm(X)}:** ${st.borda[X]} Borda points.\n\n**First places:** ${names.map((n, c) => `${n} ${st.first[c]}`).join(", ")} → **${nm(st.plurWin)}**.\n\n${exCond}\n\n${exDrop}`, "ph-vt3", { ...params, Z }, given, hints);
     }
     const irvP = choicePart("runoff", "Instant runoff", "Which choice wins the instant runoff", nm(st.irv), shuffled(rng, names), "After each removal, move every ballot from the removed choice to the highest-ranked choice still in the race, then recount the first places.");
     // runoff trace for the explanation
@@ -603,7 +633,16 @@ function dtAlt(p) {
     vpi: (perfect100 - sorted[0]) / 100,
     minimax: p.opts[mreg.indexOf(msorted[0])],
     maxreg: mreg[p.target],
+    ...shiftAlt(p),
   };
+}
+// Shifted expected values as integer numerators: 10 points move from state 2 to state 1.
+function shiftAlt(p) {
+  if (p.tier !== "expert" || p.pct[1] < 20) return {};
+  const q = p.pct.slice(); q[0] += 10; q[1] -= 10;
+  const nums = p.pay.map((row) => row.reduce((t, v, j) => t + v * q[j], 0));
+  const sorted = [...nums].sort((a, b) => b - a);
+  return { shift: p.opts[nums.indexOf(sorted[0])], shiftUnique: sorted[0] - sorted[1] >= 250 };
 }
 
 // ballots expanded voter by voter
@@ -643,7 +682,22 @@ function ballotAlt(p) {
     plurality: p.names[first.indexOf(fs[0])],
     pluralityUnique: fs[0] > fs[1],
     runoff: irv,
+    ...dropAlt(voters, p, m),
   };
+}
+
+// Expert: remove Z from every voter's ranking and give the three left 2, 1, 0 by position.
+function dropAlt(voters, p, m) {
+  if (p.Z === undefined) return {};
+  const pts = Array(m).fill(-1);
+  for (let c = 0; c < m; c++) if (c !== p.Z) pts[c] = 0;
+  for (const v of voters) {
+    let pos = 0;
+    for (const c of v) { if (c === p.Z) continue; pts[c] += 2 - pos; pos++; }
+  }
+  const live = pts.filter((_, c) => c !== p.Z);
+  const top = Math.max(...live);
+  return { dropUnique: live.filter((x) => x === top).length === 1, drop: p.names[pts.findIndex((x, c) => c !== p.Z && x === top)] };
 }
 
 function afAlt(p, parts) {
@@ -670,7 +724,7 @@ function ttAlt(p) {
   }
   return out;
 }
-const dtTruth = (p) => { const t = dtAlt(p); if (!t.bestUnique || !t.maximinUnique) throw new Error("tie"); return t; };
+const dtTruth = (p) => { const t = dtAlt(p); if (!t.bestUnique || !t.maximinUnique || (p.tier === "expert" && !t.shiftUnique)) throw new Error("tie"); return t; };
 
 export function verify(question, answer) {
   const p = question && question.params;
@@ -684,10 +738,10 @@ export function verify(question, answer) {
     else if (k.startsWith("ph-tt")) truth = ttAlt(p);
     else if (k.startsWith("ph-dt")) {
       const t = dtTruth(p);
-      truth = { ev: t.ev, best: t.best, maximin: t.maximin, vpi: t.vpi, minimax: t.minimax, maxreg: t.maxreg };
+      truth = { ev: t.ev, best: t.best, maximin: t.maximin, vpi: t.vpi, minimax: t.minimax, maxreg: t.maxreg, shift: t.shift };
     } else if (k.startsWith("ph-vt")) {
       const t = ballotAlt(p);
-      if (!t.odd || !t.bordaUnique || (p.tier === "expert" && !t.pluralityUnique) || (p.tier === "expert-plus" && !t.runoff)) return false;
+      if (!t.odd || !t.bordaUnique || (p.tier === "expert" && (!t.pluralityUnique || !t.dropUnique)) || (p.tier === "expert-plus" && !t.runoff)) return false;
       truth = t;
     } else return false;
   } catch { return false; }

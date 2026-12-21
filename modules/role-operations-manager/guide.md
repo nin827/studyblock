@@ -21,6 +21,8 @@ Boxes = units ÷ units per box, rounded up. Pallets = boxes ÷ boxes per pallet,
 
 With a weight limit, pallets by weight = payload ÷ weight of a full pallet, rounded **down**. A truck carries the smaller of the space and weight limits, and that smaller one is the binding limit.
 
+Spare capacity is what the trucks could carry (trucks × pallets per truck × units per pallet) minus the order. Round up boxes first, then pallets, then trucks.
+
 ## Staffing and labour cost
 
 Output per worker per shift = units per productive hour × productive hours. Workers needed = demand ÷ that, rounded up. Cost = workers × paid hours × wage.

@@ -885,6 +885,10 @@ function genDerivTier(rng, tier) {
     shown[1] = wrong === 1 ? y1 + shown[0] * x1 : y1 - shown[0] * x1;
     shown[2] = wrong === 2 ? shown[0] * x3 - shown[1] : shown[0] * x3 + shown[1];
     if (shown[wrong] === correct[wrong]) continue;
+    // Expert-only extra draw (after every existing one): a fourth x, used for the reverse reading.
+    const x4 = rng.int(-8, 10);
+    if (x4 === x1 || x4 === x2 || x4 === x3) continue;
+    const Y4 = m * x4 + q;
     const neg = (n) => (n < 0 ? `(${n})` : String(n));
     const lines = [
       lineFmt("Step 1", `Gradient through (${x1}, ${y1}) and (${x2}, ${y2})`, `m = ${shown[0]}`),
@@ -892,19 +896,22 @@ function genDerivTier(rng, tier) {
       lineFmt("Step 3", `Value of y at x = ${x3}`, `y = ${shown[2]}`),
     ];
     return {
-      prompt: `You are checking a colleague's notes. They fit the straight line \`y = mx + q\` through the points (${x1}, ${y1}) and (${x2}, ${y2}), then use it to predict y at x = ${x3}. Exactly one step has a mistake; every other step follows correctly from the lines before it.\n\n${lines.join("\n\n")}`,
+      prompt: `You are checking a colleague's notes. They fit the straight line \`y = mx + q\` through the points (${x1}, ${y1}) and (${x2}, ${y2}), then use it to predict y at x = ${x3}. Exactly one step has a mistake; every other step follows correctly from the lines before it.\n\n${lines.join("\n\n")}\n\nThe notes also need the reverse reading: at what x does the correct line reach y = ${Y4}?`,
       answerType: "multi",
-      parts: stepParts(3, wrong, correct[wrong], correct[2], `Correct value of y at x = ${x3} (a whole number)`,
+      parts: [...stepParts(3, wrong, correct[wrong], correct[2], `Correct value of y at x = ${x3} (a whole number)`,
         "Redo each line yourself: the gradient, then the intercept, then the prediction.",
         "Redo only that step, using the earlier lines (which are correct). Give a whole number.",
         "Use the correct gradient and intercept: y = m × x + q."),
+        { id: "xat", label: "x at y", ask: `Using the correct line, the x-value at which y = ${Y4} (a whole number)`, answerType: "number", answer: x4, tolerance: 0,
+          hint: "Put the target y into y = m × x + q and solve for x, using the correct m and q." }],
       explanation: [
         `Step 1: m = (${y2} − ${neg(y1)}) ÷ (${x2} − ${neg(x1)}) = ${m * dx} ÷ ${dx} = ${m}.`,
         `Step 2: q = y − m × x = ${y1} − ${neg(m)} × ${neg(x1)} = ${q}.`,
         `Step 3: y = ${neg(m)} × ${neg(x3)} + ${neg(q)} = ${correct[2]}.`,
         `So the wrong line is **Step ${wrong + 1}**, which should be **${correct[wrong]}** (not ${shown[wrong]}), and the prediction is **y = ${correct[2]}**.`,
+        `Reverse reading: ${neg(Y4)} = ${neg(m)} × x + ${neg(q)}, so x = (${Y4} − ${neg(q)}) ÷ ${neg(m)} = **${x4}**.`,
       ].join("\n\n"),
-      params: { kind: "der-line-t", tier, x1, y1, x2, y2, x3, shown },
+      params: { kind: "der-line-t", tier, x1, y1, x2, y2, x3, x4, Y4, shown },
       given: givenRows([["_x1", x1], ["_y1", y1], ["_x2", x2], ["_y2", y2], ["_x3", x3]]),
     };
   }
@@ -994,6 +1001,11 @@ function verifyTier(question, p, answer) {
     expect = [(p.y2 - p.y1) / (p.x2 - p.x1), p.y1 - s[0] * p.x1, s[0] * p.x3 + s[1]];
     // Two-point form: y = y1 + (y2 − y1)(x3 − x1)/(x2 − x1).
     finalOk = Math.abs(fin - (p.y1 + ((p.y2 - p.y1) * (p.x3 - p.x1)) / (p.x2 - p.x1))) < 1e-9;
+    // Reverse reading by the two-point form: x = x1 + (Y4 − y1)(x2 − x1)/(y2 − y1).
+    if (p.Y4 !== undefined) {
+      const xa = partNum(answer, "xat");
+      if (!has("xat") || !Number.isInteger(xa) || Math.abs(xa - (p.x1 + ((p.Y4 - p.y1) * (p.x2 - p.x1)) / (p.y2 - p.y1))) > 1e-9) return false;
+    }
   } else return false;
   const bad = [];
   for (let k = 0; k < s.length; k++) if (Math.abs(s[k] - expect[k]) > 1e-9) bad.push(k);

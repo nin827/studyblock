@@ -27,6 +27,8 @@ Energy (kcal) = MET × body mass (kg) × time (hours). Convert minutes to hours 
 
 To work backwards, rearrange: body mass = energy ÷ (MET × hours).
 
+To match two sessions, put the same energy on both sides of MET × kg × hours, solve for the unknown time in hours, then convert to minutes. For a weekly target, divide it by the kJ of one session and round up: a part session still means one more.
+
 ## Fluid volumes
 
 With 1 kg of body mass = 1 L of fluid, the fluid lost is the mass change plus the fluid drunk. Rate = volume ÷ hours. Percentage of start mass = change ÷ start mass × 100.
