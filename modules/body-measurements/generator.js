@@ -270,7 +270,7 @@ const bmiCatOf = (b) => (b < 18.5 ? BMI_CATS[0] : b < 25 ? BMI_CATS[1] : b < 30 
 
 function genUnits(d, rng) {
   const kind = rng.pick(
-    { easy: ["kg2lb", "lb2kg", "in2cm", "c2f"], medium: ["kg2lb", "cm2in", "ftin2cm", "c2f", "f2c"], hard: ["stlb2kg", "cm2ftin", "f2c", "lb2kg", "ftin2cm"] }[d]
+    { easy: ["kg2lb", "lb2kg", "in2cm", "c2f"], medium: ["ftin2cm", "f2c", "f-rise", "kg-lb-sum", "hip-diff"], hard: ["cm2ftin", "stlb-change", "ftin-vs-cm", "f-mean-c"] }[d]
   );
   const who = rng.pick(NAMES);
 
@@ -409,6 +409,103 @@ function genUnits(d, rng) {
     });
   }
 
+  if (kind === "f-rise") {
+    // Medium twist: a temperature difference converts without the 32.
+    const a = rng.int(40, 70);
+    const b = a + rng.int(9, 45);
+    const exact = ((b - a) * 5) / 9;
+    return make(rng, {
+      kind, values: { a, b }, exact, o: R1, unit: "°C",
+      prompt: `The air temperature rose from ${a} °F to ${b} °F during the morning. How many °C did it rise by? Use ${F_TO_C}.`,
+      intro: "Work with the rise itself: a difference of 1 °F is 5/9 of a difference of 1 °C. Subtracting the two readings first means the 32 cancels.",
+      lines: [row("_start", a), row("_end", b), step("_rise_f", "_end - _start", `${b - a} °F`), step("_rise_c", "_rise_f * 5 / 9", res(exact, R1, "°C"))],
+      candidates: [((b - 32) * 5) / 9 - a, ((b - a - 32) * 5) / 9, ((b - a) * 9) / 5],
+      given: [["_start", a], ["_end", b]],
+      hints: ["Is the 32 needed here? Think about what happens to it when you compare two readings.", `Find the rise in °F first, then convert the rise.${thenRound(R1)}`],
+    });
+  }
+
+  if (kind === "kg-lb-sum") {
+    const a = rng.int(5, 30);
+    const b = rng.int(20, 80);
+    const exact = a + b / LB;
+    return make(rng, {
+      kind, values: { a, b }, exact, o: R1, unit: "kg",
+      prompt: `A traveller's two bags weigh ${a} kg and ${b} lb. What is their total mass in kilograms? Use 1 kg = 2.2046 lb.`,
+      intro: "Put both masses in kilograms before adding.",
+      lines: [row("_bag_kg", a), row("_bag_lb", b), step("_bag2", "_bag_lb / 2.2046", `${num(b / LB)} kg`), step("_total", "_bag_kg + _bag2", res(exact, R1, "kg"))],
+      candidates: [a + b, a + b * LB, (a * LB + b) / LB + a],
+      given: [["_bag_kg", a], ["_bag_lb", b], ["_lb_per_kg", LB]],
+      hints: ["The two masses are in different units, so you can't add them as they are.", `Change the ${b} lb to kg, then add.${thenRound(R1)}`],
+    });
+  }
+
+  if (kind === "hip-diff") {
+    const w = rng.int(70, 95);
+    const hin = rng.int(34, 46);
+    const exact = hin * CM - w;
+    if (exact < 3) return null;
+    return make(rng, {
+      kind, values: { w, hin }, exact, o: R1, unit: "cm",
+      prompt: `${who}'s waist measures ${w} cm and hips measure ${hin} inches. By how many cm is the hip measurement larger than the waist? Use 1 inch = 2.54 cm.`,
+      intro: "Change the hip measurement to centimetres, then subtract the waist.",
+      lines: [row("_waist", w), row("_hip_in", hin), step("_hip", "_hip_in * 2.54", `${num(hin * CM)} cm`), step("_diff", "_hip - _waist", res(exact, R1, "cm"))],
+      candidates: [hin - w, hin / CM - w, hin * CM + w],
+      given: [["_waist", w], ["_hip_in", hin], ["_cm_per_in", CM]],
+      hints: ["The two measurements use different units, so convert before you compare.", `Change the hip measurement to cm, then take away the waist.${thenRound(R1)}`],
+    });
+  }
+
+  if (kind === "stlb-change") {
+    const st = rng.int(8, 17);
+    const lb = rng.int(0, 13);
+    const total = st * 14 + lb;
+    const now = roundTo(total / LB - rng.int(15, 90) / 10, 1);
+    const exact = total / LB - now;
+    return make(rng, {
+      kind, values: { st, lb, now }, exact, o: R1, unit: "kg",
+      prompt: `${who}'s mass was ${st} st ${lb} lb and is now ${num(now)} kg. How many kilograms lower is the new mass? Use 1 stone = 14 lb and 1 kg = 2.2046 lb.`,
+      intro: "Turn the old mass into pounds, then kilograms, and subtract the new mass.",
+      lines: [row("_st", st), row("_lb", lb), row("_now", now), step("_pounds", "_st * 14 + _lb", `${total} lb`), step("_old", "_pounds / 2.2046", `${num(total / LB)} kg`), step("_change", "_old - _now", res(exact, R1, "kg"))],
+      candidates: [total / LB + now, total - now, (st * 14) / LB - now],
+      given: [["_st", st], ["_lb", lb], ["_now", now]],
+      hints: ["Put both masses in kilograms. The old one is in stones and pounds, so change it to pounds first.", `Divide the pounds by 2.2046 to get kg, then take away ${num(now)} kg.${thenRound(R1)}`],
+    });
+  }
+
+  if (kind === "ftin-vs-cm") {
+    const ft = rng.int(5, 6);
+    const inch = ft === 6 ? rng.int(0, 3) : rng.int(2, 11);
+    const aCm = (ft * 12 + inch) * CM;
+    const bCm = Math.round(aCm) - rng.int(3, 20);
+    const exact = aCm - bCm;
+    const who2 = rng.pick(NAMES.filter((n) => n !== who));
+    return make(rng, {
+      kind, values: { ft, inch, bCm }, exact, o: R1, unit: "cm",
+      prompt: `${who} is ${ft} ft ${inch} in tall and ${who2} is ${bCm} cm tall. How many centimetres taller is ${who}? Use 1 ft = 12 in and 1 in = 2.54 cm.`,
+      intro: "Change both heights to centimetres, then subtract.",
+      lines: [row("_ft", ft), row("_in", inch), row("_other", bCm), step("_inches", "_ft * 12 + _in", `${ft * 12 + inch} in`), step("_height", "_inches * 2.54", `${num(aCm)} cm`), step("_diff", "_height - _other", res(exact, R1, "cm"))],
+      candidates: [aCm - bCm / CM, ft * 30.48 + inch - bCm, ((ft * 10 + inch) * CM) - bCm],
+      given: [["_ft", ft], ["_in", inch], ["_other", bCm]],
+      hints: ["One height is in feet and inches, the other in cm. Change the first one to cm.", `Feet and inches to total inches, then × 2.54. Subtract ${bCm} cm at the end.${thenRound(R1)}`],
+    });
+  }
+
+  if (kind === "f-mean-c") {
+    const a = rng.int(400, 950) / 10;
+    const b = rng.int(400, 950) / 10;
+    const exact = (((a + b) / 2 - 32) * 5) / 9;
+    return make(rng, {
+      kind, values: { a, b }, exact, o: R1, unit: "°C", allowNeg: true,
+      prompt: `Two outdoor thermometers read ${num(a)} °F and ${num(b)} °F. What is the mean of the two readings in °C? Use ${F_TO_C}. Work from the unrounded mean.`,
+      intro: "Find the mean in °F first, then convert that mean to °C.",
+      lines: [row("_a", a), row("_b", b), step("_mean", "(_a + _b) / 2", `${num((a + b) / 2)} °F`), step("_c", "(_mean - 32) * 5 / 9", res(exact, R1, "°C"))],
+      candidates: [(((a - 32) * 5) / 9 + (b - 32) * 5 / 9 + 32) / 2, (a + b) / 2 - 32, ((((a + b) / 2) * 5) / 9) - 32],
+      given: [["_a", a], ["_b", b], ["_offset", 32]],
+      hints: ["Find the mean of the two readings before converting.", `Then subtract 32 from the mean and multiply by 5/9.${thenRound(R1)}`],
+    });
+  }
+
   if (kind === "stlb2kg") {
     const st = rng.int(7, 18);
     const lb = rng.int(1, 13);
@@ -461,7 +558,7 @@ function genUnits(d, rng) {
 // ---- BMI
 
 function genBmi(d, rng) {
-  const kind = rng.pick({ easy: ["bmi"], medium: ["bmi-cm", "mass-at-bmi", "bmi-cat"], hard: ["bmi-imp", "mass-at-bmi-cm", "bmi-multi"] }[d]);
+  const kind = rng.pick({ easy: ["bmi"], medium: ["bmi-cm", "mass-at-bmi", "bmi-cat"], hard: ["bmi-imp", "bmi-change", "imp-cat"] }[d]);
   const who = rng.pick(NAMES);
   const hcm = rng.int(150, 196);
   const h = hcm / 100;
@@ -547,6 +644,49 @@ function genBmi(d, rng) {
     });
   }
 
+  if (kind === "bmi-change") {
+    // Hard: BMI before and after a change in mass, and the difference.
+    const m1 = rng.int(500, 1100) / 10;
+    let dm = rng.int(30, 150) / 10;
+    if (rng.next() < 0.5) dm = -dm;
+    const m2 = roundTo(m1 + dm, 1);
+    const b1 = m1 / (h * h);
+    const b2 = m2 / (h * h);
+    if (b1 < 16 || b1 > 40 || b2 < 16 || b2 > 40) return null;
+    const exact = b2 - b1;
+    return make(rng, {
+      kind: "bmi-change", values: { m1, m2, h }, exact, o: R1, unit: "", allowNeg: true,
+      prompt: `${who} is ${hcm} cm tall. Their mass changes from ${num(m1)} kg to ${num(m2)} kg. By how much does their BMI change? Use ${FORMULA}. Work from unrounded BMI values.${SIGNED_NOTE}`,
+      intro: `Work out the BMI before and after (${FORMULA}), then subtract. The height is the same both times.`,
+      lines: [row("_m1", m1), row("_m2", m2), row("_height_cm", hcm), step("_height", "_height_cm / 100", `${num(h)} m`), step("_b1", "_m1 / _height^2", `${num(b1)}`), step("_b2", "_m2 / _height^2", `${num(b2)}`), step("_change", "_b2 - _b1", res(exact, R1, ""))],
+      candidates: [-exact, m2 - m1, (m2 - m1) / h],
+      given: [["_m1", m1], ["_m2", m2], ["_height_cm", hcm]],
+      hints: ["Change the height to metres first, then find the BMI for each mass.", `Subtract the first BMI from the second; a fall gives a negative number.${thenRound(R1)}`],
+    });
+  }
+
+  if (kind === "imp-cat") {
+    const lb = rng.int(100, 260);
+    const ft = rng.int(4, 6);
+    const inch = ft === 4 ? rng.int(10, 11) : ft === 6 ? rng.int(0, 4) : rng.int(0, 11);
+    const kg = lb / LB;
+    const hm = ((ft * 12 + inch) * CM) / 100;
+    const bmi = kg / (hm * hm);
+    if (bmi < 16 || bmi > 40 || !bmiClear(bmi)) return null;
+    const cat = bmiCatOf(bmi);
+    return makeMulti({
+      values: { lb, ft, inch, m: kg, h: hm },
+      prompt: `${who} is ${ft} ft ${inch} in tall with a mass of ${lb} lb. Use ${FORMULA}, 1 kg = 2.2046 lb, 1 ft = 12 in and 1 in = 2.54 cm. ${BMI_TABLE}`,
+      parts: [
+        { id: "bmi", label: "Calculation", ask: "What is the BMI?", kind: "bmi-imp", exact: bmi, o: R1, hint: "Convert the mass to kg and the height to metres before using the formula." },
+        { id: "cat", label: "Category", ask: "Which general adult range is it in?", cat: "bmi", answer: cat, choices: BMI_CATS, hint: "Compare the BMI you found with the boundaries 18.5, 25 and 30." },
+      ],
+      intro: `Convert to kg and metres, apply ${FORMULA}, then place the result in a range.`,
+      lines: [row("_lb", lb), row("_ft", ft), row("_in", inch), step("_kg", "_lb / 2.2046", `${num(kg)} kg`), step("_height", "(_ft * 12 + _in) * 2.54 / 100", `${num(hm)} m`), step("_bmi", "_kg / _height^2", res(bmi, R1, "")), "", `${num(roundTo(bmi, 1))} is in the **${cat}** range.`],
+      given: [["_lb", lb], ["_ft", ft], ["_in", inch]],
+    });
+  }
+
   // bmi-imp (hard): pounds and feet + inches, converted to kg and m first.
   const lb = rng.int(100, 260);
   const ft = rng.int(4, 6);
@@ -578,7 +718,7 @@ function genBmi(d, rng) {
 // ---- Body ratios
 
 function genRatios(d, rng) {
-  const kind = rng.pick({ easy: ["whtr", "whr"], medium: ["whtr-in", "waist-for-ratio", "pct-change", "whr"], hard: ["mass-after-pct", "old-from-pct", "pct-multi", "whtr-imp"] }[d]);
+  const kind = rng.pick({ easy: ["whtr", "whr"], medium: ["whtr-in", "waist-for-ratio", "pct-change", "whtr-after"], hard: ["mass-after-pct", "old-from-pct", "pct-multi", "whtr-imp"] }[d]);
   const who = rng.pick(NAMES);
   const PCT = "percentage change = (new − old) ÷ old × 100";
 
@@ -644,6 +784,22 @@ function genRatios(d, rng) {
       candidates: [hip / waist, (hip - waist) / hip, waist / (waist + hip)],
       given: [["_waist", waist], ["_hip", hip]],
       hints: ["The ratio is waist ÷ hip, with both in the same units.", `Work out \`${waist} ÷ ${hip}\` (in the calculator: \`_waist / _hip\`).${thenRound(R2)}`],
+    });
+  }
+
+  if (kind === "whtr-after") {
+    const hcm = rng.int(150, 196);
+    const waist = rng.int(70, 112);
+    const dx = rng.int(2, 9);
+    const exact = (waist - dx) / hcm;
+    return make(rng, {
+      kind, values: { waist, dx, height: hcm }, exact, o: R2, unit: "",
+      prompt: `${who}'s waist measured ${waist} cm. It is now ${dx} cm smaller, and height is ${hcm} cm. What is the new waist-to-height ratio? Use waist-to-height ratio = waist ÷ height.`,
+      intro: "Find the new waist first, then divide by the height (both in cm).",
+      lines: [row("_waist", waist), row("_smaller", dx), row("_height", hcm), step("_new", "_waist - _smaller", `${waist - dx} cm`), step("_ratio", "_new / _height", res(exact, R2, ""))],
+      candidates: [waist / hcm, (waist + dx) / hcm, dx / hcm],
+      given: [["_waist", waist], ["_smaller", dx], ["_height", hcm]],
+      hints: [`The ratio uses the new waist, not the old one: take ${dx} cm off first.`, `Divide the new waist by the height.${thenRound(R2)}`],
     });
   }
 
@@ -752,6 +908,14 @@ const REV = {
   c2f: (k, x) => ((x - 32) * 5) / 9 - k.c,
   f2c: (k, x) => (x * 9) / 5 + 32 - k.f,
   stlb2kg: (k, x) => x * LB - (14 * k.st + k.lb),
+  "f-rise": (k, x) => (x * 9) / 5 - (k.b - k.a),
+  "kg-lb-sum": (k, x) => (x - k.a) * LB - k.b,
+  "hip-diff": (k, x) => (x + k.w) / CM - k.hin,
+  "stlb-change": (k, x) => (x + k.now) * LB - (14 * k.st + k.lb),
+  "ftin-vs-cm": (k, x) => (x + k.bCm) / CM - (12 * k.ft + k.inch),
+  "f-mean-c": (k, x) => 2 * ((x * 9) / 5 + 32) - k.a - k.b,
+  "bmi-change": (k, x) => x * k.h * k.h - (k.m2 - k.m1),
+  "whtr-after": (k, x) => x * k.height - (k.waist - k.dx),
   bmi: (k, x) => x * k.h * k.h - k.m,
   "mass-at-bmi": (k, x) => x / (k.h * k.h) - k.b,
   "bmi-imp": (k, x) => x * ((12 * k.ft + k.inch) * 0.0254) ** 2 - k.lb / LB,

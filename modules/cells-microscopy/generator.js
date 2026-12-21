@@ -17,6 +17,11 @@ const roundTo = (n, d) => {
   return Object.is(r, -0) ? 0 : r;
 };
 const num = (n) => String(clean(n));
+// True when x sits exactly on a rounding half-step at d decimals (e.g. 3.775 at 2 dp).
+const isTie = (x, d) => {
+  const t = Math.abs(x) * 10 ** d;
+  return Math.abs(t - Math.floor(t) - 0.5) < 1e-6;
+};
 const tolFor = (d) => (d > 0 ? 0.5 * 10 ** -d : 0);
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
@@ -212,6 +217,7 @@ function genMagnification(difficulty, rng) {
     given,
     params: { sub: "mag", kind: "plain", unknown, values: { I, A, M }, actualUnit },
   };
+  if (d !== null && isTie(exact, d)) return genMagnification(difficulty, rng); // never sit on a rounding half-step
   return finish(base, exact, d, cands, rng);
 }
 
@@ -244,6 +250,7 @@ function scaleBar(kind, rng) {
   ];
   const step1 = `The scale bar gives the magnification: \`${barImage} mm = ${barImage * 1000} µm\`, so \`M = ${barImage * 1000} ÷ ${barActual}\` ${resultTxt(M, 0, "")}.`;
   const step2 = `Actual length = image ÷ magnification: \`${cellImage * 1000} µm ÷ ${num(roundTo(M, 4))}\`. Or by proportion: \`${cellImage} ÷ ${barImage} × ${barActual}\` ${resultTxt(actual, 2, " µm")}.`;
+  if (kind === "multi" && isTie(actual, 2)) return scaleBar(kind, rng);
   if (kind === "multi") {
     return {
       prompt: intro,
@@ -266,6 +273,7 @@ function scaleBar(kind, rng) {
     };
   }
   const wantSize = rng.next() < 0.6;
+  if (wantSize && isTie(actual, 2)) return scaleBar(kind, rng);
   if (wantSize) {
     return finish(
       {
@@ -317,23 +325,101 @@ function genUnits(difficulty, rng) {
     const from = up ? big : small, to = up ? small : big;
     return unitConv(v, from, to, rng, "easy");
   }
-  if (difficulty === "medium") {
-    const pairs = [["m", "µm"], ["mm", "nm"], ["cm", "µm"], ["m", "mm"], ["µm", "nm"], ["mm", "µm"]];
-    const [big, small] = rng.pick(pairs);
-    const up = rng.next() < 0.5;
-    const steps = EXP[big] - EXP[small];
-    let v;
-    if (up) v = steps >= 6 ? rng.int(1, 999) / 1000 : rng.int(1, 999) / 100;
-    else v = rng.int(5, 9999) * (steps >= 6 ? 10 ** (steps - 4) : 10 ** Math.max(0, steps - 3));
-    v = clean(v);
-    const from = up ? big : small, to = up ? small : big;
-    const out = clean(v * 10 ** (EXP[from] - EXP[to]));
-    if (out < 0.001 || out > 1e7) return unitConv(v, from, to, rng, "medium", true);
-    return unitConv(v, from, to, rng, "medium");
-  }
+  if (difficulty === "medium") return mediumUnits(rng.pick(["area", "order", "chain"]), rng);
   const kind = rng.pick(["stdForm", "stdForm", "times", "fit"]);
   if (kind === "stdForm") return stdForm(rng);
   return compareSizes(kind, rng);
+}
+
+// Medium: a compound unit (area), putting sizes in order, or a row of cells end to end.
+const LEN_NOTE = "(1 m = 1000 mm, 1 mm = 1000 µm, 1 µm = 1000 nm, 1 cm = 10 mm.)";
+function mediumUnits(kind, rng) {
+  if (kind === "area") {
+    const [big, small] = rng.pick([["mm", "µm"], ["cm", "mm"], ["µm", "nm"]]);
+    const lin = 10 ** (EXP[big] - EXP[small]); // 1000 or 10
+    const f = lin * lin;
+    const up = rng.next() < 0.5; // big² -> small² (multiply)
+    const k = rng.int(1, 99);
+    const v = up ? clean(k / 10) : clean((k * f) / 10);
+    const from = up ? big : small, to = up ? small : big;
+    const exact = up ? clean(v * f) : clean(k / 10);
+    const what = rng.pick(["a tissue section", "a stained region", "a viewing window", "a cell sample"]);
+    const given = [["_area", v], ["_f", lin]].filter(([, x]) => x !== exact).map(([label, value]) => ({ label, value }));
+    return finish(
+      {
+        prompt: `${cap(what)} has an area of ${num(v)} ${from}². What is this area in ${to}²? ${LEN_NOTE}`,
+        ...(given.length === 2 ? { given } : {}),
+        explanation: `A length conversion from ${from} to ${to} is a factor of ${num(lin)}. For an area, the factor applies to both sides, so it is applied twice: ${num(lin)} × ${num(lin)} = ${num(f)}.\n\n\`${num(v)} ${up ? "×" : "÷"} ${num(f)}\` = **${num(exact)} ${to}²**`,
+        hints: [
+          `An area is length × width. Think about what the unit change does to each of the two lengths.`,
+          `The factor between ${from} and ${to} is ${num(lin)}, and it applies to both lengths. ${up ? "Multiply" : "Divide"} by it twice.`,
+        ],
+        params: { sub: "units", kind: "area", v, from, to },
+      },
+      exact,
+      null,
+      [up ? v * lin : v / lin, up ? v * f * lin : v / (f * lin), up ? v * f * 10 : v / (f * 10), up ? v / f : v * f],
+      rng,
+      { min: 0.0009, max: 1e9 },
+    );
+  }
+  if (kind === "order") {
+    const want = rng.pick(["largest", "smallest"]);
+    let items;
+    for (let tries = 0; tries < 200; tries++) {
+      const ns = [];
+      while (ns.length < 4) {
+        const n = 100 * rng.int(8, 99);
+        if (ns.every((x) => Math.abs(x - n) >= 300)) ns.push(n);
+      }
+      const us = ns.map(() => rng.pick(["nm", "µm", "mm"]));
+      if (new Set(us).size < 3) continue;
+      items = ns.map((n, i) => ({ v: clean(n / 10 ** (EXP[us[i]] - EXP.nm)), u: us[i] }));
+      break;
+    }
+    if (!items) items = [{ v: 4200, u: "nm" }, { v: 3.1, u: "µm" }, { v: 0.0052, u: "mm" }, { v: 2.5, u: "µm" }];
+    const nmOf = (it) => it.v * 10 ** (EXP[it.u] + 9);
+    const texts = items.map((it) => `${num(it.v)} ${it.u}`);
+    const pick = items.reduce((b, it, i) => ((want === "largest" ? nmOf(it) > nmOf(items[b]) : nmOf(it) < nmOf(items[b])) ? i : b), 0);
+    const order = items.map((it, i) => [nmOf(it), texts[i]]).sort((x, y) => x[0] - y[0]);
+    return {
+      prompt: `Four structures were measured: ${texts.join(", ")}. Which is the ${want}? ${LEN_NOTE}`,
+      answerType: "choice",
+      answer: texts[pick],
+      choices: rng.shuffle(texts.slice()),
+      explanation: `The sizes use different units, so put them all in nanometres: ${items.map((it, i) => `${texts[i]} = ${num(nmOf(it))} nm`).join("; ")}.\n\nFrom smallest to largest: ${order.map((o) => o[1]).join(" < ")}, so the ${want} is **${texts[pick]}**.`,
+      hints: [
+        "You can't compare numbers that are in different units. Choose one unit and convert every size to it.",
+        `Nanometres work well here, because every size becomes a whole number. Then pick the ${want}.`,
+      ],
+      params: { sub: "units", kind: "order", items, want },
+    };
+  }
+  // chain: n cells end to end, total length in the bigger unit.
+  const [su, bu] = rng.pick([["nm", "µm"], ["µm", "mm"]]);
+  const v = su === "nm" ? rng.int(20, 300) : rng.int(5, 90);
+  const n = rng.int(20, 500);
+  const things = su === "nm" ? ["virus particles", "ribosomes", "bacteriophage heads"] : ["bacteria", "red blood cells", "yeast cells", "cheek cells"];
+  const thing = rng.pick(things);
+  const exact = clean((v * n) / 1000);
+  const total = v * n;
+  return finish(
+    {
+      prompt: `${n} ${thing}, each ${v} ${su} across, are lined up side by side in a row. How long is the row, in ${bu}? ${LEN_NOTE}`,
+      ...(exact !== n && exact !== v ? { given: [{ label: "_size", value: v }, { label: "_count", value: n }] } : {}),
+      explanation: `Total length in ${su}: \`${v} × ${n}\` = ${total} ${su}.\n\nThen ${su} to ${bu}: \`${total} ÷ 1000\` = **${num(exact)} ${bu}**.`,
+      hints: [
+        `First find the length of the whole row in ${su}: one size × the number of them.`,
+        `Then change that total from ${su} to ${bu}: the unit gets bigger, so the number gets smaller (divide by 1000).`,
+      ],
+      params: { sub: "units", kind: "chain", v, n, su, bu },
+    },
+    exact,
+    null,
+    [total, v / 1000 + n, (v * n) / 100, v * n * 1000],
+    rng,
+    { min: 0.0009, max: 1e9 },
+  );
 }
 
 function unitConv(v, from, to, rng, level, retry = false) {
@@ -450,6 +536,7 @@ function compareSizes(kind, rng) {
     if (big[3] !== small[3] && ratio >= 2) break;
   }
   const d = kind === "fit" ? 0 : Number.isInteger(clean(ratio)) ? null : 2;
+  if (d === 2 && isTie(ratio, 2)) return compareSizes(kind, rng);
   const conv = clean(10 ** (EXP[big[3]] - EXP[small[3]]));
   const bigInSmall = clean(bv * conv);
   const prompt =
@@ -954,6 +1041,16 @@ function expected(p, partId) {
     }
     case "units": {
       if (p.kind === "conv") return { num: (p.v * NM[p.from]) / NM[p.to] };
+      if (p.kind === "area") return { num: p.v * (NM[p.from] / NM[p.to]) ** 2 };
+      if (p.kind === "chain") return { num: (p.v * p.n * NM[p.su]) / NM[p.bu] };
+      if (p.kind === "order") {
+        const nm = p.items.map((it) => it.v * NM[it.u]);
+        const target = p.want === "largest" ? Math.max(...nm) : Math.min(...nm);
+        const hit = nm.filter((x) => x === target);
+        if (hit.length !== 1) return null;
+        const it = p.items[nm.indexOf(target)];
+        return { str: `${num(it.v)} ${it.u}` };
+      }
       if (p.kind === "std") return { std: p.v * NM[p.unit] }; // in nm
       const ratio = (p.bv * NM[p.bu]) / (p.sv * NM[p.su]);
       if (p.kind === "fit") {

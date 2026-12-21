@@ -14,6 +14,8 @@
 3. To find grams from kcal, divide by the kcal per gram.
 4. If you're given a percentage of the total energy instead, find that share first (total × % ÷ 100), then divide by the kcal per gram.
 
+5. To compare two nutrients, work out each one's kcal, then subtract. For a recipe shared between servings, find the whole recipe's energy first, then divide by the number of servings.
+
 Example: 20 g of fat gives 20 × 9 = 180 kcal. If 30% of a 600 kcal meal is fat, that's 180 kcal, so 180 ÷ 9 = 20 g of fat.
 
 **Watch out:** fat is 9 kcal per gram, not 4.
@@ -23,6 +25,7 @@ Example: 20 g of fat gives 20 × 9 = 180 kcal. If 30% of a 600 kcal meal is fat,
 1. kcal → kJ: multiply by 4.184.
 2. kJ → kcal: divide by 4.184.
 3. For MJ, change between kJ and MJ with × or ÷ 1000.
+4. Two figures in different units can't be compared directly: put both in kcal (or both in kJ) first. A label figure for a portion can be scaled to 100 g with × 100 ÷ portion size.
 
 Example: 500 kcal × 4.184 = 2092 kJ.
 
@@ -33,6 +36,7 @@ Example: 500 kcal × 4.184 = 2092 kJ.
 1. Per portion = per 100 g × portion size ÷ 100.
 2. % of RI = amount ÷ reference intake × 100.
 3. To find how many grams contain an amount, use amount × 100 ÷ amount per 100 g.
+4. For two portion sizes, scale the label to each and subtract. For several portions in a day, add up the amount first, then find the % of the RI.
 
 Example: 12 g of sugars per 100 g in a 40 g portion is 12 × 40 ÷ 100 = 4.8 g.
 
@@ -44,6 +48,7 @@ Example: 12 g of sugars per 100 g in a 40 g portion is 12 × 40 ÷ 100 = 4.8 g.
 2. For a week with the same daily figures, multiply the daily balance by 7.
 3. A mean is the total ÷ the number of days.
 4. % of energy from a nutrient = its kcal ÷ total kcal × 100.
+5. Working backwards: a planned mean over n days means the n days must total n × the mean. Subtract the days already recorded to find the missing one.
 
 Example: 2200 kcal in and 2450 kcal out gives 2200 − 2450 = −250 kcal.
 

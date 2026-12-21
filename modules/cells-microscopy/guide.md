@@ -23,6 +23,7 @@ Example: an image of 6 mm = 6000 µm of a cell 20 µm long gives `M = 6000 ÷ 20
 2. Multiply when going to a smaller unit, divide when going to a bigger one.
 3. Standard form: a number from 1 to just under 10, times a power of ten. 1 mm = 10⁻³ m, 1 µm = 10⁻⁶ m, 1 nm = 10⁻⁹ m.
 4. To compare sizes, put both in the same unit and divide. "How many fit" means round **down**.
+5. For an area, the length factor applies twice: 1 mm² = 1000 × 1000 µm². To order sizes given in mixed units, convert them all to one unit (nm works well). For a row of cells, find the total length in the small unit first, then change unit.
 
 Example: 25 µm = 25 × 10⁻⁶ m = 2.5 × 10⁻⁵ m.
 

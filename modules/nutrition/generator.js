@@ -280,7 +280,7 @@ const tenths = (rng, [lo, hi]) => rng.int(Math.round(lo * 10), Math.round(hi * 1
 // ---- Energy from food
 
 function genEnergyFood(d, rng) {
-  const kind = rng.pick({ easy: ["macro"], medium: ["macro-dec", "total", "grams-from-kcal"], hard: ["total-dec", "food-multi", "grams-from-kcal"] }[d]);
+  const kind = rng.pick({ easy: ["macro"], medium: ["kcal-diff", "total", "grams-from-kcal"], hard: ["per-serving", "food-multi", "grams-from-kcal"] }[d]);
   const meal = rng.pick(MEALS);
 
   if (kind === "macro" || kind === "macro-dec") {
@@ -297,6 +297,53 @@ function genEnergyFood(d, rng) {
       candidates: [g * (f === 9 ? 4 : 9), g + f, g * 7],
       given: [["_grams", g], ["_kcal_per_g", f]],
       hints: [`Each gram of ${nut} gives ${f} kcal.`, `Work out \`${num(g)} × ${f}\`.`],
+    });
+  }
+
+  if (kind === "kcal-diff") {
+    // Medium: two nutrients' kcal, then how many more kcal come from the bigger one.
+    const [n1, n2] = rng.pick([["fat", "carbohydrate"], ["fat", "protein"], ["carbohydrate", "protein"]]);
+    const f1 = FACT[n1];
+    const f2 = FACT[n2];
+    const rg = { carbohydrate: [10, 80], protein: [5, 40], fat: [2, 35] };
+    const g1 = rng.int(rg[n1][0], rg[n1][1]);
+    const g2 = rng.int(rg[n2][0], rg[n2][1]);
+    const exact = g1 * f1 - g2 * f2;
+    if (exact < 5) return null;
+    return make(rng, {
+      kind, values: { g1, f1, g2, f2 }, exact, o: EX, unit: "kcal",
+      prompt: `${meal} contains ${g1} g of ${n1} and ${g2} g of ${n2}. How many more kcal come from the ${n1} than from the ${n2}? Use: ${FACTS}.`,
+      intro: `Work out the kcal from each nutrient (grams × kcal per gram), then subtract the smaller from the larger.`,
+      lines: [row("_g1", g1), row("_g2", g2), step("_k1", `_g1 * ${f1}`, `${num(g1 * f1)} kcal`), step("_k2", `_g2 * ${f2}`, `${num(g2 * f2)} kcal`), step("_diff", "_k1 - _k2", res(exact, EX, "kcal"))],
+      candidates: [g1 * f1 + g2 * f2, (g1 - g2) * f1, (g1 - g2) * f2],
+      given: [["_g1", g1], ["_g2", g2]],
+      hints: [`Each nutrient has its own kcal per gram. Find the energy from the ${n1} and from the ${n2} separately.`, `Take the energy from the ${n2} away from the energy from the ${n1}.`],
+    });
+  }
+
+  if (kind === "per-serving") {
+    // Hard: three nutrients to a total, then shared between servings.
+    const C = rng.int(60, 360);
+    const P = rng.int(20, 160);
+    const F = rng.int(10, 120);
+    const n = rng.int(3, 8);
+    const total = 4 * C + 4 * P + 9 * F;
+    const exact = total / n;
+    return make(rng, {
+      kind, values: { C, P, F, n }, exact, o: R1, unit: "kcal",
+      prompt: `A recipe contains ${C} g of carbohydrate, ${P} g of protein and ${F} g of fat in total, and is shared equally between ${n} servings. How many kcal are in one serving? Use: ${FACTS}.`,
+      intro: "Find the energy from each nutrient, add them for the whole recipe, then divide by the number of servings.",
+      lines: [
+        row("_carb", C), row("_protein", P), row("_fat", F),
+        step("_total", "_carb * 4 + _protein * 4 + _fat * 9", `${num(total)} kcal`),
+        step("_serving", `_total / ${n}`, res(exact, R1, "kcal")),
+      ],
+      candidates: [total, (4 * (C + P + F)) / n, (total / n) * 2, total / (n + 1)],
+      given: [["_carb", C], ["_protein", P], ["_fat", F]],
+      hints: [
+        "The figures are for the whole recipe, so find its total energy first: each nutrient's grams × its kcal per gram, added together.",
+        `Then share the total between the ${n} servings.${thenRound(R1)}`,
+      ],
     });
   }
 
@@ -383,7 +430,7 @@ function genEnergyFood(d, rng) {
 // ---- Energy units
 
 function genUnitsE(d, rng) {
-  const kind = rng.pick({ easy: ["kcal2kj", "kj2kcal"], medium: ["kcal2kj", "kj2kcal", "label-kj"], hard: ["mj2kcal", "kcal2mj", "kj-multi"] }[d]);
+  const kind = rng.pick({ easy: ["kcal2kj", "kj2kcal"], medium: ["kj-per-100", "kj-kcal-diff", "label-kj"], hard: ["mj2kcal", "kcal2mj", "kj-multi"] }[d]);
   const NOTE = "Use 1 kcal = 4.184 kJ.";
 
   if (kind === "kcal2kj") {
@@ -414,6 +461,41 @@ function genUnitsE(d, rng) {
       candidates: [kj * KJ, kj / 4, kj / 4.2 - 10],
       given: [["_kj", kj], ["_kj_per_kcal", KJ]],
       hints: ["Every kcal is 4.184 kJ, so the number of kcal is smaller.", `Work out \`${kj} ÷ 4.184\`.${thenRound(o)}`],
+    });
+  }
+
+  if (kind === "kj-per-100") {
+    // Medium, working backwards: a label's kJ per portion -> kcal per 100 g.
+    const food = rng.pick(FOODS);
+    const portion = 5 * rng.int(Math.ceil(food.portion[0] / 5), Math.floor(food.portion[1] / 5));
+    const kjP = rng.int(Math.round((food.energy[0] * portion * KJ) / 100), Math.round((food.energy[1] * portion * KJ) / 100));
+    const exact = (kjP / KJ) * (100 / portion);
+    return make(rng, {
+      kind, values: { kjP, portion }, exact, o: R0, unit: "kcal",
+      prompt: `A ${portion} g portion of ${food.name} provides ${kjP} kJ. How many kcal are in 100 g? ${NOTE}`,
+      intro: "Change the portion's kJ to kcal, then scale from the portion up to 100 g.",
+      lines: [row("_kj", kjP), row("_portion", portion), step("_kcal", "_kj / 4.184", `${num(kjP / KJ)} kcal`), step("_kcal100", "_kcal * 100 / _portion", res(exact, R0, "kcal"))],
+      candidates: [(kjP * 100) / portion, kjP / KJ, ((kjP / KJ) * portion) / 100],
+      given: [["_kj", kjP], ["_portion", portion]],
+      hints: ["The figure is for the portion, not for 100 g. Change the kJ to kcal first.", `A portion of ${portion} g is ${portion}/100 of 100 g, so scale the energy up by 100 ÷ ${portion}.${thenRound(R0)}`],
+    });
+  }
+
+  if (kind === "kj-kcal-diff") {
+    // Medium: two foods labelled in different units; how many more kcal in the kJ one.
+    const kcalB = 10 * rng.int(15, 60);
+    const extra = rng.int(30, 250);
+    const kjA = Math.round((kcalB + extra) * KJ);
+    const exact = kjA / KJ - kcalB;
+    if (exact < 10) return null;
+    return make(rng, {
+      kind, values: { kjA, kcalB }, exact, o: R0, unit: "kcal",
+      prompt: `Snack A is labelled ${kjA} kJ and snack B is labelled ${kcalB} kcal. How many more kcal does snack A provide than snack B? ${NOTE}`,
+      intro: "The two labels use different units. Put snack A in kcal, then subtract snack B.",
+      lines: [row("_kj", kjA), row("_b", kcalB), step("_a", "_kj / 4.184", `${num(kjA / KJ)} kcal`), step("_diff", "_a - _b", res(exact, R0, "kcal"))],
+      candidates: [kjA - kcalB, kjA / KJ + kcalB, (kjA - kcalB) / KJ],
+      given: [["_kj", kjA], ["_b", kcalB]],
+      hints: ["You can't compare a kJ figure with a kcal figure directly. Put them in the same unit first.", `Change ${kjA} kJ to kcal, then take away ${kcalB} kcal.${thenRound(R0)}`],
     });
   }
 
@@ -484,7 +566,7 @@ function genUnitsE(d, rng) {
 // ---- Food labels
 
 function genLabels(d, rng) {
-  const kind = rng.pick({ easy: ["portion"], medium: ["portion", "pct-ri"], hard: ["pct-ri-100", "portion-for", "label-multi"] }[d]);
+  const kind = rng.pick({ easy: ["portion"], medium: ["pct-ri", "two-portions", "n-portions"], hard: ["pct-ri-100", "portion-for", "label-multi"] }[d]);
   const food = rng.pick(FOODS);
   const nut = rng.pick(["energy", "fat", "sugars", "protein", "salt"]);
   const per100 = nut === "energy" ? rng.int(food.energy[0], food.energy[1]) : tenths(rng, food[nut]);
@@ -507,6 +589,41 @@ function genLabels(d, rng) {
       candidates: [(per100 * 100) / portion, per100 * portion, per100 + portion / 100],
       given: [["_per100", per100], ["_portion", portion]],
       hints: [`A ${portion} g portion is ${portion}/100 of the 100 g amount.`, `Work out \`${num(per100)} × ${portion} ÷ 100\` (in the calculator: \`_per100 * _portion / 100\`).${thenRound(oAmt)}`],
+    });
+  }
+
+  if (kind === "two-portions") {
+    // Medium: the same label, two portion sizes; how much more is in the bigger one.
+    let p1 = rng.int(food.portion[0], food.portion[1]);
+    let p2 = rng.int(food.portion[0], food.portion[1]);
+    if (p1 > p2) [p1, p2] = [p2, p1];
+    if (p2 - p1 < 5) return null;
+    const exact = (per100 * (p2 - p1)) / 100;
+    return make(rng, {
+      kind, values: { per100, p1, p2 }, exact, o: oAmt, unit: u,
+      prompt: `A label for ${food.name} shows ${num(per100)} ${u} of ${lab} per 100 g. How much more ${lab} is in a ${p2} g portion than in a ${p1} g portion, in ${u}? Use ${SCALE}.`,
+      intro: "Find the amount in each portion, then subtract the smaller from the larger.",
+      lines: [row("_per100", per100), row("_big", p2), row("_small", p1), step("_a", "_per100 * _big / 100", `${num((per100 * p2) / 100)} ${u}`), step("_b", "_per100 * _small / 100", `${num((per100 * p1) / 100)} ${u}`), step("_diff", "_a - _b", res(exact, oAmt, u))],
+      candidates: [(per100 * (p2 + p1)) / 100, (per100 * p2) / 100, per100 * (p2 - p1)],
+      given: [["_per100", per100], ["_big", p2], ["_small", p1]],
+      hints: ["The label is per 100 g, so scale it to each portion size separately.", `Take the amount in the ${p1} g portion away from the amount in the ${p2} g portion.${thenRound(oAmt)}`],
+    });
+  }
+
+  if (kind === "n-portions") {
+    // Medium: a per-portion amount eaten several times, as a percentage of the RI.
+    const amt = roundTo(amount, oAmt.dp);
+    if (!(amt > 0)) return null;
+    const n = rng.int(2, 4);
+    const exact = ((amt * n) / RI[nut]) * 100;
+    return make(rng, {
+      kind, values: { amount: amt, n, ri: RI[nut] }, exact, o: R0, unit: "%",
+      prompt: `One portion of ${food.name} contains ${num(amt)} ${u} of ${lab}. ${riText} Someone eats ${n} portions in a day. What percentage of the RI is this? Use ${PCTRI}.${PCT_NOTE}`,
+      intro: `Find the total amount eaten, then use ${PCTRI}.`,
+      lines: [row("_amount", amt), row("_ri", RI[nut]), step("_total", `_amount * ${n}`, `${num(amt * n)} ${u}`), step("_pct", "_total / _ri * 100", res(exact, R0, "%"))],
+      candidates: [(amt / RI[nut]) * 100, ((amt * n) / RI[nut]), (RI[nut] / (amt * n)) * 100],
+      given: [["_amount", amt], ["_ri", RI[nut]]],
+      hints: [`The amount in the prompt is for one portion. How much is in ${n} portions?`, `Divide that total by the reference intake, ${RI[nut]}, and multiply by 100.${thenRound(R0)}`],
     });
   }
 
@@ -575,7 +692,7 @@ function genLabels(d, rng) {
 // ---- Energy balance
 
 function genBalance(d, rng) {
-  const kind = rng.pick({ easy: ["net"], medium: ["week", "avg", "pct-fat"], hard: ["pct-macro", "balance-multi", "avg"] }[d]);
+  const kind = rng.pick({ easy: ["net"], medium: ["week", "avg", "pct-fat"], hard: ["pct-macro", "balance-multi", "avg-missing"] }[d]);
   const who = rng.pick(NAMES);
   const BAL = "energy balance = energy in − energy out";
   const NEG_NOTE = " If more energy is used than taken in, the answer is negative.";
@@ -628,6 +745,27 @@ function genBalance(d, rng) {
       candidates: [sum / (n - 1), sum / (n + 1), (Math.max(...days) + Math.min(...days)) / 2],
       given: days.map((v, i) => [labels[i], v]),
       hints: [`Add all ${n} daily totals (in the calculator: \`${labels.join(" + ")}\`).`, `Divide the total by ${n}, the number of days.${thenRound(R0)}`],
+    });
+  }
+
+  if (kind === "avg-missing") {
+    // Hard, working backwards: six recorded days and a planned weekly mean give the seventh day.
+    const days = Array.from({ length: 6 }, () => rng.int(1500, 3200));
+    const sum = days.reduce((a, b) => a + b, 0);
+    const T = 10 * rng.int(190, 260);
+    const exact = 7 * T - sum;
+    if (exact < 1000 || exact > 3500) return null;
+    const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const list = days.map((v, i) => `${DAYS[i]} ${v} kcal`).join(", ");
+    const labels = days.map((_, i) => `_${DAYS[i].slice(0, 3).toLowerCase()}`);
+    return make(rng, {
+      kind, values: { sum, T }, exact, o: EX, unit: "kcal",
+      prompt: `For this exercise, ${who}'s planned mean intake for a week is ${T} kcal a day. The diary so far records: ${list}. How many kcal must Sunday's entry be for the week's mean to equal the plan? Use mean = total ÷ number of days.`,
+      intro: "The whole week must total 7 × the planned mean. Subtract the six days already recorded.",
+      lines: [...days.map((v, i) => row(labels[i], v)), row("_plan", T), step("_week", "_plan * 7", `${num(7 * T)} kcal`), step("_recorded", labels.join(" + "), `${sum} kcal`), step("_sunday", "_week - _recorded", res(exact, EX, "kcal"))],
+      candidates: [T - sum / 6, 7 * T - sum / 6, sum / 6],
+      given: [...days.map((v, i) => [labels[i], v]), ["_plan", T]].slice(0, 8),
+      hints: ["Work backwards: a mean of T kcal over 7 days means the 7 days must add up to a total.", "Find that weekly total, then take away what the six recorded days add up to."],
     });
   }
 
@@ -696,6 +834,13 @@ const GEN = { "energy-from-food": genEnergyFood, "energy-units": genUnitsE, "foo
 
 // Reverse formulas: residual in terms of a stated input.
 const REV = {
+  "kcal-diff": (k, x) => x - (k.g1 * k.f1 - k.g2 * k.f2),
+  "per-serving": (k, x) => x * k.n - (4 * k.C + 4 * k.P + 9 * k.F),
+  "kj-per-100": (k, x) => (x * k.portion * KJ) / 100 - k.kjP,
+  "kj-kcal-diff": (k, x) => (x + k.kcalB) * KJ - k.kjA,
+  "two-portions": (k, x) => (x * 100) / (k.p2 - k.p1) - k.per100,
+  "n-portions": (k, x) => (x * k.ri) / 100 / k.n - k.amount,
+  "avg-missing": (k, x) => x + k.sum - 7 * k.T,
   macro: (k, x) => x / k.f - k.g,
   "grams-from-kcal": (k, x) => x * k.f - k.kcal,
   "grams-from-pct": (k, x) => (x * k.f * 100) / k.total - k.pct,
