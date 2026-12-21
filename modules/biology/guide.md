@@ -23,6 +23,8 @@
 
 Watch out: the cell *membrane* controls what enters and leaves; the cell *wall* gives support.
 
+Microscope magnification = eyepiece × objective. Plasmolysis is a plant cell losing water so the membrane pulls from the wall; differentiation is a cell becoming specialised; plasmids are small DNA rings in bacteria.
+
 ## Human body
 1. Find the organ system first (circulatory, respiratory, digestive, excretory, hormonal), then the part.
 2. Blood: red cells carry oxygen (using **haemoglobin**), white cells fight infection, **platelets** clot.
@@ -43,6 +45,8 @@ Example: Aa × aa gives Aa, Aa, aa, aa, so half the offspring are Aa.
 
 Watch out: a recessive trait only shows with **two** recessive alleles (aa).
 
+Counting questions: a quarter of Aa × Aa offspring are aa. If A pairs with T and G with C, 20% A means 20% T and 30% each for G and C. mRNA copies a DNA template with T→A, A→U, C→G, G→C. A gene with two alleles has three genotypes.
+
 ## Ecology
 1. Follow the arrows: they show the **flow of energy**, from eaten to eater.
 2. Name each level: producer (plant) → primary consumer (herbivore) → secondary consumer.
@@ -51,6 +55,8 @@ Watch out: a recessive trait only shows with **two** recessive alleles (aa).
 5. Levels of grouping: population (one species) → community (all species) → ecosystem (plus the non-living parts).
 
 Watch out: decomposers break down *dead* material; they are not the same as consumers.
+
+Energy passes on at about 10% per stage, so multiply by 0.1 for each step. Quadrat estimates: mean per quadrat × total area. Commensalism helps one species and leaves the other unaffected.
 
 ## Skeleton
 1. Place the bone: head, chest, arm, hip or leg.

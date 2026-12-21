@@ -14,6 +14,8 @@
 
 Watch out: clock speed is measured in hertz (GHz today), not bytes.
 
+Harder hardware ideas: more cores only speed up work that can run in parallel; cache is small because very fast memory is costly; an n-bit address bus reaches 2^n locations; time = cycles ÷ clock speed.
+
 ## Networks
 1. Size of network: **LAN** = local (a home or office), **WAN** = wide (a country or the world).
 2. Match the device or protocol to its job (see the table below).
@@ -29,6 +31,8 @@ Watch out: clock speed is measured in hertz (GHz today), not bytes.
 
 Watch out: HTTP's default port is 80, HTTPS's is 443.
 
+Latency is delay and bandwidth is capacity; UDP favours speed and TCP reliability; a /24 network has 2^8 − 2 = 254 usable host addresses.
+
 ## Units of data
 1. A **bit** is 0 or 1; **8 bits = 1 byte**.
 2. n bits give 2ⁿ values, so one byte holds 2⁸ = 256 values.
@@ -39,6 +43,8 @@ Watch out: HTTP's default port is 80, HTTPS's is 443.
 Example: 40 Mbps ÷ 8 = 5 MB each second.
 
 Watch out: a lower-case **b** means bits, an upper-case **B** means bytes.
+
+Convert step by step: MB × 1000 = KB, × 8 for bits. With binary prefixes use 1024 (1 GiB = 1024³ bytes). Sound size in bits = samples per second × bits per sample × seconds.
 
 ## Security
 1. Name the attack from what it does (see the list below).
@@ -53,3 +59,5 @@ Watch out: a lower-case **b** means bits, an upper-case **B** means bytes.
 - Floods a server from many machines → **DDoS**
 
 Watch out: the padlock or `https://` means the connection is encrypted, not that the site is honest.
+
+In scenarios, match the symptoms to the attack, then pick the control that stops that cause (lock-outs for guessing, input checks for injection, salts for matching hashes).

@@ -49,3 +49,5 @@ Watch out: the atomic number is not the mass number; carbon is 6, not 12.
 | 18 | noble gases | He, Ne, Ar, Kr, Xe, Rn |
 
 Watch out: "alkali" (group 1) and "alkaline earth" (group 2) are different families.
+
+For the main groups, a halogen has 7 outer electrons (group 17) and an atom with 6 outer electrons is in group 16. An atomic number can be turned into a family by finding its group (11 → group 1, 17 → group 17, 10 → group 18).

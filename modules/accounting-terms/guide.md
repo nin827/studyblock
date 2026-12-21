@@ -19,6 +19,8 @@
 
 Watch out: a loan's *interest* is usually operating, but repaying the loan's *principal* is financing.
 
+Harder statement questions: start the indirect method with net income, add back non-cash items (depreciation), subtract a rise in receivables, add a rise in payables, and take a gain on selling equipment out of operating (the whole sale price is an investing inflow). Closing retained earnings = opening + net income − dividends.
+
 ## Assets and liabilities
 1. **Asset**: something the company owns or controls that brings future benefit (cash, inventory, receivables, machinery).
 2. **Liability**: something the company owes (payables, loans, customer prepayments it still has to earn).
@@ -27,6 +29,8 @@ Watch out: a loan's *interest* is usually operating, but repaying the loan's *pr
 5. A **contra** account sits under another account and reduces it, like accumulated depreciation under equipment.
 
 Watch out: a long-term loan splits in two: the slice due in the next 12 months is a current liability.
+
+With loans repaid in instalments, the part due within the next 12 months is current; the rest is non-current. Only cash, receivables, inventory and prepaid items count as current assets in a list.
 
 ## The accounting equation
 1. Write **A = L + E** and fill in the two numbers you know.
@@ -38,6 +42,8 @@ Example: assets 500, liabilities 200 → equity = 500 − 200 = 300.
 
 Watch out: buying equipment for cash swaps one asset for another, so total assets do not change.
 
+Two-step questions: work out the new equity first (opening + investment + profit − losses − drawings or dividends), then add the liabilities to get assets. Borrowing and repaying change assets and liabilities by the same amount, so equity stays put.
+
 ## Key terms
 1. Spot the formula words: **gross profit** = revenue − cost of goods sold; **net profit** subtracts *all* expenses too.
 2. **Working capital** = current assets − current liabilities.
@@ -48,3 +54,5 @@ Watch out: buying equipment for cash swaps one asset for another, so total asset
 Example: cost 1,000, salvage 200, 4 years → (1000 − 200) ÷ 4 = 200 per year.
 
 Watch out: an *accrued* expense has happened but is not yet paid; a *prepaid* expense is paid but not yet used.
+
+Reducing balance: each year's charge is the rate × the carrying amount at the start of that year. Quick ratio = (current assets − inventory) ÷ current liabilities. Prepaid cover is split by months: only the months inside the year are an expense.
