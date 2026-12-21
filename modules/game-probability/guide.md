@@ -13,7 +13,8 @@
 1. Write the drop chance p as a decimal, and the miss chance as 1 - p.
 2. No drop in n tries: (1 - p)^n. At least one drop: 1 - (1 - p)^n.
 3. Average tries until the first drop: 1 / p.
-4. Tries needed for a target chance T: solve (1 - p)^n ≤ 1 - T with n ≥ ln(1 - T) / ln(1 - p), then round up.
+4. Past misses don't change later tries: only the tries still to come matter. Two independent drops from one kill: multiply their miss chances to get "misses both", then use the usual 1 - (miss)^n.
+5. Tries needed for a target chance T: solve (1 - p)^n ≤ 1 - T with n ≥ ln(1 - T) / ln(1 - p), then round up.
 
 Example: a 10% drop over 5 tries gives 1 - 0.9^5 ≈ 0.4095, so 40.95%.
 
@@ -39,7 +40,8 @@ Example: 50 damage, 20% crit at 2× gives 50 × (1 + 0.2 × 1) = 60 per hit.
 1. Add up all the weights to get the total weight.
 2. One item's chance = its weight ÷ the total weight.
 3. A group of items (a rarity tier): add their weights, then divide by the total.
-4. Expected gold = (sum of weight × gold) ÷ total weight. Several chests: multiply by the number of chests.
+4. "Given it is not Common": drop the Common items from the total, then divide the favourable weights by that smaller total.
+5. Expected gold = (sum of weight × gold) ÷ total weight. Several chests: multiply by the number of chests.
 
 Example: weights 60, 30 and 10, so the item with weight 10 has a 10 / 100 = 10% chance.
 
@@ -51,7 +53,7 @@ Example: weights 60, 30 and 10, so the item with weight 10 has a 10 / 100 = 10% 
 
 1. A run of k misses has probability (1 - p)^k.
 2. Before the pity pull, every pull is ordinary: first hit on pull k is (1 - p)^(k - 1) × p.
-3. You reach pity pull N only if the first N - 1 pulls all miss: (1 - p)^(N - 1).
+3. You reach pity pull N only if the first N - 1 pulls all miss: (1 - p)^(N - 1). If m pulls have already missed, only the remaining N - 1 - m misses still need to happen.
 4. Expected pulls with pity at N: (1 - (1 - p)^N) ÷ p. That's a little less than 1 / p.
 
 Example: 10% per pull with pity at 10 gives (1 - 0.9^10) ÷ 0.1 ≈ 6.51 pulls on average.

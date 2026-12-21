@@ -269,6 +269,39 @@ List: ${code(a)}
     return stepQ(k);
   }
 
+  if (difficulty === "hard") {
+    // Two ideas combined: binary search's count compared with linear search's on the same list.
+    let t2 = t;
+    let tr2 = tr;
+    let lin = tr.found ? a.indexOf(t) + 1 : n;
+    for (let tries = 0; tries < 60 && lin - tr2.steps.length < 2; tries++) {
+      t2 = missing ? missingValue(rng, a) : rng.pick(a);
+      tr2 = binaryTrace(a, t2);
+      lin = tr2.found ? a.indexOf(t2) + 1 : n;
+    }
+    if (lin - tr2.steps.length >= 1) {
+      const diff = lin - tr2.steps.length;
+      const l2 = tr2.steps.map((s, i) => `- ${stepLine(s, t2, i)}`);
+      return {
+        prompt: `Binary search and linear search both look for ${t2} in this sorted list. Linear search checks the items from index 0 onwards; binary search checks mid = floor((lo + hi) / 2) each step. Indexes start at 0.
+
+List: ${code(a)}
+
+How many **more** comparisons does linear search make than binary search? ${tr2.found ? `Both stop as soon as they find ${t2}.` : `Both stop only when they can report that ${t2} is not in the list.`}`,
+        answer: diff,
+        answerType: "number",
+        tolerance: 0,
+        explanation: `Binary search:\n\n${l2.join("\n")}\n\nThat is ${tr2.steps.length} comparisons.\n\nLinear search makes ${lin} comparisons${tr2.found ? ` (${t2} is at index ${lin - 1}, plus 1)` : ` (all ${n} items)`}.\n\n${lin} − ${tr2.steps.length} = **${diff}** more.`,
+        params: { kind: "search-gap", a, t: t2 },
+        hints: [
+          "Work out the two counts separately, then subtract.",
+          BS_RULE,
+          `Linear search counts every item it looks at from index 0${tr2.found ? `, up to and including ${t2}` : ", and in the end all of them"}.`,
+        ],
+      };
+    }
+  }
+
   const ask = tr.found ? `How many comparisons does it make to find ${t}?` : `How many comparisons does it make before it reports that ${t} is **not** in the list?`;
   return {
     prompt: `${prompt0}${ask}`,
@@ -521,6 +554,29 @@ Answer both parts about pass ${k}.`,
     }
     const d = passListData(algo, a, k, rng);
     if (!d) continue;
+    if (difficulty === "medium") {
+      // Medium: trace the passes, then compare with the finished order (how many items are already home).
+      const sorted = asc(a);
+      const home = d.st[k].filter((x, i) => x === sorted[i]).length;
+      if (home === 0 || home === n) continue;
+      return {
+        prompt: `${ALGO_RULE[algo]}
+
+Start: ${code(a)}
+
+After pass ${k}, how many items are already in the position they will have in the fully sorted (ascending) list?`,
+        answer: home,
+        answerType: "number",
+        tolerance: 0,
+        explanation: `Trace ${ALGO_NAME[algo].toLowerCase()} pass by pass:\n\n${d.lines.join("\n")}\n\nAfter pass ${k}: ${code(d.st[k])}. The fully sorted list is ${code(sorted)}.\n\nPositions that match: **${home}**.`,
+        params: { kind: "sort-home", algo, a, k },
+        hints: [
+          ALGO_RULE[algo],
+          `First work out the list after pass ${k}${k > 1 ? ` (after pass ${k - 1} it is ${code(d.st[k - 1])})` : ""}.`,
+          "Then write the fully sorted list underneath and compare the two lists position by position.",
+        ],
+      };
+    }
     return {
       prompt: `${ALGO_RULE[algo]}
 
@@ -676,6 +732,31 @@ function genComplexity(difficulty, rng) {
   }
 
   // Growth factor when n is multiplied by m (easy: doubling; medium: x2 or x3).
+  // Medium: a program made of two separate pieces; the faster-growing one decides the Big-O.
+  if (difficulty === "medium" && roll < 0.3) {
+    const ids = ["single", "nested", "triple", "doubling", "nlogn", "fixed"];
+    const byId = (id) => LOOPS.find((l) => l.id === id);
+    const l1 = byId(rng.pick(ids));
+    let l2;
+    do l2 = byId(rng.pick(ids));
+    while (l2.o === l1.o);
+    const c = rng.pick([10, 20, 50, 100]);
+    const order = ["O(1)", "O(log n)", "O(n)", "O(n log n)", "O(n²)", "O(n³)"];
+    const ans = order.indexOf(l1.o) > order.indexOf(l2.o) ? l1.o : l2.o;
+    return {
+      prompt: `A program does two things, one straight after the other (the second is **not** inside the first).\n\nFirst: ${l1.text(c)}\n\nThen: ${l2.text(c)}\n\nWhat is the time complexity (Big-O) of the whole program, in terms of n?`,
+      answer: ans,
+      answerType: "choice",
+      choices: bigoChoices(ans, rng),
+      explanation: `The first part is ${l1.o} and the second part is ${l2.o}. They run one after the other, so their times add, and the faster-growing one dominates when n is large.\n\nSo the whole program is **${ans}**.`,
+      params: { kind: "combined", l1: l1.id, l2: l2.id, c },
+      hints: [
+        "Find the Big-O of each part on its own first.",
+        "The parts are added, not multiplied. For large n, which of the two grows faster?",
+      ],
+    };
+  }
+
   if ((difficulty === "easy" && roll < 0.45) || (difficulty === "medium" && roll < 0.3)) {
     const o = rng.pick(["O(1)", "O(n)", "O(n²)", "O(n³)"]);
     const m = difficulty === "easy" ? rng.pick([2, 3, 4, 5]) : rng.pick([2, 3, 10]);
@@ -867,6 +948,12 @@ ${opsText(kind, ops)}
   let half = Math.floor(ops.length / 2);
   while (half > 1 && fmt(states[half - 1]) === fmt(final)) half--;
   const midHint = `After the first ${half} operations the ${kind} is ${code(states[half - 1])} (${ORDER[kind]}).`;
+  // A hint-only version for questions whose answer is a list: never the answer's own list.
+  const midHintSafe = (ans) => {
+    let h = half;
+    while (h > 1 && states[h - 1].join(", ").includes(ans)) h--;
+    return `After the first ${h} operations the ${kind} is ${code(states[h - 1])} (${ORDER[kind]}).`;
+  };
   const endVal = kind === "stack" ? final[final.length - 1] : final[0];
 
   // Hard multi-part: last removed value + size + top/front.
@@ -908,13 +995,27 @@ ${opsText(kind, ops)}
         useAll: added.length === final.length,
         explanation: `${DS_RULE[kind]} ${legend}\n\n${lines.join("\n")}\n\nAt the end it holds **${fmt(final)}**, so the blocks are **${answer}**.`,
         params: { kind: "ds-final", ds: kind, ops },
-        hints: [DS_RULE[kind], midHint, "Carry on with the remaining operations, writing the contents down after each one."],
+        hints: [DS_RULE[kind], midHintSafe(answer), "Carry on with the remaining operations, writing the contents down after each one."],
       };
     }
   }
 
   // Value returned by the r-th removal.
   if ((difficulty === "easy" && roll < 0.5) || (difficulty === "medium" && roll < 0.7) || (difficulty === "hard" && roll < 0.8)) {
+    if (difficulty === "medium") {
+      // Medium: combine two returned values (the first two removals).
+      const idx2 = ops.map((o, i) => (o.op === "remove" ? i : -1)).filter((i) => i >= 0)[1];
+      const sum2 = removed[0] + removed[1];
+      return {
+        prompt: `${intro}What is the **sum** of the first two values returned by the ${rem} operations?`,
+        answer: sum2,
+        answerType: "number",
+        tolerance: 0,
+        explanation: `${DS_RULE[kind]} ${legend}\n\n${lines.slice(0, idx2 + 1).join("\n")}\n\nThe first two ${rem}s return ${removed[0]} and ${removed[1]}: **${sum2}**.`,
+        params: { kind: "ds-sum2", ds: kind, ops },
+        hints: [DS_RULE[kind], `Find the first ${rem} in the list and the second one. Each takes from the ${end} at that moment.`],
+      };
+    }
     const r = rng.int(1, removed.length);
     const idx = ops.map((o, i) => (o.op === "remove" ? i : -1)).filter((i) => i >= 0)[r - 1];
     const which = removed.length === 1 ? `the ${rem}` : `the ${ord(r)} ${rem}`;
@@ -944,6 +1045,18 @@ ${opsText(kind, ops)}
       explanation: `${DS_RULE[kind]} ${legend}\n\n${lines.join("\n")}\n\nThe ${rem}s return ${removed.join(", ")}, which add up to **${sum}**.`,
       params: { kind: "ds-sum", ds: kind, ops },
       hints: [DS_RULE[kind], midHint, `Carry on to the end, noting the value each ${rem} returns, then add them up.`],
+    };
+  }
+  if (difficulty === "medium") {
+    const left = final.reduce((x, y) => x + y, 0);
+    return {
+      prompt: `${intro}What is the **sum** of the values still in the ${kind} at the end?`,
+      answer: left,
+      answerType: "number",
+      tolerance: 0,
+      explanation: `${DS_RULE[kind]} ${legend}\n\n${lines.join("\n")}\n\nAt the end it holds ${fmt(final)}, which adds up to **${left}**.`,
+      params: { kind: "ds-leftsum", ds: kind, ops },
+      hints: [DS_RULE[kind], midHint, "Carry on to the end, then add up the values that are still there."],
     };
   }
   return {
@@ -1149,6 +1262,16 @@ export function verify(question, answer) {
     }
     case "binary-count":
       return isDistinct(p.a) && numEq(answer, vBinary(p.a, p.t).length);
+    case "search-gap": {
+      if (!isDistinct(p.a)) return false;
+      let lin = 0;
+      for (const x of p.a) {
+        lin++;
+        if (x === p.t) break;
+      }
+      const gap = lin - vBinary(p.a, p.t).length;
+      return gap >= 1 && numEq(answer, gap);
+    }
     case "binary-multi": {
       if (!isDistinct(p.a) || !answer || typeof answer !== "object") return false;
       const seq = vBinary(p.a, p.t);
@@ -1193,6 +1316,14 @@ export function verify(question, answer) {
     }
     case "sort-pass":
       return isDistinct(p.a) && choiceOk(question, answer, fmt(vPass(p.algo, p.a, p.k)));
+    case "sort-home": {
+      if (!isDistinct(p.a)) return false;
+      const cur = vPass(p.algo, p.a, p.k);
+      const fin = p.a.slice().sort((x, y) => x - y);
+      let m = 0;
+      for (let i = 0; i < cur.length; i++) if (cur[i] === fin[i]) m++;
+      return m >= 1 && numEq(answer, m);
+    }
     case "sort-multi": {
       if (!isDistinct(p.a) || !answer || typeof answer !== "object") return false;
       const listPart = question.parts && question.parts.find((x) => x.id === "list");
@@ -1215,6 +1346,14 @@ export function verify(question, answer) {
     case "loop-bigo": {
       const ch = question.choices;
       return Array.isArray(ch) && ch.length === 4 && new Set(ch).size === 4 && ch.includes(answer) && answer === vClassify(p.loop, p.c);
+    }
+    case "combined": {
+      const ch = question.choices;
+      if (!Array.isArray(ch) || ch.length !== 4 || new Set(ch).size !== 4 || !ch.includes(answer)) return false;
+      const order = ["O(1)", "O(log n)", "O(n)", "O(n log n)", "O(n²)", "O(n³)"];
+      const a1 = vClassify(p.l1, p.c);
+      const a2 = vClassify(p.l2, p.c);
+      return a1 !== a2 && answer === (order.indexOf(a1) > order.indexOf(a2) ? a1 : a2);
     }
     case "loop-multi": {
       if (!answer || typeof answer !== "object") return false;
@@ -1241,6 +1380,14 @@ export function verify(question, answer) {
     case "ds-sum": {
       const r = vRun(p.ds, p.ops);
       return !!r && numEq(answer, r.removed.reduce((s, x) => s + x, 0));
+    }
+    case "ds-sum2": {
+      const r = vRun(p.ds, p.ops);
+      return !!r && r.removed.length >= 2 && numEq(answer, r.removed[0] + r.removed[1]);
+    }
+    case "ds-leftsum": {
+      const r = vRun(p.ds, p.ops);
+      return !!r && r.final.length > 0 && numEq(answer, r.final.reduce((x, y) => x + y, 0));
     }
     case "ds-multi": {
       const r = vRun(p.ds, p.ops);
@@ -1975,7 +2122,12 @@ function tStruct(difficulty, rng) {
     explanation: `${DS_RULE[kind]}\n\nLists show the ${kind} from ${ORDER[kind]}.\n\n${lines.join("\n")}\n\n${askEnd ? `At the end it holds **${tList(final)}**.` : `The ${rem}s return **${tList(removed)}**.`}`,
     hints: [
       DS_RULE[kind],
-      `Write the ${kind} down after every operation, ${ORDER[kind]}. After the first two operations it is ${code(states[1])}.`,
+      (() => {
+        // Show an early state that is not the answer itself.
+        let h = 1;
+        while (h > 0 && fmt(states[h]) === fmt(answer)) h--;
+        return `Write the ${kind} down after every operation, ${ORDER[kind]}. After the first ${h === 1 ? "two operations" : "operation"} it is ${code(states[h])}.`;
+      })(),
       askEnd ? `Removed items are gone for good; the answer is what is left after the last operation.` : `Each ${rem} gives back the ${kind === "stack" ? "top (newest)" : "front (oldest)"} item. Note them down as you go.`,
     ],
   };

@@ -112,7 +112,7 @@ function genDrops(difficulty, rng) {
     const drop = rng.pick(DROPS);
     let kind;
     if (difficulty === "easy") kind = rng.pick(["expTries", "none", "atLeast"]);
-    else if (difficulty === "medium") kind = rng.pick(["atLeast", "atLeast", "firstOn", "expTries2"]);
+    else if (difficulty === "medium") kind = rng.pick(["afterMisses", "twoDrops", "firstOn", "expTries2"]);
     else kind = rng.pick(["smallestN", "exactlyK", "multi"]);
 
     const p = kind === "expTries" ? rng.pick(EASY_P) : difficulty === "easy" ? rng.pick([10, 20, 25, 30, 40, 50]) : rng.pick(MED_P);
@@ -157,6 +157,46 @@ function genDrops(difficulty, rng) {
       ];
       cands = kind === "none" ? [100 - none, (q * 100) / n, 100 - n * p] : [none, Math.min(n * p, 99), p, (1 - (p / 100) ** n) * 100];
       given = [{ label: "_pct", value: p }, { label: "_n", value: n }];
+    } else if (kind === "afterMisses") {
+      // Past misses do not matter: independent tries (a distractor value).
+      const m = rng.int(2, 12);
+      const n = rng.int(3, 15);
+      exact = (1 - q ** n) * 100;
+      if (!okPct(exact)) return null;
+      values = { p, n, m };
+      prompt = `${intro} You have already beaten it ${m} times without a drop. What is the chance of getting at least one drop in your **next** ${n} tries?${PCT}`;
+      explanation =
+        `The tries are independent, so the ${m} earlier misses change nothing.\n\n` +
+        `All ${n} new tries miss: \`${num(q)}^${n}\` ≈ ${(q ** n).toFixed(6)}.\n\n` +
+        `At least one drop: \`1 - ${(q ** n).toFixed(6)}\` ≈ ${(1 - q ** n).toFixed(6)}.\n\nAs a percentage ${result(exact)}%.`;
+      hints = [
+        "Each try is independent: what happened on earlier tries does not change the chance on later ones.",
+        `Only the next ${n} tries matter. All of them miss with probability \`(1 - _pct/100)^_n\`.`,
+        "Subtract that from 1, multiply by 100 for a percentage, and round to 2 decimal places.",
+      ];
+      cands = [(1 - q ** (m + n)) * 100, q ** n * 100, (1 - q ** m) * 100, Math.min(n * p, 99)];
+      given = [{ label: "_pct", value: p }, { label: "_n", value: n }];
+    } else if (kind === "twoDrops") {
+      // One kill rolls two separate drops; combine them, then repeat over n kills.
+      const r = rng.pick(MED_P.filter((x) => x !== p));
+      const n = rng.int(2, 6);
+      const missBoth = q * (1 - r / 100);
+      exact = (1 - missBoth ** n) * 100;
+      if (!okPct(exact)) return null;
+      values = { p, r, n };
+      const drop2 = rng.pick(DROPS.filter((d) => d !== drop));
+      prompt = `Each time you defeat ${boss}, there is ${aN(p)} ${pct(p)} chance it drops ${drop}, and separately ${aN(r)} ${pct(r)} chance it drops ${drop2}. All the chances are independent. What is the chance of getting **at least one of the two** drops in ${n} kills?${PCT}`;
+      explanation =
+        `One kill misses both drops with probability \`${num(q)} × ${num(1 - r / 100)} = ${num(missBoth)}\`.\n\n` +
+        `All ${n} kills miss both: \`${num(missBoth)}^${n}\` ≈ ${(missBoth ** n).toFixed(6)}.\n\n` +
+        `At least one drop is the opposite: \`1 - ${(missBoth ** n).toFixed(6)}\`.\n\nAs a percentage ${result(exact)}%.`;
+      hints = [
+        "Start with one kill: the chance of missing the first drop times the chance of missing the second.",
+        `Over ${n} kills, every kill must miss both: raise that to the power ${n}.`,
+        "At least one drop is 1 minus that. Multiply by 100 for a percentage and round to 2 decimal places.",
+      ];
+      cands = [(1 - (q ** n) * 1) * 100, (1 - (1 - r / 100) ** n) * 100, (1 - (missBoth)) * 100, Math.min((p + r) * n, 99)];
+      given = [{ label: "_p1", value: p }, { label: "_p2", value: r }, { label: "_n", value: n }];
     } else if (kind === "firstOn") {
       const k = rng.int(2, 8);
       exact = q ** (k - 1) * p;
@@ -412,7 +452,7 @@ function genLoot(difficulty, rng) {
   return retry(() => {
     let kind;
     if (difficulty === "easy") kind = rng.pick(["item", "item", "notItem"]);
-    else if (difficulty === "medium") kind = rng.pick(["tier", "tier", "evGold"]);
+    else if (difficulty === "medium") kind = rng.pick(["tier", "tierGiven", "evGold"]);
     else kind = rng.pick(["atLeastN", "evGoldN", "multi"]);
     const gold = kind === "evGold" || kind === "evGoldN" || kind === "multi";
     const items = makeTable(rng, gold ? 4 : difficulty === "easy" ? rng.int(4, 5) : rng.int(5, 6));
@@ -456,6 +496,25 @@ function genLoot(difficulty, rng) {
       explanation = `The total weight is ${W}.\n\nThe matching items are ${andList(set.map((x) => `${x.name} (${x.w})`))}, with total weight ${fav}.\n\nP = \`${fav} / ${W}\` ≈ ${(fav / W).toFixed(6)}, so as a percentage ${result(exact)}%.`;
       hints = [totalHint, `Only one item comes out, so the chances of the matching items add: add the weights of ${set.length === 1 ? "the one matching item" : `all ${set.length} matching items`} and divide by the total.`, "Multiply by 100 for a percentage and round to 2 decimal places."];
       cands = [(set[0].w / W) * 100, (set.length / items.length) * 100, 100 - exact, (fav / (W - fav)) * 100];
+    } else if (kind === "tierGiven") {
+      // Conditional: the chest is known not to be Common; chance of a rarer tier.
+      const r = rng.int(2, 3);
+      const possible = items.filter((x) => TIERS.indexOf(x.tier) >= 1);
+      const set = items.filter((x) => TIERS.indexOf(x.tier) >= r);
+      if (!set.length || possible.length === set.length) return null;
+      const fav = sum(set.map((x) => x.w));
+      const Wp = sum(possible.map((x) => x.w));
+      exact = (fav / Wp) * 100;
+      if (!okPct(exact)) return null;
+      values = { g: 1, r };
+      prompt = `${head}You open a chest and are told its item is **not** Common. What is the chance that it is ${TIERS[r]} or better (${andList(TIERS.slice(r))} count)?${PCT}`;
+      explanation = `Knowing it is not Common leaves only the non-Common items: ${andList(possible.map((x) => `${x.name} (${x.w})`))}, total weight ${Wp}.\n\nOf those, the ${TIERS[r]}-or-better items are ${andList(set.map((x) => `${x.name} (${x.w})`))}, weight ${fav}.\n\nP = \`${fav} / ${Wp}\` ≈ ${(fav / Wp).toFixed(6)}, so as a percentage ${result(exact)}%.`;
+      hints = [
+        "The new information shrinks the table: the Common items are no longer possible, so leave them out of the total.",
+        `Add the weights of the items that are not Common for the new total, and the weights of the ${TIERS[r]}-or-better items for the favourable part.`,
+        "Divide, multiply by 100 for a percentage and round to 2 decimal places.",
+      ];
+      cands = [(fav / W) * 100, (set[0].w / Wp) * 100, (possible.length ? (set.length / possible.length) * 100 : 50), 100 - exact];
     } else if (kind === "evGold" || kind === "evGoldN") {
       const n = kind === "evGoldN" ? rng.pick([5, 10, 20, 50]) : 1;
       const T = sum(items.map((x) => x.w * x.g));
@@ -534,7 +593,7 @@ function genPity(difficulty, rng) {
   return retry(() => {
     let kind;
     if (difficulty === "easy") kind = rng.pick(["streak", "pity"]);
-    else if (difficulty === "medium") kind = rng.pick(["exactly", "within", "pity"]);
+    else if (difficulty === "medium") kind = rng.pick(["exactly", "within", "pityLeft"]);
     else kind = rng.pick(["expected", "expected", "multi"]);
     const banner = rng.pick(BANNERS);
     const prize = rng.pick(PRIZES);
@@ -565,6 +624,22 @@ function genPity(difficulty, rng) {
       hints = [`The pity only matters if pulls 1 to ${N - 1} all miss. Pull ${N} itself doesn't change that chance.`, `That's ${N - 1} independent misses: \`(1 - _pct/100)^(_pity - 1)\`.`, "Multiply by 100 for a percentage and round to 2 decimal places."];
       cands = [q ** N * 100, (1 - q ** (N - 1)) * 100, p, Math.max(1, 100 - (N - 1) * p)];
       given = [{ label: "_pct", value: p }, { label: "_pity", value: N }];
+    } else if (kind === "pityLeft") {
+      // Conditional: m pulls have already missed; the chance the pity is still needed.
+      const m = rng.int(2, Math.max(2, N - 4));
+      if (N - 1 - m < 2) return null;
+      exact = q ** (N - 1 - m) * 100;
+      if (!okPct(exact)) return null;
+      values = { p, N, m };
+      prompt = `${rules} Your first ${m} pulls have all missed. What is the chance that you will need the pity, that is, that you reach pull ${N}?${PCT}`;
+      explanation = `The ${m} misses are already done. You reach pull ${N} only if pulls ${m + 1} to ${N - 1} also miss: that is ${N - 1 - m} more misses.\n\n\`${num(q)}^${N - 1 - m}\` ≈ ${(exact / 100).toFixed(6)}, so as a percentage ${result(exact)}%.`;
+      hints = [
+        `Pulls 1 to ${m} are already known to have missed, so they no longer carry any chance.`,
+        `Count how many more misses are still needed before pull ${N}, then raise the miss chance \`1 - _pct/100\` to that power.`,
+        "Multiply by 100 for a percentage and round to 2 decimal places.",
+      ];
+      cands = [q ** (N - 1) * 100, q ** (N - m) * 100, (1 - q ** (N - 1 - m)) * 100, p];
+      given = [{ label: "_pct", value: p }, { label: "_pity", value: N }, { label: "_m", value: m }];
     } else if (kind === "exactly") {
       const k = rng.int(2, Math.min(12, N - 1));
       exact = q ** (k - 1) * p;
@@ -1218,6 +1293,17 @@ function checkSingle(p, x) {
       const d = dropDist(v.p / 100, v.n);
       return pctOk(x, p.kind === "none" ? d[0] : sum(d.slice(1)));
     }
+    case "afterMisses": {
+      // P(a drop in tries m+1 … m+n | no drop in the first m) from the unconditional distributions.
+      const none = (k) => dropDist(v.p / 100, k)[0];
+      return pctOk(x, (none(v.m) - none(v.m + v.n)) / none(v.m));
+    }
+    case "twoDrops": {
+      // 200 × 200 equally likely tickets (every rate here is a multiple of 0.5%).
+      let hit = 0;
+      for (let a = 0; a < 200; a++) for (let b = 0; b < 200; b++) if (a < 2 * v.p || b < 2 * v.r) hit++;
+      return pctOk(x, sum(dropDist(hit / 40000, v.n).slice(1)));
+    }
     case "firstOn":
       return pctOk(x, firstOnEnum(v.p / 100, v.k));
     case "smallestN": {
@@ -1259,6 +1345,12 @@ function checkSingle(p, x) {
       const fav = t.filter((i) => (v.mode === "tier" ? p.items[i].tier === v.tier : TIERS.indexOf(p.items[i].tier) >= rank)).length;
       return pctOk(x, fav / t.length);
     }
+    case "tierGiven": {
+      const t = tickets(p.items);
+      const pos = t.filter((i) => TIERS.indexOf(p.items[i].tier) >= v.g);
+      const fav = pos.filter((i) => TIERS.indexOf(p.items[i].tier) >= v.r);
+      return pos.length > 0 && pctOk(x, fav.length / pos.length);
+    }
     case "evGold":
     case "evGoldN": {
       const t = tickets(p.items);
@@ -1274,6 +1366,11 @@ function checkSingle(p, x) {
       return pctOk(x, dropDist(v.p / 100, v.k)[0]);
     case "pity":
       return pctOk(x, pityDist(v.p / 100, v.N)[v.N]);
+    case "pityLeft": {
+      const d = pityDist(v.p / 100, v.N);
+      const missed = 1 - sum(d.slice(1, v.m + 1));
+      return missed > 0 && pctOk(x, d[v.N] / missed);
+    }
     case "exactly":
       return pctOk(x, pityDist(v.p / 100, v.N)[v.k]);
     case "within":

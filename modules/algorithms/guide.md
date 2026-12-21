@@ -16,6 +16,7 @@
 5. If they're equal, stop. If the target is smaller, set hi = mid - 1. If it's bigger, set lo = mid + 1.
 6. If lo becomes bigger than hi, the target isn't in the list. That final check costs no comparison.
 7. The most comparisons binary search can ever need for n items is floor(log2 n) + 1.
+8. To compare with linear search on the same list, count each search's comparisons separately, then subtract.
 
 Example: find 31 in `[5, 12, 18, 23, 31, 40, 47]`. Step 1: mid = floor((0 + 6) / 2) = 3, which holds 23; 31 is bigger, so lo = 4. Step 2: mid = floor((4 + 6) / 2) = 5, which holds 40; 31 is smaller, so hi = 4. Step 3: mid = 4, which holds 31. Found in **3** comparisons.
 
@@ -30,6 +31,7 @@ Example: find 31 in `[5, 12, 18, 23, 31, 40, 47]`. Step 1: mid = floor((0 + 6) /
 3. **Selection sort:** pass 1 finds the smallest item and swaps it into index 0. Pass 2 finds the smallest of the rest and swaps it into index 1, and so on. There's no swap if the smallest is already in place.
 4. Write the whole list down after each pass, and use that list for the next pass.
 5. Total bubble-sort swaps = the number of pairs that start in the wrong order (a bigger item before a smaller one).
+6. "How many items are already in place" after a pass: write the list after the pass, write the fully sorted list under it, and count positions where the two agree.
 
 Example: bubble sort, pass 1 on `[7, 3, 9, 2]`: 7 > 3, swap → `[3, 7, 9, 2]`; 7 < 9, no swap; 9 > 2, swap → `[3, 7, 2, 9]`. That is 2 swaps.
 
@@ -46,6 +48,7 @@ Example: bubble sort, pass 1 on `[7, 3, 9, 2]`: 7 > 3, swap → `[3, 7, 9, 2]`; 
 5. To count the runs for a given n, count each loop's values and multiply the counts for nested loops.
 6. Scaling: if n is multiplied by m, an O(n) time is multiplied by m, O(n²) by m², and O(n³) by m³. An O(1) time doesn't change.
 7. For log2 n and n log2 n, use the powers of 2 given in the question.
+8. A program made of parts that run one after the other adds their times, so the part that grows fastest decides the Big-O.
 
 Example: an O(n²) algorithm takes 3 s at n = 1000. At n = 3000, n is 3 times bigger, so the time is 3² = 9 times longer: 27 s.
 
@@ -59,6 +62,7 @@ Example: an O(n²) algorithm takes 3 s at n = 1000. At n = 3000, n is 3 times bi
 2. A **queue** is first in, first out. Enqueue adds at the back, and dequeue removes the front item (the oldest).
 3. Write the contents after every operation: a stack from bottom to top, and a queue from front to back.
 4. Note the value each pop or dequeue returns as you go.
+5. For "the sum of the first two values returned" or "the sum of what is left", write the full trace first, then add the values you need.
 
 Example: on an empty stack, `push 4`, `push 9`, `pop`, `push 2` → the pop returns 9, and the stack ends as `[4, 2]` with 2 on top.
 

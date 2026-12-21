@@ -12,6 +12,7 @@
 2. To scale by k, multiply both components by k.
 3. Length: `√(x² + y²)`. The distance between two points is the length of their difference.
 4. Normalise: divide each component by the length. Dot product: `ax·bx + ay·by`; its sign says in front (+), behind (−) or exactly to the side (0).
+5. When a vector is given as the step between two points, subtract first (Q − P), then dot or measure. For a moving object, find its new position (start + velocity × time) before measuring any distance to it.
 
 Example: a = (3, −2) and b = (1, 4) give a + b = (4, 2) and a · b = 3 − 8 = −5.
 
@@ -25,6 +26,7 @@ Example: a = (3, −2) and b = (1, 4) give a + b = (4, 2) and a · b = 3 − 8 =
 2. Each frame, move `speed × delta time`, where `delta time = 1 / fps`.
 3. Frames needed: distance ÷ (distance per frame), rounded up.
 4. Semi-implicit Euler: each step do `v = v + a·dt` first, then `p = p + v·dt` with the new v. Keep a table.
+5. Several legs: finish leg 1 first; where it ends is where leg 2 starts. A speed multiplier changes the effective speed before you count frames, and the time is whole frames ÷ fps.
 
 Example: 300 px/s at 60 fps moves 300 / 60 = 5 px per frame.
 

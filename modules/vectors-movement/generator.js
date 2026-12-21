@@ -125,7 +125,14 @@ function buildChoices(correct, candidates, rounded, neg, rng) {
 }
 
 // One-number question; with `candidates` it becomes multiple choice 30% of the time.
+// A rounded answer that sits exactly on a 2-decimal half-step (13.625) is ambiguous: generate() redraws it.
+let tieHit = false;
+const markTie = (exact, rounded) => {
+  if (rounded && Number.isFinite(exact) && Math.abs(Math.abs(exact * 100) % 1 - 0.5) < 0.01) tieHit = true;
+};
+
 function single({ prompt, exact, rounded, explanation, hints, given, params, candidates, neg = false, rng }) {
+  markTie(exact, rounded);
   const base = {
     prompt,
     explanation,
@@ -142,6 +149,7 @@ function single({ prompt, exact, rounded, explanation, hints, given, params, can
 }
 
 function numPart(id, label, ask, exact, rounded, hint) {
+  markTie(exact, rounded);
   return { id, label, ask, answerType: "number", answer: rounded ? round2(exact) : exact, tolerance: rounded ? 0.005 : 0, hint };
 }
 function choicePart(id, label, ask, answer, choices, hint) {
@@ -167,7 +175,7 @@ function tripleVec(rng) {
 
 function genVectors(d, rng) {
   const kind = rng.pick(
-    { easy: ["add", "sub", "scale", "mag", "dot"], medium: ["steps", "mag", "dist", "dot", "norm"], hard: ["norm2", "facing", "setlen", "dist"] }[d],
+    { easy: ["add", "sub", "scale", "mag", "dot"], medium: ["steps", "addmag", "dist", "dotpts", "norm"], hard: ["norm2", "facing", "setlen", "chase"] }[d],
   );
   const who = rng.pick(WHO);
 
@@ -263,6 +271,93 @@ function genVectors(d, rng) {
       given: giv({ vx: x, vy: y }),
       params: { kind: "mag", v: { x, y } },
       candidates: [Math.abs(x) + Math.abs(y), sq, Math.sqrt(Math.abs(x) + Math.abs(y))],
+      rng,
+    });
+  }
+
+  if (kind === "addmag") {
+    // Medium: add two velocities, then take the length of the result.
+    let vx, vy, wx, wy;
+    do {
+      vx = rng.int(-9, 9);
+      vy = rng.int(-9, 9);
+      wx = nz(rng, -8, 8);
+      wy = nz(rng, -8, 8);
+    } while (vx + wx === 0 || vy + wy === 0 || Number.isInteger(Math.hypot(vx + wx, vy + wy)));
+    const rx = vx + wx, ry = vy + wy;
+    const exact = Math.hypot(rx, ry);
+    return single({
+      prompt: `${YUP} ${who[0].toUpperCase() + who.slice(1)} moves with velocity v = ${vec(vx, vy)}, and a wind adds w = ${vec(wx, wy)} (units per second). How fast is it really moving, the length of v + w?${END}`,
+      exact,
+      rounded: true,
+      explanation: `First add the vectors: \`v + w = (${num(vx)} + ${par(wx)}, ${num(vy)} + ${par(wy)}) = ${vec(rx, ry)}\`.\n\nThen its length: \`√(${par(rx)}² + ${par(ry)}²) = √${rx * rx + ry * ry}\` ${res(exact, true)}`,
+      hints: [
+        "The real velocity is the sum v + w. Add the components first, then find the length of that new vector.",
+        `Add: x = ${num(vx)} + ${par(wx)}, y = ${num(vy)} + ${par(wy)} (in the calculator: \`_vx + _wx\`, \`_vy + _wy\`).`,
+        `Then \`√(x² + y²)\` of the sum (in the calculator: \`sqrt((_vx + _wx)^2 + (_vy + _wy)^2)\`).${THEN}`,
+      ],
+      given: giv({ vx, vy, wx, wy }),
+      params: { kind: "addmag", v: { vx, vy, wx, wy } },
+      candidates: [Math.hypot(vx, vy) + Math.hypot(wx, wy), Math.abs(rx) + Math.abs(ry), rx * rx + ry * ry],
+      rng,
+    });
+  }
+
+  if (kind === "dotpts") {
+    // Medium: b is given as the step between two points; build it, then take the dot product.
+    const ax = rng.int(-9, 9), ay = nz(rng, -9, 9);
+    const px = rng.int(-8, 8), py = rng.int(-8, 8);
+    let qx, qy;
+    do {
+      qx = rng.int(-8, 8);
+      qy = rng.int(-8, 8);
+    } while (qx === px || qy === py);
+    const bx = qx - px, by = qy - py;
+    const exact = ax * bx + ay * by;
+    return single({
+      prompt: `A gun points along a = ${vec(ax, ay)}. A target moves from P = ${vec(px, py)} to Q = ${vec(qx, qy)}, so its step is b = Q − P. Work out the dot product a · b.`,
+      exact,
+      rounded: false,
+      explanation: `First the step: \`b = Q − P = (${num(qx)} − ${par(px)}, ${num(qy)} − ${par(py)}) = ${vec(bx, by)}\`.\n\nThen \`a · b = ${par(ax)} × ${par(bx)} + ${par(ay)} × ${par(by)} = ${num(ax * bx)} + ${par(ay * by)}\` ${res(exact, false)}`,
+      hints: [
+        "b is not given directly: subtract P from Q, component by component, to get it.",
+        `\`b = (${num(qx)} − ${par(px)}, ${num(qy)} − ${par(py)})\`. Then multiply matching components of a and b and add (in the calculator: \`_ax * (_qx - _px) + _ay * (_qy - _py)\`).`,
+      ],
+      given: giv({ ax, ay, px, py, qx, qy }),
+      params: { kind: "dotpts", v: { ax, ay, px, py, qx, qy } },
+      candidates: [ax * qx + ay * qy, ax * (px - qx) + ay * (py - qy), ax * bx - ay * by],
+      neg: true,
+      rng,
+    });
+  }
+
+  if (kind === "chase") {
+    // Hard: move the enemy along its velocity first, then measure the gap to the player.
+    let ex, ey, vx, vy, t, px, py, exact;
+    do {
+      ex = tenth(rng, -15, 15);
+      ey = tenth(rng, -15, 15);
+      vx = nz(rng, -6, 6) / 2;
+      vy = nz(rng, -6, 6) / 2;
+      t = rng.int(2, 8);
+      px = tenth(rng, -15, 15);
+      py = tenth(rng, -15, 15);
+      exact = Math.hypot(px - (ex + vx * t), py - (ey + vy * t));
+    } while (exact < 1 || Math.abs(exact - Math.round(exact)) < 1e-9);
+    const fx = ex + vx * t, fy = ey + vy * t;
+    return single({
+      prompt: `${YUP} An enemy starts at E = ${vec(ex, ey)} and moves at a constant velocity of ${vec(vx, vy)} units per second. The player stands still at P = ${vec(px, py)}. How far apart are they after ${t} seconds?${END}`,
+      exact,
+      rounded: true,
+      explanation: `First move the enemy: \`E + ${t} × v = (${num(ex)} + ${t} × ${par(vx)}, ${num(ey)} + ${t} × ${par(vy)}) = ${vec(fx, fy)}\`.\n\nThen the gap: \`dx = ${num(px)} − ${par(fx)} = ${num(px - fx)}\`, \`dy = ${num(py)} − ${par(fy)} = ${num(py - fy)}\`, and the distance is \`√(dx² + dy²)\` ${res(exact, true)}`,
+      hints: [
+        "Two jobs: find where the enemy is after the time, then measure the distance from there to the player.",
+        `New position: start + velocity × time, for x and y separately (in the calculator: \`_ex + _vx * _t\`, \`_ey + _vy * _t\`).`,
+        `Subtract the player's coordinates from it, then use Pythagoras.${THEN}`,
+      ],
+      given: giv({ ex, ey, vx, vy, t, px, py }),
+      params: { kind: "chase", v: { ex, ey, vx, vy, t, px, py } },
+      candidates: [Math.hypot(px - ex, py - ey), Math.abs(px - fx) + Math.abs(py - fy), Math.hypot(px - ex - vx, py - ey - vy)],
       rng,
     });
   }
@@ -401,7 +496,7 @@ function genVectors(d, rng) {
   return multi({
     prompt: `${YUP} A guard at G = ${vec(gx, gy)} faces the direction f = ${vec(fx, fy)}. The player is at P = ${vec(px, py)}. Let d = P − G. Find f · d, then decide where the player is relative to the guard's facing.`,
     parts: [
-      numPart("dot", "Dot product", "f · d", dot, false, `\`d = P − G = ${vec(dxp, dyp)}\`. Then \`f · d = ${par(fx)} × ${par(dxp)} + ${par(fy)} × ${par(dyp)}\` (in the calculator: \`_fx * (_px - _gx) + _fy * (_py - _gy)\`).`),
+      numPart("dot", "Dot product", "f · d", dot, false, `\`d = P − G = ${vec(dxp, dyp)}\`. Then ${[dxp, dyp, fx, fy].some((c) => String(Math.abs(c)) === String(Math.abs(dot))) && Math.abs(dot) > 0 ? "multiply matching components of f and d and add" : `\`f · d = ${par(fx)} × ${par(dxp)} + ${par(fy)} × ${par(dyp)}\``} (in the calculator: \`_fx * (_px - _gx) + _fy * (_py - _gy)\`).`),
       { ...choicePart("rel", "Position", "Where is the player, and what is the sign of f · d?", segsOf(rel), oneOffChoices(segsOf(rel), REL_POS, REL_DOT, rng), "Positive dot product: the angle between f and d is under 90°. Negative: over 90°. Zero: exactly 90°."), choiceCols: ["Position", "Dot"] },
     ],
     explanation:
@@ -438,7 +533,7 @@ function oneOffChoices(right, colA, colB, rng) {
 // ======================= Movement =======================
 
 function genMovement(d, rng) {
-  const kind = rng.pick({ easy: ["pos", "perframe", "perframe"], medium: ["pos", "frames", "framedep", "euler"], hard: ["pos", "frames", "euler", "euler"] }[d]);
+  const kind = rng.pick({ easy: ["pos", "perframe", "perframe"], medium: ["pos", "frames", "framedep", "euler"], hard: ["legs", "framesSlow", "euler", "euler"] }[d]);
   const who = rng.pick(WHO);
   const Who = who[0].toUpperCase() + who.slice(1);
 
@@ -468,6 +563,53 @@ function genMovement(d, rng) {
       given: giv({ x0, y0, vx, vy, t }),
       params: { kind: "pos", v: { x0, y0, vx, vy, t } },
       rounded,
+    });
+  }
+
+  if (kind === "legs") {
+    // Hard: two legs with different velocities, then the final position.
+    const x0 = tenth(rng, -20, 20), y0 = tenth(rng, -20, 20);
+    const v1x = nz(rng, -12, 12) / 2, v1y = nz(rng, -12, 12) / 2;
+    const v2x = nz(rng, -12, 12) / 2, v2y = nz(rng, -12, 12) / 2;
+    const t1 = rng.int(2, 6), t2 = rng.int(2, 6);
+    const mx = x0 + v1x * t1, my = y0 + v1y * t1;
+    const rx = mx + v2x * t2, ry = my + v2y * t2;
+    return multi({
+      prompt: `${YUP} ${Who} starts at ${vec(x0, y0)}. It moves at ${vec(v1x, v1y)} units per second for ${t1} seconds, then turns and moves at ${vec(v2x, v2y)} units per second for ${t2} seconds. Where does it finish?${END}`,
+      parts: [
+        numPart("x", "x position", "x at the end", rx, true, `Leg 1 ends at x = \`${num(x0)} + ${par(v1x)} × ${t1}\`. Leg 2 adds \`${par(v2x)} × ${t2}\` to that.${THEN}`),
+        numPart("y", "y position", "y at the end", ry, true, `Leg 1 ends at y = \`${num(y0)} + ${par(v1y)} × ${t1}\`. Leg 2 adds \`${par(v2y)} × ${t2}\` to that.${THEN}`),
+      ],
+      explanation: `Do the legs one after the other, each as start + velocity × time.\n\n- After leg 1: \`(${num(x0)} + ${par(v1x)} × ${t1}, ${num(y0)} + ${par(v1y)} × ${t1}) = ${vec(mx, my)}\`\n- x: \`${num(mx)} + ${par(v2x)} × ${t2}\` ${res(rx, true)}\n- y: \`${num(my)} + ${par(v2y)} × ${t2}\` ${res(ry, true)}`,
+      hints: ["Work out where leg 1 ends first. That point is the start of leg 2."],
+      given: giv({ x0, y0, v1x, v1y, t1, v2x, v2y, t2 }),
+      params: { kind: "legs", v: { x0, y0, v1x, v1y, t1, v2x, v2y, t2 } },
+      rounded: true,
+    });
+  }
+
+  if (kind === "framesSlow") {
+    // Hard: a slowdown multiplier, then whole frames to cover a distance, then the time that takes.
+    const fps = rng.pick([30, 50, 60, 75, 120, 144]);
+    const speed = rng.int(10, 60) * 10;
+    const m = rng.pick([0.5, 0.6, 0.75, 0.8, 1.5]);
+    const dist = rng.int(101, 999);
+    const eff = speed * m;
+    const exactF = (dist * fps) / eff;
+    const frames = Math.ceil(exactF - 1e-9);
+    if (Math.abs(exactF - Math.floor(exactF) - 0.5) < 0.06 || Math.abs(exactF - Math.round(exactF)) < 1e-6) return genMovement(d, rng);
+    const time = frames / fps;
+    return multi({
+      prompt: `${Who} normally moves at ${speed} px per second, but a ${m < 1 ? "slow-down zone" : "boost pad"} multiplies its speed by ${num(m)}. The game runs at ${fps} fps and each frame moves it by speed × 1/${fps}. Answer both parts for covering ${dist} px.`,
+      parts: [
+        numPart("frames", "Frames", `How many whole frames until it has moved at least ${dist} px?`, frames, false, `Effective speed = ${speed} × ${num(m)} px per second. Distance per frame is that divided by ${fps}. Divide ${dist} by it and round up.`),
+        numPart("time", "Time", `How many seconds do those frames last?${END}`, time, true, `Each frame lasts 1 / ${fps} s. Multiply your whole number of frames by it.${THEN}`),
+      ],
+      explanation: `Effective speed: \`${speed} × ${num(m)} = ${num(eff)}\` px/s, so each frame covers \`${num(eff)} / ${fps}\` ≈ ${num(eff / fps)} px.\n\nFrames: \`${dist} × ${fps} / ${num(eff)}\` ≈ ${num(exactF)}, rounded **up** to **${frames}**.\n\nTime: \`${frames} / ${fps}\` ${res(time, true, "s")}`,
+      hints: ["Apply the multiplier to the speed first, then work frame by frame."],
+      given: giv({ speed, m, fps, dist }),
+      params: { kind: "framesSlow", v: { speed, m, fps, dist } },
+      rounded: true,
     });
   }
 
@@ -587,7 +729,10 @@ function genMovement(d, rng) {
   const g = giv({ p0, v0, a, dt });
   const params = { kind: "euler", v: { p0, v0, a, dt, n } };
   const v1 = v0 + a * dt;
-  const step1 = `Step 1: \`v = ${num(v0)} + ${par(a)} × ${num(dt)} = ${num(v1)}\`, then \`p = ${num(p0)} + ${par(v1)} × ${num(dt)} = ${num(p0 + v1 * dt)}\`.`;
+  const p1 = p0 + v1 * dt;
+  const hideV = Math.abs(v1 - v) < 0.005 || Math.abs(v1 - p) < 0.005;
+  const hideP = Math.abs(p1 - p) < 0.005 || Math.abs(p1 - v) < 0.005;
+  const step1 = `Step 1: \`v = ${num(v0)} + ${par(a)} × ${num(dt)}${hideV ? "" : ` = ${num(v1)}`}\`, then \`p = ${num(p0)} + ${hideV ? "(the new v)" : par(v1)} × ${num(dt)}${hideP ? "" : ` = ${num(p1)}`}\`.`;
   const expl = `Repeat the two updates ${n} times, always updating v before p.\n\n${table}\n\nAfter ${n} steps, v ${res(v, true)} and p ${res(p, true)}.`;
   if (d === "medium") {
     return single({
@@ -655,7 +800,7 @@ function genInterp(d, rng) {
         explanation: `Use \`${LERP}\`.\n\n\`${num(a)} + (${num(b)} − ${par(a)}) × ${num(t)} = ${num(a)} + ${par(b - a)} × ${num(t)}\` ${res(value, rounded)}`,
         hints: [
           `Lerp starts at a and goes a fraction t of the way to b: \`${LERP}\`.`,
-          `\`b − a = ${num(b)} − ${par(a)} = ${num(b - a)}\`. Multiply by ${num(t)}, then add a (in the calculator: \`_a + (_b - _a) * _t\`).${rounded ? THEN : ""}`,
+          `\`b − a = ${num(b)} − ${par(a)}${num(b - a) === fmtAns(value, rounded) ? "" : ` = ${num(b - a)}`}\`. Multiply by ${num(t)}, then add a (in the calculator: \`_a + (_b - _a) * _t\`).${rounded ? THEN : ""}`,
         ],
         given: giv({ a, b, t }),
         params: { kind: "lerp", v: { a, b, t } },
@@ -1515,7 +1660,18 @@ function genExpert(subtopic, rng) {
 
 // ======================= entry points =======================
 
-export function generate({ subtopic, difficulty, rng }) {
+export function generate(args) {
+  // Redraw (same rng, so still deterministic) when a rounded answer lands exactly on a half-step.
+  let q;
+  for (let i = 0; i < 30; i++) {
+    tieHit = false;
+    q = generateOnce(args);
+    if (!tieHit) break;
+  }
+  return q;
+}
+
+function generateOnce({ subtopic, difficulty, rng }) {
   if (difficulty === "expert") return genExpert(subtopic, rng);
   if (!["easy", "medium", "hard"].includes(difficulty)) throw new Error(`Unknown difficulty: ${difficulty}`);
   if (subtopic === "vectors") return genVectors(difficulty, rng);
@@ -1561,6 +1717,21 @@ const CHECK = {
     return near(n / v.k, f === "x" ? v.x : v.y, r, 1 / Math.abs(v.k));
   },
   mag: (v, f, x, r) => near(x, polarLen(v.x, v.y), r),
+  addmag: (v, f, x, r) => near(x, polarLen(v.vx + v.wx, v.vy + v.wy), r),
+  dotpts: (v, f, x, r) => {
+    const bx = v.qx - v.px, by = v.qy - v.py;
+    const t = polarLen(v.ax, v.ay) * polarLen(bx, by) * Math.cos(Math.atan2(v.ay, v.ax) - Math.atan2(by, bx));
+    return near(x, Math.round(t * 1e6) / 1e6, r);
+  },
+  // Simulation: step the enemy 1000 times, then measure in polar form.
+  chase: (v, f, x, r) => {
+    let ex = v.ex, ey = v.ey;
+    for (let i = 0; i < 1000; i++) {
+      ex += v.vx * (v.t / 1000);
+      ey += v.vy * (v.t / 1000);
+    }
+    return near(x, polarLen(v.px - ex, v.py - ey), r);
+  },
   dist: (v, f, x, r) => near(x, polarLen(v.x2 - v.x1, v.y2 - v.y1), r),
   dot: (v, f, x, r) => {
     const t = polarLen(v.ax, v.ay) * polarLen(v.bx, v.by) * Math.cos(Math.atan2(v.ay, v.ax) - Math.atan2(v.by, v.bx));
@@ -1592,6 +1763,21 @@ const CHECK = {
     const vel = f === "x" ? v.vx : v.vy;
     for (let i = 0; i < N; i++) p += vel * (v.t / N);
     return near(x, Math.round(p * 1e6) / 1e6, r);
+  },
+  // Two legs simulated in small steps.
+  legs: (v, f, x, r) => {
+    let p = f === "x" ? v.x0 : v.y0;
+    const a = f === "x" ? v.v1x : v.v1y, b = f === "x" ? v.v2x : v.v2y;
+    for (let i = 0; i < 500; i++) p += a * (v.t1 / 500);
+    for (let i = 0; i < 500; i++) p += b * (v.t2 / 500);
+    return near(x, Math.round(p * 1e6) / 1e6, r);
+  },
+  // Count frames one at a time; the time is frames over fps.
+  framesSlow: (v, f, x, r) => {
+    const per = v.speed * v.m; // px per second; a frame covers per/fps
+    let n = 0;
+    while (n * per < v.dist * v.fps) n++;
+    return f === "frames" ? near(x, n, false) : near(x, n / v.fps, true);
   },
   // Reverse: one second of frames at this step must add up to the speed.
   perframe: (v, f, x, r) => {
