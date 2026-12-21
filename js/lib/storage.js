@@ -335,7 +335,9 @@ export function cleanParts(list) {
     if (typeof p.correct !== 'boolean') continue;
     ids.add(p.id);
     const close = p.correct ? null : cleanClose(p.close);
-    out.push({ id: p.id, label: isStr(p.label) ? p.label.slice(0, PART_LABEL_MAX) : p.id, correct: p.correct, ...(close ? { close } : {}) });
+    // A part answered with a slider, dial or choice keeps its mode and credit factor (ticket 035).
+    const mode = ['choice', 'slider', 'dial'].includes(p.mode) ? cleanMode(p) : {};
+    out.push({ id: p.id, label: isStr(p.label) ? p.label.slice(0, PART_LABEL_MAX) : p.id, correct: p.correct, ...(close ? { close } : {}), ...mode });
   }
   return out.length ? out : null;
 }
@@ -358,9 +360,11 @@ export function cleanClose(v) {
 
 // Answer mode of a stored question: "blocks" (dual Type | Blocks question answered with blocks)
 // with its multiplier 0-1. Returns the fields to keep ({} when absent or invalid).
-// Also "choose" (a segmented-choice question answered by picking an option instead of building it).
+// Also "choose" (a segmented-choice question answered by picking an option instead of building it),
+// and the input modes "choice", "slider" and "dial" (ticket 035; a typed answer given another way).
+export const STORED_MODES = ['blocks', 'choose', 'choice', 'slider', 'dial'];
 export function cleanMode(q) {
-  if (!isObj(q) || (q.mode !== 'blocks' && q.mode !== 'choose')) return {};
+  if (!isObj(q) || !STORED_MODES.includes(q.mode)) return {};
   return { mode: q.mode, ...(isNum(q.multiplier) && q.multiplier >= 0 && q.multiplier <= 1 ? { multiplier: q.multiplier } : {}) };
 }
 

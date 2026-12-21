@@ -57,6 +57,8 @@ js/lib/ciphers.js       letters A=0…Z=25, Caesar, Vigenère, affine, gcd/lcm, 
 js/lib/net.js           IPv4 octets/ints, masks, network/broadcast, usable hosts, same subnet
 js/lib/mathutil.js      gcd/lcm, round-half-away (round1/round2/roundTo), isHalfStep, fmtNum/fmtAnswer, bin8 (ciphers.js and net.js re-export them)
 js/views/guided.js      guided-mode helpers (mode switch, hint steps, guide.md)
+js/lib/formats.js       answer formats (time24, duration, ipv4, gridref, bits, hex) and text masks: parse, canonical form, mask template
+js/views/modes.js       masked fields and input modes (Type | Slider | Dial | Choice) for quiz answers
 js/lib/diagnose.js      "What to improve": pure rules for a likely mistake in a wrong/close answer (nothing stored)
 js/views/mistakes.js    #/mistakes: practise wrong or partly right questions, rebuilt from their seeds
 js/lib/graph.js         graph maths: sampling, ticks, zeros/extrema/intersections
@@ -395,6 +397,15 @@ A typed **text** question may also give `blocks: { tiles, joiner, useAll, soluti
 - **Switch:** the quiz shows a **Type | Blocks** switch (`aria-pressed`), defaulting to Type. The choice is remembered per module in sessionStorage `studyblock:answerMode`, and switching keeps the work done in the other mode.
 - **Multiplier:** `module.json` `"tilesMultiplier": { "easy": 1, "medium": 1, "hard": 0.85, "expert": 0.7 }` (0–1; missing level = 1). It's set on SQL Queries, Code Writing and Code Reviewing. A Blocks answer earns credit × multiplier and stores `mode: "blocks"` and `multiplier`. A note reads "Blocks: up to 85% credit at Hard", and feedback reads "Correct · Blocks ×0.85". Pure tiles questions never get a multiplier.
 - **`accepts`** (any text question, ≤ 20): extra strings that also count as correct, by the text rules. Prompts pin the form (clause order, column order) so the list stays small.
+
+### Answer formats and input modes (ticket 035)
+
+- **`format`** (text/number questions and parts): `"time24"` | `"duration"` (`{hours}`) | `"ipv4"` | `"gridref"` (`{digits}` 4–10) | `"bits"` (`{digits, group, join}`) | `"hex"` (`{digits, group, join}`) (`js/lib/formats.js`). One masked field: a grey template (`00:00`, `___.___.___.___`) that typed characters replace; separators are typed for you after a full group, `.` ends an IPv4 octet early, paste is parsed. Lenient input (`8:15`, `0815`, `8.15`) reads to the canonical answer; a live "Read as: … / Not a time yet" line, and Check stays disabled until it parses. The answer must read back as itself, else the field is dropped with a warning. No close credit.
+- **`mask: { pattern }`** (text only): `_` letter or digit, `9` digit, `A` letter, other characters literal. Only where the shape isn't a hint; text rules apply once it's full.
+- **`inputModes`**: `["type", "slider" | "dial" | "choice"]` (must include type; ≥ 2). `slider: {min, max, step, unit?}`, `dial: {north: 0|360}` (SVG compass, `role="slider"`, arrows ±1, PgUp/PgDn ±10), `choice: {choices}` (4 at Easy, 6 above; generator shuffles). Every mode gives the same answer string; a mode switch sits above the field (remembered per module in `studyblock:answerMode`). Non-type modes are exact and earn credit × multiplier: question `modeMultiplier` > module.json `"modeMultiplier": { choice: {easy…} }` > defaults choice 1/0.85/0.7/0.7, slider 1 (0.85 when coarser than the answer's precision), dial 1. Stored as `mode` + `multiplier` on the question or part.
+- **CSV `modes` column:** `type|choice` on a free-text row draws options from the subtopic's other answers with a separate seeded rng (existing questions unchanged).
+- Calculator Use is disabled for masked fields and non-type modes. Plain number fields show "Not a number yet" without gating Check. Guided hints and Show solution work in every mode. Multi-part `grade()` notes show per part in feedback and review.
+- Used by Map Skills time zones (time24) and bearings Medium (dial), Networking network/broadcast Easy (ipv4), World Capitals Europe (choice).
 
 ### Close answers (partial credit)
 

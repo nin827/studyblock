@@ -1224,7 +1224,15 @@ function verifyTransfer(q, answer) {
 
 // =============================================================================================
 
-export function generate({ subtopic, difficulty, rng }) {
+// Answer formats (ticket 035), added after drawing (no rng): Network and broadcast Easy answers are
+// IPv4 addresses typed into a masked ___.___.___.___ field.
+export function generate(args) {
+  const q = generateDrawn(args);
+  if (args.subtopic === "network-broadcast" && args.difficulty === "easy" && q && q.answerType === "text") return { ...q, format: "ipv4" };
+  return q;
+}
+
+function generateDrawn({ subtopic, difficulty, rng }) {
   if (difficulty === "expert") return genExpert(subtopic, rng);
   if (subtopic === "ip-binary") return genIpBinary(difficulty, rng);
   if (subtopic === "masks-cidr") return genMasks(difficulty, rng);

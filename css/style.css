@@ -2420,3 +2420,55 @@ details.solution > summary .icon { width: 16px; height: 16px; }
 
 /* Review summaries ("Your working", "Your graph", Explanation) reach 44px touch targets on phones (ticket 032). */
 @media (max-width: 639px) { .review details summary { min-height: 44px; } }
+
+/* ---- answer formats, masks and input modes (ticket 035; js/views/modes.js) ---- */
+.answer-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.field-pane { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.field-pane[hidden] { display: none; }
+/* Masked input: one real <input> over a grey template (aria-hidden) drawn in the same monospace. */
+.mask-wrap { position: relative; min-width: 0; border-radius: 14px; background: var(--surface); }
+.mask-wrap input.mask-input {
+  position: relative; z-index: 1; background: transparent; font-family: var(--mono); font-size: 20px; font-weight: 600;
+  letter-spacing: 0.02em; font-variant-ligatures: none; font-variant-numeric: tabular-nums;
+}
+.mask-wrap input.mask-input.is-correct, .mask-wrap input.mask-input.is-wrong, .mask-wrap input.mask-input.is-close { background: transparent; }
+.mask-wrap:has(.mask-input.is-correct) { background: var(--correct-bg); }
+.mask-wrap:has(.mask-input.is-wrong) { background: var(--wrong-bg); }
+.mask-wrap:has(.mask-input.is-close) { background: var(--warn-bg); }
+.mask-ghost {
+  position: absolute; inset: 0; z-index: 0; display: flex; align-items: center; padding: 0 16px;
+  border: 2px solid transparent; font-family: var(--mono); font-size: 20px; font-weight: 600; letter-spacing: 0.02em;
+  font-variant-ligatures: none; font-variant-numeric: tabular-nums; white-space: pre; pointer-events: none; color: var(--muted);
+  overflow: hidden; border-radius: 14px;
+}
+.mask-ghost > span { display: inline-block; white-space: pre; }
+.part .mask-ghost, .part .mask-wrap input.mask-input { font-size: 18px; }
+.mask-ghost .mask-typed { visibility: hidden; }
+.mask-ghost .mask-rest { opacity: 0.55; }
+.mask-wrap.is-long input.mask-input, .mask-wrap.is-long .mask-ghost { font-size: 18px; }
+.mask-wrap.is-xlong input.mask-input, .mask-wrap.is-xlong .mask-ghost { font-size: 16px; letter-spacing: 0; }
+.field-readas .muted { color: var(--text-2); }
+.num-readas:empty { display: none; }
+/* Slider and dial */
+.slider-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.slider-step { min-width: 44px; min-height: 44px; padding: 0 10px; justify-content: center; font-family: var(--mono); font-weight: 700; }
+.mode-slider { flex: 1; min-width: 0; height: 44px; accent-color: var(--accent); touch-action: pan-y; }
+.slider-value { margin: 0; font-size: 16px; }
+.mode-out { font-family: var(--mono); font-size: 20px; font-weight: 700; color: var(--ink); }
+.dial-row { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.mode-dial { width: 200px; height: 200px; max-width: 100%; touch-action: none; cursor: pointer; border-radius: 50%; }
+.mode-dial:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.mode-dial.is-locked { cursor: default; }
+.dial-face { fill: var(--surface); stroke: var(--line); stroke-width: 2; }
+.dial-ticks line { stroke: var(--muted); stroke-width: 2; }
+.dial-cardinal { fill: var(--text-2); font: 700 16px var(--mono); text-anchor: middle; dominant-baseline: middle; }
+.dial-needle line { stroke: var(--accent); stroke-width: 4; stroke-linecap: round; }
+.dial-needle circle, .dial-hub { fill: var(--accent); }
+.dial-side { display: flex; flex-direction: column; gap: 10px; }
+.dial-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.slider-pane.is-correct .mode-out, .dial-pane.is-correct .mode-out { color: var(--correct-fg); }
+.slider-pane.is-wrong .mode-out, .dial-pane.is-wrong .mode-out { color: var(--wrong-fg); }
+.dial-pane.is-correct .dial-face { stroke: var(--correct); fill: var(--correct-bg); }
+.dial-pane.is-wrong .dial-face { stroke: var(--wrong); fill: var(--wrong-bg); }
+.slider-pane.is-revealed .mode-out, .dial-pane.is-revealed .mode-out { color: var(--accent-ink); }
+.part-grade-note { flex-basis: 100%; margin: 2px 0 0; }

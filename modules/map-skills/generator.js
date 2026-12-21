@@ -911,9 +911,29 @@ function genTimes(d, rng) {
 
 // ======================================================================================
 
+// Answer formats and input modes (ticket 035), added after drawing (no rng): 24-hour times are a
+// masked HH:MM field; Medium typed bearings can also be set on a compass dial (computed answers, so
+// the dial costs no credit).
+const HHMM_RE = /^\d{2}:\d{2}$/;
+function withInputs({ subtopic, difficulty }, q) {
+  if (!q) return q;
+  if (subtopic === "time-zones") {
+    if (q.answerType === "text" && HHMM_RE.test(q.answer)) return { ...q, format: "time24" };
+    if (q.answerType === "multi") return { ...q, parts: q.parts.map((p) => (p.answerType === "text" && HHMM_RE.test(p.answer) ? { ...p, format: "time24" } : p)) };
+  }
+  if (subtopic === "bearings" && difficulty === "medium" && q.answerType === "number" && q.params && q.params.kind === "b-exact") {
+    return { ...q, inputModes: ["type", "dial"], dial: { north: 0 } };
+  }
+  return q;
+}
+
+export function generate(args) {
+  return withInputs(args, generateDrawn(args));
+}
+
 // Draws until verify() accepts the question (e.g. no rounding ties). Only the rng passed in is
 // used, so a seed always gives the same question.
-export function generate(args) {
+function generateDrawn(args) {
   let q;
   for (let i = 0; i < 25; i++) {
     q = make(args);

@@ -10,6 +10,7 @@ import { parse as parseCalc, MAX_EXPR as CALC_MAX_EXPR } from './calc.js';
 import { validView, clampView } from './graph.js';
 import { cleanJournalSpec, serialiseJournal, gradeJournal } from './journal.js';
 import { sanitizeVisual } from './visual.js';
+import { cleanFormat, cleanTextMask, maskForPattern, applyMask, formatCanon } from './formats.js';
 
 const ID_RE = /^[a-z0-9-]+$/;
 
@@ -229,6 +230,8 @@ function parseModule(m, id, roleOnly) {
     // Blocks-mode credit factor per difficulty for dual Type | Blocks questions (missing = 1).
     tilesMultiplier: parseTilesMultiplier(m, id),
     chooseMultiplier: parseTilesMultiplier(m, id, 'chooseMultiplier', CHOOSE_MULT_DEFAULT),
+    // Input modes (ticket 035): credit factor per mode and difficulty ({} = the defaults).
+    modeMultiplier: parseModeMultiplier(m, id),
     // Close-answer leniency: text level (false = 0, true/missing = 1) and the number spec
     // ({ mode, level } or null when unset; see numberSpecOf).
     fuzzy: parseLevel(m.fuzzy, id, 'fuzzy') ?? 1,
@@ -308,6 +311,12 @@ function decorate(q, mod, difficulty) {
   out.modFuzzy = typeof mod.fuzzy === 'number' ? mod.fuzzy : (mod.fuzzy === false ? 0 : 1);
   if (mod.fuzzyNumber) out.modFuzzyNumber = mod.fuzzyNumber;
   if (out.blocks) out.blocks = { ...out.blocks, multiplier: tilesMultiplierOf(mod, difficulty) };
+  // Input modes (ticket 035): CSV choice options for this difficulty, then each listed mode's credit factor.
+  if (out.modePool) decorateCsvChoice(out, mod, difficulty);
+  if (Array.isArray(out.inputModes)) setModeMult(out, mod, difficulty);
+  if (out.answerType === 'multi' && Array.isArray(out.parts) && out.parts.some(p => Array.isArray(p.inputModes))) {
+    out.parts = out.parts.map(p => (Array.isArray(p.inputModes) ? setModeMult({ ...p }, mod, difficulty) : p));
+  }
   if (out.answerType === 'choice' && Array.isArray(out.choiceCols)) {
     const v = mod?.chooseMultiplier?.[difficulty];
     out.chooseMultiplier = typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1 ? v : (CHOOSE_MULT_DEFAULT[difficulty] ?? 1);
@@ -579,6 +588,7 @@ function csvRowPrepare(r, warnKey) {
 const csvColWarned = new Set();
 const CSV_YES = ['1', 'true', 'yes'];
 const CSV_NO = ['0', 'false', 'no'];
+const CSV_MODES = ['type', 'choice'];
 function csvStrList(raw, max) {
   const list = raw.split('|').map(t => t.trim()).filter(Boolean);
   return list.length && list.length <= max && list.every(t => t.length <= 300) ? list : null;
@@ -605,6 +615,14 @@ function csvCheckExtras(r, acceptsOk, freeText, notChoice, warnKey) {
     const raw = cell('surname').toLowerCase();
     if (CSV_YES.includes(raw) && freeText) out._surname = true;
     else if (!CSV_NO.includes(raw)) bad.push('surname');
+  }
+  // modes   input modes for a free-text row, "|"-separated: "type|choice" (Type first, then a Choice
+  //         of this answer and others from the same subtopic, drawn per seed). Not with tiles.
+  if (cell('modes')) {
+    const list = cell('modes').toLowerCase().split('|').map(t => t.trim()).filter(Boolean);
+    const ok = freeText && !String(r.tiles ?? '').trim() && list.length === 2 && new Set(list).size === 2
+      && list.every(m => CSV_MODES.includes(m)) && list.includes('type');
+    if (ok) out._modes = list; else bad.push('modes');
   }
   if (bad.length && !csvColWarned.has(id)) {
     csvColWarned.add(id);
@@ -682,6 +700,10 @@ function csvQuestion(pool, seed, near = null) {
     ...(accepts ? { accepts } : {}),
     ...(!choices && row._fuzzy !== undefined ? { fuzzy: row._fuzzy } : {}),
     ...(!choices && !isDate && !isTiles && row._surname ? { surname: true } : {}),
+    // CSV input modes: the options are drawn in decorate() (it knows the difficulty), from a
+    // separate rng seeded by the question seed, so the question itself never changes.
+    ...(!choices && !isDate && !isTiles && !blocks && row._modes && near
+      ? { inputModes: row._modes.slice(), modePool: near.filter(a => foldText(a) !== foldText(answer)) } : {}),
   };
 }
 
@@ -867,6 +889,7 @@ function normalizePart(p, warnKey) {
     ...(answerType === 'text' && p?.gradeByOutput === true ? { gradeByOutput: true } : {}),
     ...(hint ? { hint } : {}),
     ...closeExtras(p, answerType),
+    ...answerExtras(p, answerType, warnKey),
   };
 }
 
@@ -897,6 +920,180 @@ function closeExtras(q, answerType) {
     ...(accepts ? { accepts } : {}), ...(nearMisses ? { nearMisses } : {}),
     ...(level !== undefined ? { fuzzy: level } : {}), ...(num ? { fuzzyNumber: num } : {}),
   };
+}
+
+// ---- answer formats, text masks and input modes (ticket 035; js/lib/formats.js, js/views/modes.js) ----
+// Fields on a typed question or multi-part part (all optional; a bad one is dropped, one warning per
+// module, and the question stays as it was):
+//   format      text or number answers: "time24" | "ipv4" | { kind: "duration" | "gridref" | "bits" | "hex", … }
+//               (number answers: gridref only). The answer must read back as itself.
+//   mask        text answers: { pattern } ("_" letter or digit, "9" digit, "A" letter, else literal);
+//               the answer must fill it exactly. Not with `format`.
+//   inputModes  ["type", …] 2-3 of type | choice | slider | dial, "type" always listed; the first is the
+//               default. slider and dial need number answers.
+//   slider      { min, max, step, unit? }: the answer on the grid, at most 1000 steps.
+//   dial        { north?: 0 | 360, unit? }: whole-degree bearings 0-360 (north = what 0° is written as).
+//   choice      { choices: [2-10 strings] } including the answer (the generator shuffles them).
+//   modeMultiplier  { choice?, slider?, dial? } numbers 0-1: this question's credit factor per mode.
+export const INPUT_MODES = ['type', 'choice', 'slider', 'dial'];
+const MODE_MULT_MODES = ['choice', 'slider', 'dial'];
+// Choice is recognition, not recall: it costs credit above Easy. Slider and dial cost nothing by
+// default (a slider whose step is coarser than the answer's precision costs 0.85; see setModeMult).
+export const MODE_MULT_DEFAULT = {
+  choice: { easy: 1, medium: 0.85, hard: 0.7, expert: 0.7 },
+  slider: { easy: 1, medium: 1, hard: 1, expert: 1 },
+  dial: { easy: 1, medium: 1, hard: 1, expert: 1 },
+};
+// Choice options per difficulty (a warning, never a rejection).
+export const MODE_CHOICE_COUNT = { easy: 4, medium: 6, hard: 6, expert: 6 };
+const extrasWarned = new Set();
+function warnExtra(warnKey, what) {
+  let id = typeof warnKey === 'string' ? warnKey : warnKey?.csv;
+  if (!id && warnKey) for (const [k, g] of loadedGenerators) if (g === warnKey) { id = k; break; }
+  id = id || 'unknown';
+  const k = `${id}|${what}`;
+  if (extrasWarned.has(k)) return;
+  extrasWarned.add(k);
+  console.warn(`StudyBlock: module ${id}: ignoring an invalid ${what}`);
+}
+const isNum = v => typeof v === 'number' && Number.isFinite(v);
+const decimalsOf = x => { const m = /\.(\d+)$/.exec(String(x)); return m ? m[1].length : 0; };
+
+function cleanSlider(raw, answer) {
+  if (!raw || typeof raw !== 'object') return null;
+  const { min, max, step } = raw;
+  if (![min, max, step].every(isNum) || !(min < max) || !(step > 0)) return null;
+  const n = (max - min) / step;
+  if (n > 1000 || Math.abs(n - Math.round(n)) > 1e-9) return null;
+  const k = (answer - min) / step;
+  if (!isNum(answer) || answer < min - 1e-9 || answer > max + 1e-9 || Math.abs(k - Math.round(k)) > 1e-9) return null;
+  const unit = typeof raw.unit === 'string' && raw.unit.length <= 12 ? raw.unit : '';
+  return { min, max, step, ...(unit ? { unit } : {}) };
+}
+function cleanDial(raw, answer) {
+  const r = raw === true ? {} : raw && typeof raw === 'object' ? raw : null;
+  if (!r || !Number.isInteger(answer) || answer < 0 || answer > 360) return null;
+  const north = r.north === 360 ? 360 : 0;
+  if (answer === 360 && north !== 360) return null;
+  const unit = typeof r.unit === 'string' && r.unit.length <= 4 ? r.unit : '°';
+  return { north, unit };
+}
+function cleanModeChoice(raw, answer) {
+  const list = Array.isArray(raw?.choices) ? raw.choices : null;
+  if (!list || list.length < 2 || list.length > 10) return null;
+  const cs = list.map(c => (typeof c === 'string' || isNum(c) ? String(c).trim() : ''));
+  if (cs.some(c => !c || c.length > 120) || new Set(cs).size !== cs.length || !cs.includes(String(answer).trim())) return null;
+  return { choices: cs };
+}
+function cleanModeMult(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out = {};
+  for (const m of MODE_MULT_MODES) if (isNum(raw[m]) && raw[m] >= 0 && raw[m] <= 1) out[m] = raw[m];
+  return Object.keys(out).length ? out : undefined;
+}
+
+/*
+ * The format / mask / input-mode fields of one typed question or part (text or number), cleaned.
+ * Never touches the question's prompt, answer or choices; an invalid field is dropped with one warning.
+ */
+function answerExtras(q, answerType, warnKey) {
+  if (!q || (answerType !== 'text' && answerType !== 'number')) return {};
+  const out = {};
+  const answer = answerType === 'number' ? q.answer : String(q.answer ?? '').trim();
+  if (q.format !== undefined && q.format !== null) {
+    const f = cleanFormat(q.format);
+    const canon = f ? formatCanon(f, String(answer)) : null;
+    const same = canon !== null && (answerType === 'number'
+      ? f.kind === 'gridref' && Number(canon) === answer
+      : (q.caseSensitive === true ? canon === answer : canon.toLowerCase() === answer.toLowerCase()));
+    if (same) out.format = f; else warnExtra(warnKey, 'format');
+  }
+  if (q.mask !== undefined && q.mask !== null) {
+    const m = answerType === 'text' && !out.format ? cleanTextMask(q.mask) : null;
+    const r = m ? applyMask(maskForPattern(m.pattern), answer) : null;
+    if (r && r.complete && r.value === answer) out.mask = m; else warnExtra(warnKey, 'mask');
+  }
+  if (q.inputModes !== undefined && q.inputModes !== null) {
+    const raw = Array.isArray(q.inputModes) ? q.inputModes : [];
+    const modes = [];
+    for (const m of raw) {
+      if (!INPUT_MODES.includes(m) || modes.includes(m)) continue;
+      if (m === 'slider') { const v = answerType === 'number' ? cleanSlider(q.slider, answer) : null; if (!v) { warnExtra(warnKey, 'slider'); continue; } out.slider = v; }
+      if (m === 'dial') { const v = answerType === 'number' ? cleanDial(q.dial, answer) : null; if (!v) { warnExtra(warnKey, 'dial'); continue; } out.dial = v; }
+      if (m === 'choice') { const v = cleanModeChoice(q.choice, answer); if (!v) { warnExtra(warnKey, 'choice'); continue; } out.choice = v; }
+      modes.push(m);
+    }
+    if (modes.length >= 2 && modes.includes('type')) {
+      out.inputModes = modes;
+      const mm = cleanModeMult(q.modeMultiplier);
+      if (mm) out.modeMultiplier = mm;
+    } else {
+      delete out.slider; delete out.dial; delete out.choice;
+      warnExtra(warnKey, 'inputModes');
+    }
+  }
+  return out;
+}
+
+// module.json "modeMultiplier": { choice | slider | dial: { easy, medium, hard, expert } } (0-1).
+function parseModeMultiplier(m, id) {
+  const src = m.modeMultiplier;
+  if (src === undefined || src === null) return {};
+  const out = {};
+  let bad = typeof src !== 'object' || Array.isArray(src);
+  if (!bad) {
+    for (const [mode, levels] of Object.entries(src)) {
+      if (!MODE_MULT_MODES.includes(mode) || !levels || typeof levels !== 'object') { bad = true; continue; }
+      out[mode] = {};
+      for (const [k, v] of Object.entries(levels)) {
+        if (!(k in MODE_MULT_DEFAULT.choice) || !isNum(v) || v < 0 || v > 1) { bad = true; continue; }
+        out[mode][k] = v;
+      }
+    }
+  }
+  if (bad) warnLevel(`${id}|modeMultiplier`, `module ${id}: "modeMultiplier" must map choice/slider/dial to { easy, medium, hard, expert } numbers 0-1; ignoring bad entries`);
+  return out;
+}
+
+// `modeMult` = { [mode]: credit factor } for a question or part listing inputModes: the question's
+// own modeMultiplier, else module.json, else the default. Role levels above expert count as expert.
+function setModeMult(q, mod, difficulty) {
+  const lvl = difficulty in MODE_MULT_DEFAULT.choice ? difficulty : 'expert';
+  const mult = {};
+  for (const m of q.inputModes) {
+    if (m === 'type') continue;
+    let v = q.modeMultiplier?.[m];
+    if (!isNum(v)) v = mod?.modeMultiplier?.[m]?.[lvl];
+    if (!isNum(v)) {
+      v = MODE_MULT_DEFAULT[m][lvl];
+      // A slider coarser than the answer's precision narrows the answer down: 0.85.
+      if (m === 'slider' && q.slider && q.slider.step > 10 ** -decimalsOf(q.answer) + 1e-12) v = 0.85;
+    }
+    mult[m] = v;
+  }
+  q.modeMult = mult;
+  if (q.choice && q.choice.choices.length !== (MODE_CHOICE_COUNT[lvl] ?? 6)) warnExtra(mod?.id, `choice count (${MODE_CHOICE_COUNT[lvl]} options at ${lvl})`);
+  return q;
+}
+
+// CSV rows with modes "type|choice": the answer plus distinct others from the subtopic (4 at Easy,
+// 6 above), drawn and shuffled by an rng of their own (the question seed mixed with a constant), so
+// rows without the column, and the question itself, never change. Too few others: Type only.
+function decorateCsvChoice(q, mod, difficulty) {
+  const pool = q.modePool;
+  delete q.modePool;
+  const want = MODE_CHOICE_COUNT[difficulty] ?? 6;
+  const seen = new Set([foldText(q.answer)]);
+  const others = [];
+  for (const a of pool) { const k = foldText(a); if (!seen.has(k)) { seen.add(k); others.push(a); } }
+  if (others.length < want - 1) {
+    warnExtra(mod.id, `modes column (fewer than ${want} distinct answers in a subtopic)`);
+    delete q.inputModes;
+    return;
+  }
+  const rng = createRng(((q.seed >>> 0) ^ 0x6a09e667) >>> 0);
+  const picks = rng.shuffle(others.slice()).slice(0, want - 1);
+  q.choice = { choices: rng.shuffle([q.answer, ...picks]) };
 }
 
 // A date question's precision: its own valid `precision`, else the answer's format.
@@ -1263,6 +1460,7 @@ function normalizeGenerated(q, seed, warnKey, lang = null) {
     ...closeExtras(q, answerType),
     ...(answerType === 'date' ? { answer: String(q.answer ?? '').trim(), precision: datePrecisionFor(q) } : {}),
     ...(blocks !== undefined ? { blocks } : {}),
+    ...(blocks === undefined ? answerExtras(q, answerType, warnKey) : {}),
     ...extra,
   };
 }
@@ -2357,6 +2555,22 @@ export function parseNumberAnswer(v) {
 }
 const parseNumber = parseNumberAnswer;
 
+/*
+ * How a typed number answer will be read (the live "Read as" line under number fields): the number,
+ * or a year in years mode ("44 BC"), or null when it can't be read yet. `owner` = the question a part
+ * belongs to (module leniency).
+ */
+export function readNumberAs(q, text, owner = q) {
+  const t = String(text ?? '').trim();
+  if (!t) return null;
+  if (numberSpecOf(q, owner).mode === 'years') {
+    const y = parseYear(t);
+    return Number.isFinite(y) ? { value: y, years: true } : null;
+  }
+  const n = parseNumberAnswer(t);
+  return Number.isFinite(n) ? { value: n, years: false } : null;
+}
+
 // ---- leniency of one question or part (`owner` = the question a part belongs to) ----
 const firstDefined = (...vs) => vs.find(v => v !== undefined && v !== null);
 const asLevel = v => (v === false ? 0 : v === true ? 1 : typeof v === 'number' && v >= 0 ? Math.min(v, LEVEL_MAX) : undefined);
@@ -2461,7 +2675,8 @@ function closeDate(q, userAnswer, owner) {
  * (question and module leniency, `calculator`). Never for choice or tiles answers.
  */
 export function closeOf(q, userAnswer, owner = q) {
-  if (!q || q.caseSensitive === true) return null;
+  // Formatted answers (times, addresses, bits) are exact: a changed digit is a different answer.
+  if (!q || q.caseSensitive === true || q.format) return null;
   if (q.answerType === 'text') return closeText(q, userAnswer, owner);
   if (q.answerType === 'number') return closeNumber(q, userAnswer, owner);
   if (q.answerType === 'date') return closeDate(q, userAnswer, owner);
@@ -2476,11 +2691,18 @@ export function closeOf(q, userAnswer, owner = q) {
  * { correct, credit, parts: [{ id, label, correct, close? }] }; `correct` only if every part is
  * correct, `credit` = the average of part credits (1, a close part's factor, or 0).
  */
-export function checkAnswer(question, userAnswer) {
+export function checkAnswer(question, userAnswer, modes = null) {
   if (question.answerType === 'multi') {
     const given = userAnswer && typeof userAnswer === 'object' ? userAnswer : {};
     const parts = (question.parts || []).map(p => {
       const has = Object.prototype.hasOwnProperty.call(given, p.id);
+      // A part answered with a slider, dial or choice (its inputModes): exact, credit × its factor.
+      const pm = modes && typeof modes === 'object' ? modes[p.id] : null;
+      if (pm && pm !== 'type' && Array.isArray(p.inputModes) && p.inputModes.includes(pm)) {
+        const ok = has && checkSingle(p, given[p.id], question);
+        const m = modeFactor(p, pm);
+        return { id: p.id, label: p.label, correct: ok, mode: pm, multiplier: m };
+      }
       let correct = has && checkSingle(p, given[p.id], question);
       // A text part with `gradeByOutput`: the module's grade(question, answer, part) has the last word.
       const g = has && !correct ? gradeByModule(question, given[p.id], p) : null;
@@ -2489,7 +2711,7 @@ export function checkAnswer(question, userAnswer) {
       return { id: p.id, label: p.label, correct, ...(close ? { close } : {}), ...gradeExtras(g) };
     });
     const right = parts.filter(p => p.correct).length;
-    const sum = parts.reduce((s, p) => s + (p.correct ? 1 : p.close ? p.close.factor : 0), 0);
+    const sum = parts.reduce((s, p) => s + (p.correct ? (typeof p.multiplier === 'number' ? p.multiplier : 1) : p.close ? p.close.factor : 0), 0);
     return { correct: parts.length > 0 && right === parts.length, credit: parts.length ? sum / parts.length : 0, parts };
   }
   return checkSingle(question, userAnswer);
@@ -2503,8 +2725,16 @@ export function checkAnswer(question, userAnswer) {
  */
 export function gradeAnswer(q, userAnswer, mode = 'type') {
   if (q.answerType === 'multi') {
-    const r = checkAnswer(q, userAnswer);
+    // `mode` may be { [partId]: mode } for parts that list inputModes.
+    const r = checkAnswer(q, userAnswer, mode && typeof mode === 'object' ? mode : null);
     return { correct: r.correct, credit: r.credit, parts: r.parts };
+  }
+  // Input modes (ticket 035): a slider, dial or choice answer is the same value as a typed one,
+  // checked exactly (no close credit, no module grader); credit = correct × the mode's factor.
+  if (mode !== 'type' && typeof mode === 'string' && Array.isArray(q.inputModes) && q.inputModes.includes(mode)) {
+    const correct = checkSingle(q, userAnswer);
+    const m = modeFactor(q, mode);
+    return { correct, credit: correct ? m : 0, mode, multiplier: m };
   }
   // Journal entries: lines matched in any order; credit = matched lines / max(answer, user lines).
   // `journal` = { matched, total, lines: per user line true/false/null (blank) }. No close credit.
@@ -2532,6 +2762,12 @@ export function gradeAnswer(q, userAnswer, mode = 'type') {
   if (g) return { correct: g.correct, credit: g.correct ? 1 : 0, ...gradeExtras(g) };
   const close = closeOf(q, userAnswer);
   return close ? { correct: false, credit: close.factor, fuzzy: close } : { correct: false, credit: 0 };
+}
+
+// Credit factor of one input mode on a decorated question or part (1 when unknown).
+function modeFactor(q, mode) {
+  const v = q?.modeMult?.[mode];
+  return typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1;
 }
 
 const GRADE_NOTE_MAX = 300;
@@ -2575,8 +2811,10 @@ function checkSingle(question, userAnswer, owner = question) {
     case 'date':
       return checkDate(question, userAnswer);
     case 'number': {
+      // A formatted number (grid references) is read through its format first ("566 715").
+      const fc = question.format ? formatCanon(question.format, userAnswer) : null;
       // Years mode also reads "44 BC", "AD 79".
-      const u = yearsMode(question, owner) ? parseYear(userAnswer) : parseNumber(userAnswer);
+      const u = fc !== null ? Number(fc) : yearsMode(question, owner) ? parseYear(userAnswer) : parseNumber(userAnswer);
       const a = Number(question.answer);
       if (!Number.isFinite(u) || !Number.isFinite(a)) return false;
       const tol = typeof question.tolerance === 'number' ? Math.max(question.tolerance, 1e-9) : 1e-9;
@@ -2587,6 +2825,11 @@ function checkSingle(question, userAnswer, owner = question) {
     case 'journal':
       return gradeJournal(question, userAnswer).correct;
     default: {
+      // A formatted answer is compared in its canonical form ("8:15" -> "08:15", "010.1.2.3" -> "10.1.2.3").
+      if (question.format) {
+        const fc = formatCanon(question.format, userAnswer);
+        if (fc !== null) userAnswer = fc;
+      }
       const norm = normFor(question);
       const u = norm(userAnswer);
       const targets = [question.answer, ...(Array.isArray(question.accepts) ? question.accepts : [])];

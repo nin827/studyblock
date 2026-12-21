@@ -1,4 +1,5 @@
-import { loadModule, loadGuide, domainOf, checkAnswer, gradeAnswer, unsimplifiedFraction, runAnswer, serialiseTree, SLOT_DEPTH_MAX, buildQuiz, allowedCells, ALL } from '../lib/engine.js';
+import { loadModule, loadGuide, domainOf, checkAnswer, gradeAnswer, unsimplifiedFraction, runAnswer, serialiseTree, SLOT_DEPTH_MAX, buildQuiz, allowedCells, ALL, readNumberAs } from '../lib/engine.js';
+import { fieldHtml, mountField, needsField, MODE_LABEL } from './modes.js';
 import { hintsFor, splitSteps, parseGuide, guideHtml, setQuizMode, OUTCOMES, GUIDED, PRACTICE } from './guided.js';
 import { diagnoseAnswer, diagnoseParts } from '../lib/diagnose.js';
 import { loadJSON, loadModule as loadSourceModule } from '../lib/source.js';
@@ -54,6 +55,26 @@ function dateReadHtml(text, precision) {
   return `<p class="date-read-back">Your answer read as: <strong>${esc(formatDate(d))}</strong>${short ? ` · not enough detail (${esc(precisionHint(precision).replace(/^Give/, 'give').toLowerCase())})` : ''}</p>`;
 }
 const offText = (n, unit) => `${n} ${unit || 'year'}${n === 1 ? '' : 's'}`;
+// The label of a stored answer mode ('' for typed answers): Blocks, Choose, and the input modes.
+const MODE_NAMES = { blocks: 'Blocks', choose: 'Choose', choice: 'Choice', slider: 'Slider', dial: 'Dial' };
+const MODE_ICONS = { blocks: 'blocks', choose: 'list', choice: 'list', slider: 'sliders-horizontal', dial: 'compass' };
+const modeName = m => (typeof m === 'string' && Object.prototype.hasOwnProperty.call(MODE_NAMES, m) ? MODE_NAMES[m] : '');
+
+// ---- number answers: a live "Read as" line (ticket 035) ----
+// Silent while the field is empty or holds a plain number; "Read as: 12" when the value is read
+// differently from how it was typed ("$12", "1 200", "44 BC"); "Not a number yet" when it can't be read.
+// Check is never held back by it (an unreadable answer is simply wrong, as before).
+const numReadHtml = id => `<p class="date-readas num-readas" id="${id}" aria-live="polite"></p>`;
+function updateNumRead(el, q, text, owner = q) {
+  if (!el) return;
+  const t = String(text ?? '').trim();
+  const r = t ? readNumberAs(q, t, owner) : null;
+  const plain = /^[-+]?(\d+\.?\d*|\.\d+)$/.test(t.replace(/−/g, '-'));
+  const shown = r ? (r.years && r.value < 0 ? `${-r.value} BC` : String(r.value)) : '';
+  el.innerHTML = !t || (r && plain) ? '' : r ? `${icon('circle-check')}<span>Read as: <strong>${esc(shown)}</strong></span>` : `${icon('circle-alert')}<span>Not a number yet</span>`;
+  el.classList.toggle('is-invalid', !!t && !r);
+  icons();
+}
 
 function forgetSheet() {
   try { sessionStorage.removeItem(CALC_KEY); } catch { /* ignore */ }
@@ -337,6 +358,7 @@ export async function runQuiz(root, ctx, opts) {
   function focusAnswer() {
     if (phase === 'answer' && isMulti(questions[idx]) && focusPart(lastPart)) return;
     if (phase === 'answer' && jr) { jr.focusFirst(); return; }
+    if (phase === 'answer' && fc) { fc.focus(); return; }
     const q = questions[idx];
     const blockTile = phase === 'answer' && (inBlocks(q) || inBuild(q)) ? root.querySelector('.tiles-form .tile:not(:disabled):not([hidden])') : null;
     const target = blockTile || root.querySelector('#answer:not(:disabled)') || root.querySelector('#next') || root.querySelector('.choice:not(:disabled)')
@@ -373,8 +395,8 @@ export async function runQuiz(root, ctx, opts) {
           return;
         }
         const input = isMulti(q)
-          ? (lastPart ? partEl(lastPart)?.querySelector('.part-input') : null)
-          : root.querySelector('#answer');
+          ? (lastPart ? (pfc.get(lastPart)?.typedInput() ?? partEl(lastPart)?.querySelector('.part-input')) : null)
+          : (fc ? fc.typedInput() : root.querySelector('#answer'));
         if (!input || input.disabled || phase !== 'answer') return;
         input.value = value;
         input.dispatchEvent(new Event('input', { bubbles: true })); // keeps Check's enabled state in sync
@@ -404,10 +426,13 @@ export async function runQuiz(root, ctx, opts) {
     // Multi-part: Use follows the part that last had focus (disabled on a choice group).
     const kind = isMulti(q) ? partOf(q)(lastPart)?.answerType : q.answerType;
     const isDate = kind === 'date';
+    // Formats, masks, sliders, dials and choice modes: Use fills only a plain typed field.
+    const field = isMulti(q) ? pfc.get(lastPart) || null : fc;
     const typed = isJournal(q) ? !!jr?.canUse()
-      : isMulti(q) ? kind !== 'choice' && !isDate : q.answerType !== 'choice' && !isDate && !inBlocks(q);
+      : isMulti(q) ? kind !== 'choice' && !isDate && (!field || field.canUse()) : q.answerType !== 'choice' && !isDate && !inBlocks(q) && (!field || field.canUse());
     calc.setUseEnabled(on && typed && phase === 'answer',
-      isJournal(q) && phase === 'answer' ? 'Use fills amounts. Click a Debit or Credit cell first.'
+      field && !field.canUse() && phase === 'answer' ? field.useNote()
+      : isJournal(q) && phase === 'answer' ? 'Use fills amounts. Click a Debit or Credit cell first.'
         : inBlocks(q) ? 'Use fills typed answers. For this question, arrange the blocks.'
         : inBuild(q) ? 'Use fills typed answers. For this question, place the blocks.'
         : isSegQ(q) ? 'Use fills typed answers. For this question, pick an option.'
@@ -526,6 +551,49 @@ export async function runQuiz(root, ctx, opts) {
   // Part ids match ^[a-z0-9-]+$ (checked by the engine), so they are safe inside ids/attributes.
   const isMulti = q => q?.answerType === 'multi';
   let lastPart = null; // part id that last had focus (the calculator's Use fills it)
+  // ---- formats, masks and input modes (js/views/modes.js; ticket 035) ----
+  let fc = null;          // the current single question's field controller (needsField questions only)
+  const pfc = new Map();  // part id -> field controller (parts with a format, mask or input modes)
+  // "Medium" etc. for the "Choice: up to 85% credit at Medium" note.
+  const levelText = () => {
+    const q = questions[idx];
+    return q?.difficulty && q.difficulty !== ALL ? difficultyLabel(q.difficulty) : (opts.difficulty && opts.difficulty !== ALL ? difficultyLabel(opts.difficulty) : '');
+  };
+  // The input mode remembered for this module (studyblock:answerMode), when this field lists it.
+  function savedFieldMode(q, spec = q) {
+    const modes = Array.isArray(spec?.inputModes) ? spec.inputModes : ['type'];
+    try {
+      const m = JSON.parse(sessionStorage.getItem(ANSWER_MODE_KEY) || '{}');
+      const v = m && m[modeModule(q)];
+      return modes.includes(v) ? v : modes[0];
+    } catch { return modes[0]; }
+  }
+  function syncFieldCheck() {
+    const btn = root.querySelector('#check');
+    if (btn && fc && phase === 'answer') btn.disabled = !fc.ready();
+  }
+  function bindField(q) {
+    const form = root.querySelector('#answer-form');
+    const box = form?.querySelector('.answer-field');
+    if (!box) return;
+    fc = mountField(box, q, {
+      id: 'answer', mode: savedFieldMode(q),
+      onChange: () => syncFieldCheck(),
+      onMode: m => { saveAnswerMode(q, m); applyCalc(q); syncFieldHint(); },
+    });
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      if (fc?.ready()) submit(fc.value()); else fc?.focus();
+    });
+    syncFieldCheck();
+    syncFieldHint();
+    applyCalc(q);
+    fc.focus();
+  }
+  function syncFieldHint() {
+    const el = root.querySelector('#action-hint-key');
+    if (el && fc) el.innerHTML = fc.mode === 'choice' ? 'Press <kbd>1</kbd>–<kbd>9</kbd> to select, <kbd>Enter</kbd> to check' : 'Press <kbd>Enter</kbd> to check';
+  }
 
   // Guided: a part's own hint (button + aria-live box under the part).
   function partHintHtml(p) {
@@ -553,13 +621,24 @@ export async function runQuiz(root, ctx, opts) {
     }
     const num = p.answerType === 'number';
     const date = p.answerType === 'date';
+    if (needsField(p)) {
+      // A part with a format, mask or input modes (js/views/modes.js).
+      return `<div class="part" data-part="${esc(p.id)}">
+      ${head}
+      ${fieldHtml(p, { id: `part-${p.id}`, label: renderInline(p.ask || p.label), labelClass: 'part-ask', inputClass: 'answer-input part-input',
+        attrs: `data-part="${esc(p.id)}"`, enterkey: last ? 'go' : 'next', describedBy: p.caseSensitive === true ? `part-${p.id}-case` : '', level: levelText(), guided })}
+      ${p.answerType === 'text' ? caseNoteHtml(p, `part-${p.id}-case`) : ''}
+      ${partHintHtml(p)}
+    </div>`;
+    }
     return `<div class="part" data-part="${esc(p.id)}">
       ${head}
       <label class="part-ask" for="part-${esc(p.id)}">${renderInline(p.ask || p.label)}</label>
       <input id="part-${esc(p.id)}" class="answer-input part-input${date ? ' date-input' : ''}" data-part="${esc(p.id)}" type="text" ${num ? 'inputmode="decimal"' : date ? 'inputmode="text"' : ''}
         enterkeyhint="${last ? 'go' : 'next'}" autocapitalize="off" autocorrect="off" spellcheck="false"
-        placeholder="${num ? 'Type a number' : date ? datePlaceholder(p.precision) : 'Type your answer'}"${caseDescribed(p.answerType === 'text' ? p : null, `part-${p.id}-case`, date ? `part-${p.id}-readas` : '')}>
+        placeholder="${num ? 'Type a number' : date ? datePlaceholder(p.precision) : 'Type your answer'}"${caseDescribed(p.answerType === 'text' ? p : null, `part-${p.id}-case`, date || num ? `part-${p.id}-readas` : '')}>
       ${date ? readAsHtml(`part-${esc(p.id)}-readas`, p.precision) : ''}
+      ${num ? numReadHtml(`part-${esc(p.id)}-readas`) : ''}
       ${p.answerType === 'text' ? caseNoteHtml(p, `part-${p.id}-case`) : ''}
       ${partHintHtml(p)}
     </div>`;
@@ -573,7 +652,9 @@ export async function runQuiz(root, ctx, opts) {
     const out = {};
     for (const p of q.parts || []) {
       const el = partEl(p.id);
-      if (p.answerType === 'choice') {
+      if (pfc.has(p.id)) {
+        out[p.id] = pfc.get(p.id).value();
+      } else if (p.answerType === 'choice') {
         const b = el?.querySelector('.part-choice[aria-pressed="true"]');
         out[p.id] = b ? String(p.choices[+b.dataset.i]) : '';
       } else {
@@ -584,7 +665,7 @@ export async function runQuiz(root, ctx, opts) {
   }
   const isFilled = v => String(v ?? '').trim() !== '';
   // A part is ready for Check once it has a value (date parts: a value that reads as a date).
-  const partReady = (p, v) => (p?.answerType === 'date' ? !!parseDate(v) : isFilled(v));
+  const partReady = (p, v) => (p && pfc.has(p.id) ? pfc.get(p.id).ready() : p?.answerType === 'date' ? !!parseDate(v) : isFilled(v));
   const partsReady = (q, vals) => (q.parts || []).every(p => partReady(p, vals?.[p.id]));
   const allFilled = q => partsReady(q, readParts(q));
 
@@ -592,6 +673,11 @@ export async function runQuiz(root, ctx, opts) {
   function focusPart(id, reveal = false) {
     const el = id && partEl(id);
     if (!el) return false;
+    if (pfc.has(id) && !el.classList.contains('is-locked')) {
+      pfc.get(id).focus();
+      if (reveal) el.scrollIntoView({ block: 'center' });
+      return true;
+    }
     const target = el.querySelector('.part-input:not(:disabled)')
       || el.querySelector('.part-choice[aria-pressed="true"]:not(:disabled)')
       || el.querySelector('.part-choice:not(:disabled)');
@@ -637,10 +723,16 @@ export async function runQuiz(root, ctx, opts) {
       if (allFilled(q)) submit(readParts(q));
       else enterMulti(q, lastPart);
     });
+    for (const p of q.parts || []) {
+      if (!needsField(p)) continue;
+      const box = partEl(p.id)?.querySelector('.answer-field');
+      if (box) pfc.set(p.id, mountField(box, p, { id: `part-${p.id}`, mode: savedFieldMode(q, p), onChange: () => updateCheck(q), onMode: m => { saveAnswerMode(q, m); applyCalc(q); } }));
+    }
     form.addEventListener('input', e => {
       const id = e.target.closest?.('.part')?.dataset.part;
       const p = id ? partOf(q)(id) : null;
       if (p?.answerType === 'date') updateReadAs(root.querySelector(`#part-${CSS.escape(id)}-readas`), e.target.value, p.precision);
+      if (p?.answerType === 'number' && !pfc.has(p.id)) updateNumRead(root.querySelector(`#part-${CSS.escape(id)}-readas`), p, e.target.value, q);
       updateCheck(q);
     });
     const track = e => { const id = e.target.closest?.('[data-part]')?.dataset.part; if (id) setLastPart(id); };
@@ -670,7 +762,8 @@ export async function runQuiz(root, ctx, opts) {
   const isDual = q => q?.answerType === 'text' && !!q.blocks && Array.isArray(q.blocks.tiles) && q.blocks.tiles.length >= 2;
   let answerMode = 'type'; // dual questions: 'type' | 'blocks' (per question, remembered per module)
   const inBlocks = q => isTiles(q) || (isDual(q) && answerMode === 'blocks');
-  const modeFor = q => (isSegQ(q) ? segMode : isDual(q) && answerMode === 'blocks' ? 'blocks' : 'type');
+  const modeFor = q => (isSegQ(q) ? segMode : isDual(q) && answerMode === 'blocks' ? 'blocks' : fc ? fc.mode
+    : isMulti(q) && pfc.size ? Object.fromEntries([...pfc].map(([id, c]) => [id, c.mode])) : 'type');
   const DRAG_THRESHOLD = 6;
   const TILES_FILTER_MIN = 10; // more blocks than this in the bank shows "Filter blocks"
   let ts = null; // { spec, tree: [{ t, kids? }], active: tile index | null, locked, drag, pointerAt }
@@ -1675,6 +1768,12 @@ export async function runQuiz(root, ctx, opts) {
         `<button type="button" class="btn choice" data-i="${i}" aria-pressed="false"><span class="choice-key" aria-hidden="true">${i + 1}</span><span class="choice-text">${renderInline(c)}</span><span class="choice-mark"></span></button>`).join('')}</div>`;
     }
     const num = q.answerType === 'number';
+    if (needsField(q)) {
+      return `<form class="answer-form field-form" id="answer-form" autocomplete="off" novalidate>
+        ${q.answerType === 'text' ? caseNoteHtml(q, 'answer-case') : ''}
+        ${fieldHtml(q, { id: 'answer', label: 'Your answer', describedBy: q.caseSensitive === true ? 'answer-case' : '', level: levelText(), guided })}
+      </form>`;
+    }
     if (q.answerType === 'date') {
       return `<form class="answer-form" id="answer-form" autocomplete="off">
       <label class="field-label" for="answer">Your answer</label>
@@ -1689,8 +1788,9 @@ export async function runQuiz(root, ctx, opts) {
       <label class="field-label" for="answer">Your answer</label>
       <input id="answer" class="answer-input" type="text" ${num ? 'inputmode="decimal"' : ''} enterkeyhint="go"
         autocapitalize="off" autocorrect="off"
-        placeholder="${num ? 'Type a number' : 'Type your answer'}" spellcheck="false"${q.answerType === 'text' ? caseDescribed(q, 'answer-case') : ''}>
+        placeholder="${num ? 'Type a number' : 'Type your answer'}" spellcheck="false"${q.answerType === 'text' ? caseDescribed(q, 'answer-case') : num ? ' aria-describedby="answer-readas"' : ''}>
       ${q.answerType === 'text' ? caseNoteHtml(q, 'answer-case') : ''}
+      ${num ? numReadHtml('answer-readas') : ''}
     </form>`;
   }
 
@@ -1716,6 +1816,10 @@ export async function runQuiz(root, ctx, opts) {
       const n = Math.min((q.choices || []).length, 9);
       return `<p class="action-hint"><span class="action-hint-tap">Pick an answer, then Check</span>
         <span class="action-hint-key">Press <kbd>1</kbd>${n > 1 ? `–<kbd>${n}</kbd>` : ''} to select, <kbd>Enter</kbd> to check</span></p>${calcButton(q)}<button type="button" class="btn btn-primary" id="check" disabled>${icon('check')} Check</button>`;
+    }
+    if (needsField(q)) {
+      return `<p class="action-hint desktop-only"><span class="action-hint-key" id="action-hint-key">Press <kbd>Enter</kbd> to check</span></p>
+      ${calcButton(q)}<button type="submit" form="answer-form" class="btn btn-primary" id="check" disabled>${icon('check')} Check</button>`;
     }
     return `<p class="action-hint desktop-only"><span class="action-hint-key">Press <kbd>Enter</kbd> to check</span></p>
       ${calcButton(q)}${runButton(q)}<button type="submit" form="answer-form" class="btn btn-primary" id="check">${icon('check')} Check</button>`;
@@ -1884,6 +1988,8 @@ export async function runQuiz(root, ctx, opts) {
     sb = null;
     jr?.destroy();
     jr = null;
+    fc = null;
+    pfc.clear();
     if (guided) bindGuided(q);
     // Given values: the previous question's untouched pre-filled rows go; this one's (if any) come in.
     calc?.setGiven(calcAllowed(q) && Array.isArray(q.given) ? q.given : []);
@@ -1897,6 +2003,7 @@ export async function runQuiz(root, ctx, opts) {
     if (isTiles(q)) { bindTiles(q); return; }
     if (isDual(q)) { bindDual(q); return; }
     if (isSegQ(q)) { bindSeg(q); return; }
+    if (needsField(q)) { bindField(q); return; }
     const form = root.querySelector('.answer-form');
     if (form) {
       form.addEventListener('submit', e => { e.preventDefault(); submit(root.querySelector('#answer').value); });
@@ -1910,6 +2017,10 @@ export async function runQuiz(root, ctx, opts) {
         };
         input.addEventListener('input', sync);
         sync();
+      }
+      if (q.answerType === 'number') {
+        const input = root.querySelector('#answer');
+        input.addEventListener('input', () => updateNumRead(root.querySelector('#answer-readas'), q, input.value));
       }
       root.querySelector('#answer').focus();
     }
@@ -1954,6 +2065,10 @@ export async function runQuiz(root, ctx, opts) {
         }
         b.disabled = true;
       });
+    } else if (pfc.has(p.id)) {
+      const c = pfc.get(p.id);
+      c.mark('correct', p.answer);
+      c.lock();
     } else {
       const input = el.querySelector('.part-input');
       if (input) { input.classList.remove('is-wrong'); input.classList.add('is-correct'); input.disabled = true; }
@@ -1977,6 +2092,8 @@ export async function runQuiz(root, ctx, opts) {
         if (m) m.innerHTML = markHtml(false);
         b.disabled = true;
       }
+    } else if (pfc.has(p.id)) {
+      pfc.get(p.id).markWrong(close);
     } else {
       el.querySelector('.part-input')?.classList.add('is-wrong');
     }
@@ -1998,6 +2115,8 @@ export async function runQuiz(root, ctx, opts) {
       if (!b || b.disabled) return;
     } else if (blocks) {
       if (!tilesReady()) return;
+    } else if (fc) {
+      if (!fc.ready()) { fc.focus(); return; }
     } else if (!String(value ?? '').trim() || (q.answerType === 'date' && !parseDate(value))) {
       root.querySelector('#answer')?.focus();
       return;
@@ -2032,6 +2151,9 @@ export async function runQuiz(root, ctx, opts) {
       syncChoiceCheck();
     } else if (blocks) {
       root.querySelector('#tiles-answer')?.classList.add('is-wrong'); // cleared on the next change
+    } else if (fc) {
+      fc.markWrong(!!res.fuzzy); // a choice option is ruled out; the field clears its mark on change
+      syncFieldCheck();
     } else {
       root.querySelector('#answer')?.classList.add('is-wrong');
     }
@@ -2046,6 +2168,7 @@ export async function runQuiz(root, ctx, opts) {
     root.querySelector('#feedback').innerHTML = `<div class="feedback ${almost ? 'partial' : 'bad'} guided-retry">
         <p class="feedback-title">${icon(almost ? 'circle-dot' : 'circle-x')}<span>${almost ? `Almost · ${esc(nudge)}` : 'Not quite, try again'}</span></p>
         ${res.note ? `<p class="grade-note">${icon('info')}<span>${esc(res.note)}</span></p>` : ''}
+        ${multi ? res.parts.filter(p => typeof p.note === 'string' && p.note).map(p => `<p class="grade-note">${icon('info')}<span>${esc(`${p.label || p.id}: ${p.note}`)}</span></p>`).join('') : ''}
         <p class="feedback-sub">${multi ? `${nRight} of ${res.parts.length} parts right${nClose ? ` · ${nClose} almost` : ''} · ` : ''}${res.journal ? `${res.journal.matched} of ${res.journal.total} lines right · ` : ''}Tries: ${gs.tries}</p>
       </div>`;
     icons();
@@ -2061,6 +2184,9 @@ export async function runQuiz(root, ctx, opts) {
       root.querySelector('.choices .choice:not(:disabled)')?.focus();
     } else if (blocks) {
       root.querySelector('#tiles-answer .tile')?.focus();
+    } else if (fc) {
+      fc.focus();
+      if (fc.mode === 'type') fc.typedInput()?.select();
     } else {
       const input = root.querySelector('#answer');
       input?.focus();
@@ -2083,6 +2209,8 @@ export async function runQuiz(root, ctx, opts) {
       }
     } else if (inBlocks(q)) {
       root.querySelector('#tiles-answer')?.classList.add('is-correct');
+    } else if (!multi && fc) {
+      fc.mark('correct', q.answer);
     } else if (!multi) {
       root.querySelector('#answer')?.classList.remove('is-wrong');
       root.querySelector('#answer')?.classList.add('is-correct');
@@ -2106,6 +2234,7 @@ export async function runQuiz(root, ctx, opts) {
         if (!el || el.classList.contains('is-locked')) continue;
         el.classList.remove('is-wrong', 'is-close');
         el.classList.add('is-revealed');
+        if (pfc.has(p.id)) { pfc.get(p.id).fill(p.answer); pfc.get(p.id).revealed(); }
         if (p.answerType === 'choice') {
           el.querySelector('.part-choices')?.classList.add('is-answered');
           el.querySelectorAll('.part-choice').forEach(b => {
@@ -2117,6 +2246,10 @@ export async function runQuiz(root, ctx, opts) {
           });
         }
       }
+    } else if (fc) {
+      // The answer in the mode in use: typed in its format, the slider or dial set, the option picked.
+      fc.fill(q.answer);
+      fc.revealed();
     } else if (isJournal(q)) {
       jr?.showSolution(); // the correct lines, filled in and locked
     } else if (inBuild(q)) {
@@ -2158,6 +2291,8 @@ export async function runQuiz(root, ctx, opts) {
     if (ts) lockTiles();
     if (sb) lockSeg();
     jr?.lock();
+    fc?.lock();
+    pfc.forEach(c => c.lock());
     const tools = root.querySelector('#guided-tools');
     if (tools) tools.hidden = true;
 
@@ -2216,8 +2351,8 @@ export async function runQuiz(root, ctx, opts) {
 
   // Feedback title for a graded single or multi-part answer (icon + text, never colour alone).
   function feedbackTitle(g, state, partsSub) {
-    const blocksBit = g.mode === 'blocks' || g.mode === 'choose'
-      ? ` <span class="feedback-sub">· ${g.mode === 'choose' ? 'Choose' : 'Blocks'}${g.multiplier < 1 ? ` ${esc(multText(g.multiplier))}` : ''}</span>` : '';
+    const blocksBit = modeName(g.mode)
+      ? ` <span class="feedback-sub">· ${modeName(g.mode)}${g.multiplier < 1 ? ` ${esc(multText(g.multiplier))}` : ''}</span>` : '';
     if (state === 'correct') return `${icon('circle-check')} Correct${blocksBit}`;
     if (g.fuzzy) return `${icon('circle-dot')} Close · ${esc(pctText(g.fuzzy.factor))} credit`;
     if (state === 'partial') return `${icon('circle-dot')} Partly correct ·${partsSub}`;
@@ -2234,6 +2369,9 @@ export async function runQuiz(root, ctx, opts) {
     } else if (isJournal(q) && !jr?.ready()) {
       return;
     } else if (inBuild(q) && !segReady()) {
+      return;
+    } else if (fc && !fc.ready()) {
+      fc.focus();
       return;
     } else if (q.answerType !== 'choice' && (!String(value ?? '').trim() || (q.answerType === 'date' && !parseDate(value)))) {
       if (!inBlocks(q)) root.querySelector('#answer')?.focus();
@@ -2258,7 +2396,7 @@ export async function runQuiz(root, ctx, opts) {
       ...(partResults ? { parts: partResults } : {}),
       ...(work ? { work } : {}),
       ...(graph ? { graph } : {}),
-      ...(g.mode === 'blocks' || g.mode === 'choose' ? { mode: g.mode, multiplier: g.multiplier } : {}),
+      ...(modeName(g.mode) ? { mode: g.mode, multiplier: g.multiplier } : {}),
       ...(g.fuzzy ? { fuzzy: g.fuzzy } : {}),
       ...(g.gradedBy ? { gradedBy: g.gradedBy } : {}),
       ...(g.note ? { note: g.note } : {}),
@@ -2270,6 +2408,8 @@ export async function runQuiz(root, ctx, opts) {
     if (ts) lockTiles();
     if (sb) { lockSeg(); if (segMode === 'build') markSegSlots(); }
     if (jr) { jr.lock(); jr.markResult(); }
+    if (fc) { fc.lock(); fc.mark(correct ? 'correct' : g.fuzzy ? 'close' : 'wrong', q.answer); }
+    pfc.forEach(c => c.lock());
     if (blocks) root.querySelector('#tiles-answer')?.classList.add(correct ? 'is-correct' : 'is-wrong');
     if (multi) {
       for (const pr of partResults) {
@@ -2290,6 +2430,8 @@ export async function runQuiz(root, ctx, opts) {
               if (mark) mark.innerHTML = `${icon('circle-x')}<span class="sr-only">Your answer, incorrect</span>`;
             }
           });
+        } else if (pfc.has(p.id)) {
+          pfc.get(p.id).mark(pr.correct ? 'correct' : pr.close ? 'close' : 'wrong', p.answer);
         } else {
           el.querySelector('.part-input')?.classList.add(pr.correct ? 'is-correct' : pr.close ? 'is-close' : 'is-wrong');
         }
@@ -2307,7 +2449,7 @@ export async function runQuiz(root, ctx, opts) {
           if (mark) mark.innerHTML = `${icon('circle-x')}<span class="sr-only">Your answer, incorrect</span>`;
         }
       });
-    } else if (!blocks) {
+    } else if (!blocks && !fc) {
       root.querySelector('#answer')?.classList.add(correct ? 'is-correct' : g.fuzzy ? 'is-close' : 'is-wrong');
     }
 
@@ -2561,6 +2703,13 @@ export async function runQuiz(root, ctx, opts) {
         } else if (!eb) {
           e.preventDefault(); submitChoice(questions[idx]);
         }
+      } else if (phase === 'answer' && fc) {
+        // A field with input modes: its buttons (switch, −/+, options) keep their native Enter, except
+        // the selected option, which checks; elsewhere Enter checks once the value is complete.
+        const eb = e.target?.closest?.('button');
+        if (eb && !(eb.classList.contains('mode-choice') && eb.getAttribute('aria-pressed') === 'true')) return;
+        e.preventDefault();
+        if (fc.ready()) submit(fc.value());
       } else if (phase === 'answer' && questions[idx]?.answerType !== 'choice') {
         e.preventDefault();
         submit(root.querySelector('#answer')?.value);
@@ -2568,6 +2717,10 @@ export async function runQuiz(root, ctx, opts) {
         e.preventDefault();
         advance();
       }
+    } else if (phase === 'answer' && fc?.mode === 'choice' && /^[1-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // Choice mode of a typed question: a number key only selects that option.
+      e.preventDefault();
+      if (!e.repeat) fc.selectIndex(+e.key - 1);
     } else if (phase === 'answer' && questions[idx]?.answerType === 'choice' && !inBuild(questions[idx]) && /^[1-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const i = +e.key - 1;
       const q = questions[idx];
@@ -2726,14 +2879,15 @@ export function storedQuestion(r, withOrigin) {
     // Role scenario questions: score weight = number of parts (stored only when above 1).
     ...(weightOf(r.q) > 1 ? { weight: weightOf(r.q) } : {}),
     // Multi-part: answer/userAnswer are { [partId]: value } objects, plus per-part results.
-    ...(Array.isArray(r.parts) ? { parts: r.parts.map(p => ({ id: p.id, label: p.label, correct: !!p.correct, ...(!p.correct && p.close ? { close: p.close } : {}) })) } : {}),
+    ...(Array.isArray(r.parts) ? { parts: r.parts.map(p => ({ id: p.id, label: p.label, correct: !!p.correct, ...(!p.correct && p.close ? { close: p.close } : {}),
+      ...(['choice', 'slider', 'dial'].includes(p.mode) ? { mode: p.mode, multiplier: p.multiplier } : {}) })) } : {}),
     // Segmented choices: the column labels, so review and History can show the stored string as chips.
     ...(cleanChoiceCols(r.q.choiceCols) ? { choiceCols: cleanChoiceCols(r.q.choiceCols) } : {}),
     ...(partColsOf(r.q) ? { partCols: partColsOf(r.q) } : {}),
     // Journal entries: answer / userAnswer are canonical strings; review and History draw tables.
     ...(r.q.answerType === 'journal' || r.q.journal === true ? { journal: true } : {}),
-    // Dual questions answered with blocks: the mode and the credit multiplier applied.
-    ...(r.mode === 'blocks' || r.mode === 'choose' ? { mode: r.mode, multiplier: r.multiplier } : {}),
+    // Answered another way than typing (Blocks, Choose, Choice, Slider, Dial): the mode and its credit factor.
+    ...(modeName(r.mode) ? { mode: r.mode, multiplier: r.multiplier } : {}),
     // Close answer: { kind, typos | relErr, factor }.
     ...(r.fuzzy ? { fuzzy: r.fuzzy } : {}),
     // Accepted by the module's own grader (e.g. SQL output), not by the text match.
@@ -2826,13 +2980,16 @@ export function partListHtml(defs, parts, userAnswer, answer, cls = '', partCols
     const right = ownVal(answer, p.id);
     const cols = isPlainObj(partCols) ? ownVal(partCols, p.id) : undefined;
     const closeText = close ? `Close · ${Math.round(Math.min(1, Math.max(0, close.factor)) * 100)}% credit` : '';
+    // Answered with a slider, dial or choice: the mode and its credit factor ("Choice ×0.85").
+    const pm = modeName(p.mode) ? `${modeName(p.mode)}${typeof p.multiplier === 'number' && p.multiplier < 1 ? ` ×${Number(Math.max(0, p.multiplier).toFixed(2))}` : ''}` : '';
     const mark = known
       ? `${icon(ok ? 'circle-check' : close ? 'circle-dot' : 'circle-x')}<span class="sr-only">${ok ? 'Correct' : close ? esc(closeText) : 'Incorrect'}</span>`
       : '';
     return `<li class="part-result ${known ? (ok ? 'good' : close ? 'partial' : 'bad') : ''}">
       <span class="part-result-mark">${mark}</span>
-      <span class="part-result-body"><span class="part-result-label">${esc(p.label || p.id)}${close ? ` <span class="part-result-close">${esc(closeText)}</span>` : ''}</span>
-        <span class="part-result-values">${mine === undefined ? '' : `Your answer: <strong>${segsOf(mine, cols) ? answerInline(mine, cols) : esc(String(mine) === '' ? '(blank)' : String(mine))}</strong>`}${!ok && right !== undefined ? `${mine === undefined ? '' : ' · '}Correct: <strong>${answerInline(right, cols)}</strong>` : ''}</span></span>
+      <span class="part-result-body"><span class="part-result-label">${esc(p.label || p.id)}${close ? ` <span class="part-result-close">${esc(closeText)}</span>` : ''}${pm ? ` <span class="part-result-close">${esc(pm)}</span>` : ''}</span>
+        <span class="part-result-values">${mine === undefined ? '' : `Your answer: <strong>${segsOf(mine, cols) ? answerInline(mine, cols) : esc(String(mine) === '' ? '(blank)' : String(mine))}</strong>`}${!ok && right !== undefined ? `${mine === undefined ? '' : ' · '}Correct: <strong>${answerInline(right, cols)}</strong>` : ''}</span>
+        ${typeof p.note === 'string' && p.note ? `<span class="grade-note part-grade-note">${icon('info')}<span>${esc(p.note)}</span></span>` : ''}</span>
     </li>`;
   }).join('')}</ul>`;
 }
@@ -2845,11 +3002,11 @@ export function reviewItem(r, showTag = false) {
   const correctFlag = r.correct ?? q.correct;
   const state = correctFlag === true ? 'correct' : creditState(credit);
   // Blocks mode (dual questions) and close-answer credit, from the run or the stored question.
-  const mode = ['blocks', 'choose'].includes(r.mode ?? q.mode) ? (r.mode ?? q.mode) : null;
+  const mode = modeName(r.mode ?? q.mode) ? (r.mode ?? q.mode) : null;
   const mult = typeof (r.multiplier ?? q.multiplier) === 'number' ? Math.min(1, Math.max(0, r.multiplier ?? q.multiplier)) : null;
   const fz = r.fuzzy ?? q.fuzzy;
   const close = correctFlag !== true && fz && typeof fz === 'object' && typeof fz.factor === 'number' ? Math.min(1, Math.max(0, fz.factor)) : null;
-  const blocksText = mode ? `${mode === 'choose' ? 'Choose' : 'Blocks'}${mult !== null && mult < 1 ? ` ×${Number(mult.toFixed(2))}` : ''}` : '';
+  const blocksText = mode ? `${modeName(mode)}${mult !== null && mult < 1 ? ` ×${Number(mult.toFixed(2))}` : ''}` : '';
   const closeText = close !== null ? `Close · ${Math.round(close * 100)}% credit` : '';
   const nParts = Array.isArray(r.parts) ? r.parts.length : 0;
   const nRight = Array.isArray(r.parts) ? r.parts.filter(p => p.correct).length : 0;
@@ -2870,7 +3027,7 @@ export function reviewItem(r, showTag = false) {
     <div class="review-body">
       ${typeof showTag === 'function' ? showTag(q) : showTag ? questionTag(q) : langRow(q)}
       ${state === 'partial' ? `<p class="review-partial">${icon('circle-dot')}<span>${esc(partialText)}</span></p>` : ''}
-      ${blocksText ? `<p class="review-mode">${icon(mode === 'choose' ? 'list' : 'blocks')}<span>${state === 'correct' ? 'Correct · ' : ''}${esc(blocksText)}</span></p>` : ''}
+      ${blocksText ? `<p class="review-mode">${icon(MODE_ICONS[mode] || 'blocks')}<span>${state === 'correct' ? 'Correct · ' : ''}${esc(blocksText)}</span></p>` : ''}
       ${r.note ? `<p class="grade-note">${icon('info')}<span>${esc(r.note)}</span></p>`
         : correctFlag === true && (r.gradedBy ?? q.gradedBy) === 'output' ? `<p class="grade-note">${icon('info')}<span>Accepted: the output matches the expected result</span></p>` : ''}
       <div class="prose">${renderPrompt(q.prompt)}</div>

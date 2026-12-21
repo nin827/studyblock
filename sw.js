@@ -3,7 +3,7 @@
 // a subpath such as https://<user>.github.io/studyblock/.
 
 // Bump on every release: activating a new version deletes all older caches.
-const CACHE_VERSION = 'v48';
+const CACHE_VERSION = 'v49';
 const CACHE_PREFIX = 'studyblock-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
 
@@ -26,6 +26,7 @@ const PRECACHE = [
   'js/lib/engine.js',
   'js/lib/diagnose.js',
   'js/lib/folder.js',
+  'js/lib/formats.js',
   'js/lib/gamify.js',
   'js/lib/graph.js',
   'js/lib/journal.js',
@@ -50,6 +51,7 @@ const PRECACHE = [
   'js/views/guided.js',
   'js/views/home.js',
   'js/views/mistakes.js',
+  'js/views/modes.js',
   'js/views/journal.js',
   'js/views/mix.js',
   'js/views/module.js',

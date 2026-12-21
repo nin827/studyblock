@@ -153,6 +153,13 @@ On phones the menu sits at the bottom of the screen.
 
 Every question has a hidden seed, so StudyBlock can rebuild exactly the same question later for review.
 
+### Formatted answers and other ways to answer
+
+- **Formatted answers:** times, IP addresses, grid references and binary answers have a box that shows the format in grey (`00:00`). Just type the digits: the `:` or `.` fills in for you, and a line under the box shows how your answer reads. **Check** works once the answer is complete.
+- **Other ways to answer:** some questions add a switch above the answer, such as **Type | Dial** for bearings or **Type | Choice** for capitals.
+  - The dial and the slider give full credit.
+  - **Choice** is easier than recalling the answer yourself, so it gives up to 85% credit at Medium and 70% at Hard.
+
 ### Guided mode
 
 On a subject's page, switch **Practice | Guided** to **Guided** to practise step by step. It works for every topic and difficulty, including **All**.
