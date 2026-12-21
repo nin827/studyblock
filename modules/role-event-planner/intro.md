@@ -1,4 +1,4 @@
-> [!WARNING] Exercise rules only
+> [!NOTE] Exercise rules only
 > These are arithmetic scenarios with made-up figures. The table areas, buffers, overruns, minimum charges, loading times and fees are rules set for each exercise, not any venue's or operator's terms or advice for a real event. Follow your venue's and licensing authority's own safety limits for capacity and curfews.
 
 # Applied scenarios (Event Planner)

@@ -1,4 +1,4 @@
-> [!WARNING] Exercise rules only
+> [!NOTE] Exercise rules only
 > These are arithmetic scenarios with made-up figures. The prices, headroom rules, month length, backup schedules and recovery limits are rules set for each exercise, not any provider's price list or advice for a real system. Check your own provider's pricing and your own reliability targets.
 
 # Applied scenarios (Cloud Engineer)

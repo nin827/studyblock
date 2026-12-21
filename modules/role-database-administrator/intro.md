@@ -1,4 +1,4 @@
-> [!WARNING] Exercise rules only
+> [!NOTE] Exercise rules only
 > These are arithmetic scenarios with made-up figures. The page sizes, fan-outs, fill levels, speeds, pool rules and recovery limits are rules set for each exercise, not how any real database product behaves or advice for a real system. Measure and test your own system.
 
 # Applied scenarios (Database Administrator)

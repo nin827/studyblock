@@ -1,4 +1,4 @@
-> [!WARNING] Exercise rules only
+> [!NOTE] Exercise rules only
 > These are arithmetic scenarios with made-up figures. The overtime multipliers, deductions, leave rules, acceptance and pass rates, pay bands and budgets are rules set for each exercise. Real employment law, tax and pay rules differ from country to country and from contract to contract, so none of this is legal or HR advice.
 
 # Applied scenarios (HR Manager)

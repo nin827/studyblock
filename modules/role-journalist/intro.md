@@ -1,4 +1,4 @@
-> [!WARNING] Exercise rules only
+> [!NOTE] Exercise rules only
 > These are arithmetic scenarios with made-up places, firms and figures, and people named only by their job. The margin-of-error rule, the "fair headline" and "clear lead" tests, the page sizes and the time zones are rules set for each exercise, not professional standards or real data. No real events, politics or opinions are involved.
 
 # Applied scenarios (Journalist)

@@ -1,4 +1,4 @@
-> [!WARNING] Exercise rules only
+> [!NOTE] Exercise rules only
 > These are arithmetic scenarios with made-up figures. The funnel rates, CAC and LTV rules, the 3 times rule, break-even ROAS, diminishing returns and promotion forecasts are rules set for each exercise, not marketing advice or benchmarks. Real campaigns need real data and your own judgement.
 
 # Applied scenarios (Marketing Manager)

@@ -1,4 +1,4 @@
-> [!WARNING] Exercise rules only
+> [!NOTE] Exercise rules only
 > These are arithmetic scenarios with made-up figures. The seed, fertiliser and spray rates, feed rations, grazing limits and prices are rules set for each exercise, not agronomic advice or real market data. Follow the advice and rules that apply to your own land and animals.
 
 # Applied scenarios (Farmer)

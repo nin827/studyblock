@@ -1,4 +1,4 @@
-> [!WARNING] Exercise rules only
+> [!NOTE] Exercise rules only
 > These are arithmetic scenarios with made-up figures. The rating tables, loadings, discounts, excesses, limits, caps and scorecard points are rules set for each exercise. Real insurance products, pricing and regulation differ by company, product and country, so none of this is insurance, legal or financial advice.
 
 # Applied scenarios (Insurance Underwriter)

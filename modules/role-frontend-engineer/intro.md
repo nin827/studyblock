@@ -1,4 +1,4 @@
-> [!WARNING] Exercise rules only
+> [!NOTE] Exercise rules only
 > These are arithmetic scenarios with made-up figures. The root size, gaps, speeds, frame costs, luminances and the 4.5 : 1 rule are set for each exercise. They are not a real browser's behaviour, a performance budget for a real site or an accessibility standard. Test your own pages with real tools.
 
 # Applied scenarios (Frontend Engineer)

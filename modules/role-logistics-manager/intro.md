@@ -1,4 +1,4 @@
-> [!WARNING] Exercise rules only
+> [!NOTE] Exercise rules only
 > These are arithmetic scenarios with made-up figures. The order-quantity formula, the safety-stock rule, duty rates, delay costs, pallet layouts and dock rates are rules set for each exercise, not customs law or advice for a real supply chain. Follow your own company's policies and the rules of the countries you trade in.
 
 # Applied scenarios (Logistics Manager)

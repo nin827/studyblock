@@ -1,4 +1,4 @@
-> [!WARNING] Exercise rules only
+> [!NOTE] Exercise rules only
 > These are arithmetic scenarios with made-up figures. No-show rates, walk costs, cleaning times, discounts and service charges are rules set for each exercise, not industry standards, law or advice for a real hotel. Follow your own training and local rules at work.
 
 # Applied scenarios (Hotel Manager)

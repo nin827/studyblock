@@ -1,4 +1,4 @@
-> [!WARNING] Exercise rules only
+> [!NOTE] Exercise rules only
 > These are arithmetic scenarios with made-up figures. The limits, guidelines, emission factors, sample-size rule and runoff coefficients are rules set for each exercise, not real regulations, measured data or advice for a real site. Follow the rules and permits that apply to your own work.
 
 # Applied scenarios (Environmental Scientist)

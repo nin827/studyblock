@@ -1,4 +1,4 @@
-> [!WARNING] Exercise rules only
+> [!NOTE] Exercise rules only
 > These are arithmetic scenarios with made-up places, airlines, currencies and rates. The connection times, child fares, fees, cancellation bands and due dates are rules set for each exercise, not any airline's, operator's or country's terms, and not advice for a real booking. Always check the actual fare rules, visa and entry requirements, and travel insurance for a real trip.
 
 # Applied scenarios (Travel Agent)
