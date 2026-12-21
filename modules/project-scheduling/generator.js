@@ -123,7 +123,13 @@ function segSet(rng, cols, correct, alts, want, extra = []) {
     const shown = cols.map((_, i) => new Set(all.map((o) => o[i])));
     const extraSegs = [];
     for (const i of rng.shuffle([...Array(n).keys()])) for (const v of rng.shuffle(alts[i])) if (!shown[i].has(v)) { shown[i].add(v); extraSegs.push([i, v]); }
-    return { answerType: "choice", choiceCols: cols, choices: rng.shuffle(all), answer: correct.join(" | "), extraSegs: extraSegs.slice(0, 14) };
+    // choiceWhy: for each wrong row, the columns where it departs from the right row.
+    const choiceWhy = {};
+    for (const w of wrong) {
+      const bits = cols.map((c, i) => (w[i] !== correct[i] ? `${c}: "${w[i]}" is not right here (it is "${correct[i]}")` : null)).filter(Boolean);
+      choiceWhy[w.join(" | ")] = `${bits.join("; ")}.`.slice(0, 200);
+    }
+    return { answerType: "choice", choiceCols: cols, choices: rng.shuffle(all), answer: correct.join(" | "), extraSegs: extraSegs.slice(0, 14), choiceWhy };
   }
   throw new Error("no segmented set");
 }
@@ -148,7 +154,7 @@ function genCritical(difficulty, rng) {
       return {
         prompt: `${head}What is the shortest possible duration of the whole project, in days?`,
         answerType: "number", answer: an.D, tolerance: 0, ...EXACT, ...base,
-        explanation: `The project can't finish before its longest route does. All the routes from a start to the end:\n\n${allPathLines(an)}\n\nThe longest is **${an.D} days**.`,
+        explanation: `1. The project can't finish before its longest route does, so list every route from a start activity to the end.\n2. Add the durations along each route (see the lengths below).\n3. The longest route has ${an.lens.filter((l) => l === an.D).length > 1 ? "the same length as another" : "the greatest total"}: **${an.D} days**.\n\nRoute lengths:\n\n${allPathLines(an)}`,
         hints: ["List every route from an activity with no predecessor to the final activity.", "Add the durations along each route. The project needs as long as the longest one."],
       };
     }
@@ -156,7 +162,7 @@ function genCritical(difficulty, rng) {
     return {
       prompt: `${head}Which route is the **critical path** (the longest route through the network)?`,
       ...plainPick(rng, correct, an.paths.map(pathStr)), ...base,
-      explanation: `Add the durations along each route:\n\n${allPathLines(an)}\n\nThe critical path is **${correct}**.`,
+      explanation: `1. List every route from a start activity to the end.\n2. Add the durations along each route (see the lengths below).\n3. The longest total is ${an.D} days, so the critical path is **${correct}**; the other routes are shorter, which is why they fail.\n\nRoute lengths:\n\n${allPathLines(an)}`,
       hints: ["The critical path is the longest route from start to finish.", "Add up the durations along each route and compare."],
     };
   }
@@ -176,7 +182,7 @@ function genCritical(difficulty, rng) {
       return {
         prompt: `${head}How many of the activities are on the critical path?`,
         answerType: "number", answer: an.crit.length, tolerance: 0, ...EXACT, ...base,
-        explanation: `Route lengths:\n\n${allPathLines(an)}\n\nThe critical path is ${pathStr(an.crit)}, which has **${an.crit.length}** activities.`,
+        explanation: `1. Add the durations along every route (see the lengths below).\n2. The longest is ${an.D} days: ${pathStr(an.crit)}.\n3. Count the activities on it: **${an.crit.length}**.\n\nRoute lengths:\n\n${allPathLines(an)}`,
         hints: ["Find the longest route first, by adding the durations along every route.", "Then count the activities on that route."],
       };
     }
@@ -193,7 +199,7 @@ function genCritical(difficulty, rng) {
     return {
       prompt: `${head}Find three things: the shortest possible project duration, the critical path, and the activity with the **most total float** (the most days it could slip without delaying the project). Pick the option that has all three right.`,
       ...segSet(rng, ["Duration (days)", "Critical path", "Most float"], correct, alts, SEG_OPTIONS(difficulty), extra), ...base,
-      explanation: `Route lengths:\n\n${allPathLines(an)}\n\nDuration **${an.D}**, critical path **${cp}**. Float of each activity (LS − ES):\n\n${passLines(an, acts)}\n\n**${mf}** has the most float (${an.TF[mf]} days).`,
+      explanation: `1. Add the durations along every route (see the lengths below).\n2. Duration = the longest route: **${an.D}** days.\n3. Critical path = that route: **${cp}**.\n4. Float of each activity = LS − ES (see the passes below).\n5. **${mf}** has the most float (${an.TF[mf]} days).\n6. A row fails if any of the three columns is wrong, even when the other two fit.\n\nRoute lengths:\n\n${allPathLines(an)}\n\nForward and backward pass:\n\n${passLines(an, acts)}`,
       hints: ["Add up each route. The longest is the critical path and its length is the duration.", "Float is how many days an activity can slip without delaying the project: critical activities have none.", "Compare the non-critical routes with the critical one: the activity with the biggest gap has the most float."],
     };
   }
@@ -210,7 +216,7 @@ function genCritical(difficulty, rng) {
       return {
         prompt: `${head}Activity **${x}** is on the critical path. By adding resources, its duration is cut by **${plural(k, "day")}** (to ${an.dur[x] - k}). What is the new shortest project duration, in days?`,
         answerType: "number", answer: nd, tolerance: 0, ...EXACT, given,
-        explanation: `Before the change: critical path ${pathStr(an.crit)}, ${an.D} days.\n\nWith ${x} at ${an.dur[x] - k} days, the longest route is now **${nd} days** — ${nd === an.D - k ? `the whole ${k} days are saved` : `only ${an.D - nd} of the ${k} days are saved, because another route becomes critical`}.\n\nRoutes now:\n\n${allPathLines(analyse(acts.map((a) => (a.id === x ? { ...a, d: a.d - k } : a))))}`,
+        explanation: `1. Before the change: critical path ${pathStr(an.crit)}, ${an.D} days.\n2. Cut ${x} by ${plural(k, "day")}, from ${an.dur[x]} to ${an.dur[x] - k}.\n3. Re-add every route that used ${x} (see the lengths below); the project can only get as short as the next-longest route.\n4. The longest route is now **${nd} days** — ${nd === an.D - k ? `the whole ${k} days are saved` : `only ${an.D - nd} of the ${k} days are saved, because another route becomes critical`}.\n\nRoutes now:\n\n${allPathLines(analyse(acts.map((a) => (a.id === x ? { ...a, d: a.d - k } : a))))}`,
         hints: [`Shortening ${x} shortens the critical path, but the project can only get as short as the next-longest route.`, "Re-add the durations on every route that ran through the old critical path, with the new duration of the activity.", "The new duration is the longest of all the routes."],
         params: { kind, acts, x, k, diff: difficulty },
       };
@@ -225,7 +231,7 @@ function genCritical(difficulty, rng) {
     return {
       prompt: `${head}Analyse the network: find the shortest project duration, the critical path, and the earliest finish time of activity **${y}** (days from the start of the project).`,
       answerType: "multi", parts, given,
-      explanation: `Routes:\n\n${allPathLines(an)}\n\nDuration **${an.D}** days, critical path **${cp}**.\n\n${y} can start at ES = ${an.ES[y]} (${an.dur[y]} days long), so its earliest finish is **${an.EF[y]}**.`,
+      explanation: `1. Add the durations along every route (see the lengths below).\n2. The longest is **${an.D}** days, so the duration is ${an.D}.\n3. The critical path is that route: **${cp}**.\n4. Forward pass: ${y} can start when its last predecessor finishes, ES = ${an.ES[y]}.\n5. Earliest finish = ES + duration = ${an.ES[y]} + ${an.dur[y]} = **${an.EF[y]}**.\n\nRoute lengths:\n\n${allPathLines(an)}`,
       params: { kind, acts, y, diff: difficulty },
     };
   }
@@ -244,7 +250,7 @@ function genCritical(difficulty, rng) {
   return {
     prompt: `A project has these activities. ${NET_RULES} The project must finish as early as the network allows.\n\n${netTable(acts)}\n\nFor activity **${x}**: find its earliest start and its latest start (the latest it can start without delaying the project), and then the new shortest project duration if it starts **${plural(k, "day")} later** than its earliest start (everything else on time).`,
     answerType: "multi", parts, given: givenDur(acts),
-    explanation: `Forward and backward pass (project duration ${an.D}):\n\n${passLines(an, acts)}\n\n${x}: ES **${an.ES[x]}**, LS **${an.LS[x]}**, so its float is ${f} days. A delay of ${k} days ${k <= f ? `is within the float, so the project is not delayed: **${nd}**` : `uses up the ${f} days of float and delays the project by ${k - f}: ${an.D} + ${k - f} = **${nd}**`}.`,
+    explanation: `1. Forward pass: ${x} starts when its last predecessor finishes, ES = **${an.ES[x]}**.\n2. Backward pass from the project duration ${an.D}: LS = **${an.LS[x]}**.\n3. Float = LS − ES = ${an.LS[x]} − ${an.ES[x]} = ${f} days.\n4. A delay of ${k} days ${k <= f ? `is within the float, so the project is not delayed: **${nd}**.` : `uses up the ${f} days of float and delays the project by ${k - f}.\n5. New duration: ${an.D} + ${k - f} = **${nd}**.`}\n\nForward and backward pass:\n\n${passLines(an, acts)}`,
     params: { kind: "delay", acts, x, k, diff: difficulty },
   };
 }
@@ -261,7 +267,7 @@ function genFloat(difficulty, rng) {
         prompt: `Activity **X** takes ${d} days. Its earliest start is day **${es}** and its latest start (without delaying the project) is day **${es + f}**. What is its total float, in days?`,
         answerType: "number", answer: f, tolerance: 0, ...EXACT,
         given: [{ label: "_es", value: es }, { label: "_ls", value: es + f }],
-        explanation: `Total float = latest start − earliest start: \`_ls - _es\` = ${es + f} − ${es} = **${f}** days.`,
+        explanation: `1. Total float = latest start − earliest start.\n2. Subtract: \`_ls - _es\` = ${es + f} − ${es} = **${f}** days. (The duration of ${d} days isn't needed.)`,
         hints: ["Total float = latest start − earliest start.", "The duration isn't needed here."],
         params: { kind, es, ls: es + f, diff: difficulty },
       };
@@ -272,7 +278,7 @@ function genFloat(difficulty, rng) {
         prompt: `Activity **X** takes ${d} days. It can start at the earliest on day **${es}**, and it must finish by day **${es + d + f}** at the latest to keep the project on time. What is its total float, in days?`,
         answerType: "number", answer: f, tolerance: 0, ...EXACT,
         given: [{ label: "_es", value: es }, { label: "_d", value: d }, { label: "_lf", value: es + d + f }],
-        explanation: `Earliest finish = ES + duration = ${es} + ${d} = ${es + d}. Total float = latest finish − earliest finish = \`_lf - (_es + _d)\` = ${es + d + f} − ${es + d} = **${f}** days.`,
+        explanation: `1. Earliest finish = ES + duration = ${es} + ${d} = ${es + d}.\n2. Total float = latest finish − earliest finish.\n3. Subtract: \`_lf - (_es + _d)\` = ${es + d + f} − ${es + d} = **${f}** days.`,
         hints: ["Total float = latest finish − earliest finish (or latest start − earliest start).", "Work out the earliest finish first: earliest start + duration."],
         params: { kind, es, d, lf: es + d + f, diff: difficulty },
       };
@@ -289,7 +295,7 @@ function genFloat(difficulty, rng) {
       return {
         prompt: `${head}What is the **total float** of activity **${x}**, in days? (Total float = latest start − earliest start.)`,
         answerType: "number", answer: f, tolerance: 0, ...EXACT, given: givenDur(acts),
-        explanation: `Project duration ${an.D} (critical path ${pathStr(an.crit)}).\n\n${passLines(an, acts)}\n\n${x}: LS − ES = ${an.LS[x]} − ${an.ES[x]} = **${f}** days.`,
+        explanation: `1. Forward pass: the earliest start of ${x} is ${an.ES[x]}.\n2. Backward pass from the project duration ${an.D} (critical path ${pathStr(an.crit)}): the latest start of ${x} is ${an.LS[x]}.\n3. Total float = LS − ES = ${an.LS[x]} − ${an.ES[x]} = **${f}** days.\n\nForward and backward pass:\n\n${passLines(an, acts)}`,
         hints: ["Forward pass for the earliest times, backward pass from the project duration for the latest times.", `Total float of ${x} = LS − ES (or LF − EF).`],
         params: { kind, acts, x, diff: difficulty },
       };
@@ -307,7 +313,7 @@ function genFloat(difficulty, rng) {
       prompt: `${head}Activity **${x}** starts **${plural(k, "day")}** later than its earliest start (everything else on time). Say whether the project finish moves, by how many days, and how much float ${x} has **left** (never below 0).`,
       answerType: "multi", parts,
       given: givenDur(acts),
-      explanation: `Float of ${x}: LS − ES = ${an.LS[x]} − ${an.ES[x]} = ${f} days. A delay of ${plural(k, "day")} ${later ? `is longer than the float, so the project finishes **${plural(k - f, "day")}** later and **0** days of float are left` : `fits inside the float, so the project finish is unchanged (**0** days later) and **${f - k}** of the ${f} days of float are left`}.\n\n${passLines(an, acts)}`,
+      explanation: `1. Float of ${x}: LS − ES = ${an.LS[x]} − ${an.ES[x]} = ${f} days.\n2. Compare the delay of ${plural(k, "day")} with the float of ${f}.\n3. ${later ? `The delay is longer than the float, so the project finishes ${k} − ${f} = **${plural(k - f, "day")}** later and **0** days of float are left.` : `The delay fits inside the float, so the project finish is unchanged (**0** days later) and ${f} − ${k} = **${f - k}** days of float are left.`}\n\nForward and backward pass:\n\n${passLines(an, acts)}`,
       hints: ["Find the float of the activity first: LS − ES.", "A delay no bigger than the float doesn't move the project finish.", "A bigger delay moves the finish by the part of it that is more than the float."],
       params: { kind, acts, x, k, diff: difficulty },
     };
@@ -326,7 +332,7 @@ function genFloat(difficulty, rng) {
       return {
         prompt: `A project has these activities. ${NET_RULES}\n\n${netTable(acts)}\n\nFor activity **${x}**, find its **total float** (LS − ES) and its **free float**: the days it can be delayed without delaying the earliest start of any activity that follows it (the smallest earliest start among the activities that follow it − ${x}'s earliest finish; if nothing follows it, the project duration − its earliest finish).`,
         answerType: "multi", parts, given: givenDur(acts),
-        explanation: `${passLines(an, acts)}\n\nTotal float of ${x} = ${an.LS[x]} − ${an.ES[x]} = **${an.TF[x]}**.\n\nFree float = ${nextES} (${an.succ[x].length > 1 ? `the smallest earliest start among ${an.succ[x].join(", ")}` : an.succ[x].length ? `the earliest start of ${an.succ[x][0]}` : "project duration"}) − ${an.EF[x]} (EF of ${x}) = **${an.FF[x]}**.`,
+        explanation: `1. Forward and backward pass (see the table below).\n2. Total float of ${x} = LS − ES = ${an.LS[x]} − ${an.ES[x]} = **${an.TF[x]}**.\n3. Look at what follows ${x}: ${nextES} is ${an.succ[x].length > 1 ? `the smallest earliest start among ${an.succ[x].join(", ")}` : an.succ[x].length ? `the earliest start of ${an.succ[x][0]}` : "the project duration"}.\n4. Free float = ${nextES} − ${an.EF[x]} (EF of ${x}) = **${an.FF[x]}**.\n\nForward and backward pass:\n\n${passLines(an, acts)}`,
         params: { kind, acts, x, diff: difficulty },
       };
     }
@@ -337,7 +343,7 @@ function genFloat(difficulty, rng) {
     return {
       prompt: `A project has these activities. ${NET_RULES}\n\n${netTable(acts)}\n\nActivity **${x}** takes **${plural(dx, "day")}** longer than planned and activity **${y}** takes **${plural(dy, "day")}** longer than planned. What is the new shortest project duration, in days?`,
       answerType: "number", answer: nd, tolerance: 0, ...EXACT, given: givenDur(acts),
-      explanation: `Original duration ${an.D} (critical path ${pathStr(an.crit)}). With ${x} = ${an.dur[x] + dx} and ${y} = ${an.dur[y] + dy}, recompute every route:\n\n${allPathLines(analyse(acts.map((a) => (a.id === x ? { ...a, d: a.d + dx } : a.id === y ? { ...a, d: a.d + dy } : a))))}\n\nThe longest is **${nd} days**.`,
+      explanation: `1. Original duration ${an.D} (critical path ${pathStr(an.crit)}).\n2. New durations: ${x} = ${an.dur[x]} + ${dx} = ${an.dur[x] + dx}, ${y} = ${an.dur[y]} + ${dy} = ${an.dur[y] + dy}.\n3. Recompute every route with them (see the lengths below).\n4. The longest is **${nd} days**.\n\nRoutes now:\n\n${allPathLines(analyse(acts.map((a) => (a.id === x ? { ...a, d: a.d + dx } : a.id === y ? { ...a, d: a.d + dy } : a))))}`,
       hints: ["Both delays count, and they may be on the same route or on different routes.", "Add the new durations along every route.", "The new project duration is the longest route."],
       params: { kind, acts, x, y, dx, dy, diff: difficulty },
     };
@@ -360,7 +366,7 @@ function genFloat(difficulty, rng) {
     return {
       prompt: `A project has these activities. ${NET_RULES}\n\n${netTable(acts)}\n\nActivity **${y}** follows ${x} directly. Find the total float of **${x}** and of **${y}**, then the new shortest project duration if ${x} takes **${plural(dx, "day")}** longer and ${y} takes **${plural(dy, "day")}** longer than planned.`,
       answerType: "multi", parts, given: givenDur(acts),
-      explanation: `${passLines(an, acts)}\n\nFloat of ${x} = **${an.TF[x]}**, float of ${y} = **${an.TF[y]}**. With ${x} = ${an.dur[x] + dx} and ${y} = ${an.dur[y] + dy}, the routes are:\n\n${allPathLines(analyse(mod))}\n\nThe longest is **${nd} days** (originally ${an.D}); the two delays share the float of the route they sit on.`,
+      explanation: `1. Forward and backward pass (see the first table below).\n2. Float of ${x} = LS − ES = **${an.TF[x]}**.\n3. Float of ${y} = LS − ES = **${an.TF[y]}**.\n4. New durations: ${x} = ${an.dur[x] + dx}, ${y} = ${an.dur[y] + dy}; recompute every route (second list below).\n5. The longest is **${nd} days** (originally ${an.D}); the two delays share the float of the route they sit on.\n\nForward and backward pass:\n\n${passLines(an, acts)}\n\nRoutes now:\n\n${allPathLines(analyse(mod))}`,
       params: { kind, acts, x, y, dx, dy, diff: difficulty },
     };
   }
@@ -387,7 +393,7 @@ function genFloat(difficulty, rng) {
     return {
       prompt: `A project has these activities. ${NET_RULES} Any activity can be **crashed** (shortened) by whole days, down to its shortest time, at the extra cost per day saved shown (— means it cannot be crashed). Costs are in dollars and crashing never changes the predecessors.\n\n${table}\n\nWhat is the cheapest total extra cost to cut the shortest project duration (currently ${an.D} days) by **1 day**, and by **${N} days**?`,
       answerType: "multi", parts,
-      explanation: `Critical path ${pathStr(an.crit)} (${an.D} days).\n\n${gr.steps.map((s, i) => `- Day ${i + 1}: crash ${s.set.join(" and ")} (${money(s.cost)}), running total ${money(gr.cum[i])}.`).join("\n")}\n\nCheapest cut by 1 day: **${money(gr.cum[0])}**; by ${N} days: **${money(gr.cum[N - 1])}**.`,
+      explanation: `1. Critical path ${pathStr(an.crit)} (${an.D} days); each day, crash the cheapest set of activities that shortens every critical route.\n${gr.steps.map((s, i) => `${i + 2}. Day ${i + 1}: crash ${s.set.join(" and ")} (${money(s.cost)}), running total ${money(gr.cum[i])}.`).join("\n")}\n${gr.steps.length + 2}. Cheapest cut by 1 day: **${money(gr.cum[0])}**; by ${N} days: **${money(gr.cum[N - 1])}**.`,
       params: { kind: "crash", acts, N, D: an.D, diff: difficulty },
     };
   }
@@ -478,7 +484,7 @@ function genDates(difficulty, rng) {
       return {
         prompt: `${WORK_RULES} How many **working days** are there from **${fmtWD(z)}** to **${fmtWD(z2)}**, counting both the first and the last day?`,
         answerType: "number", answer: countWork(z, z2, []), tolerance: 0, ...EXACT,
-        explanation: `From ${fmtZ(z)} to ${fmtZ(z2)} is ${z2 - z + 1} calendar days. Remove the Saturdays and Sundays in between: **${countWork(z, z2, [])}** working days.`,
+        explanation: `1. Count the calendar days from ${fmtZ(z)} to ${fmtZ(z2)}, both ends included: ${z2 - z + 1}.\n2. Remove the weekend days in between: ${z2 - z + 1 - countWork(z, z2, [])}.\n3. Working days: ${z2 - z + 1} − ${z2 - z + 1 - countWork(z, z2, [])} = **${countWork(z, z2, [])}**.`,
         hints: ["Count the calendar days, counting both ends.", "Take away the weekend days (Saturday and Sunday) that fall in between."],
         params: { kind, z, z2, hol: [], diff: difficulty },
       };
@@ -490,7 +496,7 @@ function genDates(difficulty, rng) {
       return {
         prompt: `${WORK_RULES} An activity of **${n} working days** starts on **${fmtWD(z)}**. On which day of the week does it finish?`,
         ...plainPick(rng, correct, WEEKDAYS.slice(1, 6)),
-        explanation: `Day 1 is ${fmtWD(z)}. Counting ${n} working days and skipping the weekends, it finishes on **${fmtWD(fin)}**.`,
+        explanation: `1. Day 1 is the start day, ${fmtWD(z)}.\n2. Count ${n - 1} more working days after it, skipping Saturdays and Sundays.\n3. Day ${n} is **${fmtWD(fin)}**, so it finishes on a **${correct}**.`,
         hints: [`Day 1 is the start day, so count ${n - 1} more working days after it.`, "Skip Saturday and Sunday when you count."],
         params: { kind, z, n, hol: [], diff: difficulty },
       };
@@ -498,7 +504,7 @@ function genDates(difficulty, rng) {
     return {
       prompt: `${WORK_RULES} An activity of **${n} working days** starts on **${fmtWD(z)}**. On what date does it finish?${ASK_DATE}`,
       ...dateAns(fin),
-      explanation: `Day 1 is ${fmtWD(z)}. Counting ${n} working days and skipping weekends gives **${fmtWD(fin)}**.`,
+      explanation: `1. Day 1 is the start day, ${fmtWD(z)}.\n2. Count ${n - 1} more working days after it, skipping Saturdays and Sundays (Friday is followed by Monday).\n3. Day ${n} is **${fmtWD(fin)}**.`,
       hints: [`Day 1 is the start day, so count ${n - 1} more working days after it.`, "Skip Saturday and Sunday when you count: Friday is followed by Monday."],
       params: { kind, z, n, hol: [], diff: difficulty },
     };
@@ -514,7 +520,7 @@ function genDates(difficulty, rng) {
       return {
         prompt: `${WORK_RULES} An activity of **${n} working days** must finish by the end of **${fmtWD(dead)}**. What is the **latest start date** that still meets the deadline?${ASK_DATE}`,
         ...dateAns(st),
-        explanation: `Count backwards: ${fmtZ(dead)} is the last day (day ${n}), then step back ${n - 1} working days, skipping weekends. The latest start is **${fmtWD(st)}**.`,
+        explanation: `1. The deadline, ${fmtZ(dead)}, is the last working day of the activity (day ${n}).\n2. Step back ${n} − 1 = ${n - 1} working days, skipping Saturdays and Sundays.\n3. The latest start (day 1) is **${fmtWD(st)}**.`,
         hints: ["Work backwards from the deadline: it is the last working day of the activity.", `Step back ${n - 1} working days, skipping Saturdays and Sundays.`],
         params: { kind, dead, n, hol: [], diff: difficulty },
       };
@@ -526,7 +532,7 @@ function genDates(difficulty, rng) {
       return {
         prompt: `${WORK_RULES} Task 1 of **${n} working days** starts on **${fmtWD(z)}**. Task 2 starts on the first working day after Task 1 finishes. On what date does Task 2 start?${ASK_DATE}`,
         ...dateAns(nxt),
-        explanation: `Task 1 finishes on ${fmtWD(fin)}. The next working day is **${fmtWD(nxt)}**.`,
+        explanation: `1. Task 1 starts on ${fmtWD(z)}, which is day 1; step on ${n - 1} more working days, skipping weekends.\n2. Task 1 finishes on ${fmtWD(fin)}.\n3. Task 2 starts on the next working day: **${fmtWD(nxt)}**.`,
         hints: [`Find Task 1's finish date first: day 1 is the start day, then ${n - 1} more working days.`, "Task 2 starts on the next working day after that, skipping a weekend if needed."],
         params: { kind, z, n, hol: [], diff: difficulty },
       };
@@ -537,7 +543,7 @@ function genDates(difficulty, rng) {
       return {
         prompt: `${WORK_RULES} An activity of **${n} working days** starts on **${fmtWD(z)}**. How many **calendar days** does it occupy, from its first day to its last day, counting both?`,
         answerType: "number", answer: fin - z + 1, tolerance: 0, ...EXACT,
-        explanation: `It finishes on ${fmtWD(fin)}. From ${fmtZ(z)} to ${fmtZ(fin)}, counting both ends, is **${fin - z + 1}** calendar days.`,
+        explanation: `1. Day 1 is the start day; step on ${n - 1} more working days, skipping weekends.\n2. The last day is ${fmtWD(fin)}.\n3. From ${fmtZ(z)} to ${fmtZ(fin)}, counting both ends, is **${fin - z + 1}** calendar days.`,
         hints: [`Find the finish date: day 1 is the start day, then ${n - 1} more working days.`, "Count the calendar days between the two dates, both ends included."],
         params: { kind, z, n, hol: [], diff: difficulty },
       };
@@ -545,7 +551,7 @@ function genDates(difficulty, rng) {
     return {
       prompt: `${WORK_RULES} An activity of **${n} working days** starts on **${fmtWD(z)}**. On what date does it finish?${ASK_DATE}`,
       ...dateAns(fin),
-      explanation: `${n} working days is ${Math.floor((n - 1) / 5)} full week(s) and ${(n - 1) % 5} more working day(s) after day 1. The finish date is **${fmtWD(fin)}**.`,
+      explanation: `1. Day 1 is the start day, ${fmtWD(z)}; ${n - 1} more working days follow it.\n2. Five working days make one calendar week: ${n - 1} = ${Math.floor((n - 1) / 5)} × 5 + ${(n - 1) % 5}.\n3. Move on ${Math.floor((n - 1) / 5)} full week(s), then ${(n - 1) % 5} more working day(s), skipping weekends.\n4. The finish date is **${fmtWD(fin)}**.`,
       hints: ["Five working days make one calendar week, so count whole weeks first.", `Day 1 is the start day: after day 1 there are ${n - 1} more working days to count, skipping weekends.`],
       params: { kind, z, n, hol: [], diff: difficulty },
     };
@@ -561,7 +567,7 @@ function genDates(difficulty, rng) {
       return {
         prompt: `${WORK_RULES} ${holText(hol)} An activity of **${n} working days** starts on **${fmtWD(z)}**. On what date does it finish?${ASK_DATE}`,
         ...dateAns(fin),
-        explanation: `Weekends and the ${plural(hol.length, "holiday")} are not worked. Without the holidays it would finish on ${fmtZ(addWork(z, n, []))}; each holiday on a weekday inside the period pushes the finish back one working day: **${fmtWD(fin)}**.`,
+        explanation: `1. Weekends and the ${plural(hol.length, "holiday")} are not worked; day 1 is the start day.\n2. Without the holidays, ${n} working days would finish on ${fmtZ(addWork(z, n, []))}.\n3. Each holiday on a weekday inside the period pushes the finish back one working day.\n4. The finish date is **${fmtWD(fin)}**.`,
         hints: ["Treat each holiday exactly like a weekend day: it is skipped.", `Count ${n - 1} working days after day 1, skipping weekends and the listed holidays.`],
         params: { kind, z, n, hol, diff: difficulty },
       };
@@ -574,7 +580,7 @@ function genDates(difficulty, rng) {
       return {
         prompt: `${WORK_RULES} ${holText(hol)} An activity of **${n} working days** must finish by the end of **${fmtWD(dead)}**. What is the **latest start date** that still meets the deadline?${ASK_DATE}`,
         ...dateAns(st),
-        explanation: `Count backwards: ${fmtZ(dead)} is the last day (day ${n}), then step back ${n - 1} working days, skipping weekends and holidays. The latest start is **${fmtWD(st)}**.`,
+        explanation: `1. The deadline, ${fmtZ(dead)}, is the last working day of the activity (day ${n}).\n2. Step back ${n} − 1 = ${n - 1} working days, skipping weekends and the listed holidays.\n3. The latest start (day 1) is **${fmtWD(st)}**.`,
         hints: ["Work backwards from the deadline: it is the last working day of the activity.", `Step back ${n - 1} working days, skipping weekends and the listed holidays.`],
         params: { kind, dead, n, hol, diff: difficulty },
       };
@@ -586,7 +592,7 @@ function genDates(difficulty, rng) {
     return {
       prompt: `${WORK_RULES} ${holText(hol)} How many **working days** are there from **${fmtWD(z)}** to **${fmtWD(z2)}**, counting both the first and the last day?`,
       answerType: "number", answer: c, tolerance: 0, ...EXACT,
-      explanation: `${z2 - z + 1} calendar days, minus the weekend days and the ${plural(hol.length, "holiday")} that fall on weekdays: **${c}** working days.`,
+      explanation: `1. Calendar days from ${fmtZ(z)} to ${fmtZ(z2)}, both ends included: ${z2 - z + 1}.\n2. Take away the Saturdays and Sundays in the period.\n3. Then take away the ${plural(hol.length, "holiday")} that fall on weekdays (not double counted).\n4. Working days: **${c}**.`,
       hints: ["Count the calendar days in the period, both ends included.", "Take away all Saturdays and Sundays, then the listed holidays (they are weekdays, so they are not double counted)."],
       params: { kind: "wdcount", z, z2, hol, diff: difficulty },
     };
@@ -608,7 +614,7 @@ function genDates(difficulty, rng) {
     return {
       prompt: `${WORK_RULES} ${hol.length ? holText(hol) + " " : ""}Three tasks run one after another: each starts on the **first working day after the previous one finishes**. Task A (**${ns[0]}** working days) starts on **${fmtWD(z)}**, Task B takes **${ns[1]}** and Task C takes **${ns[2]}**. Give the finish date of each task.${ASK_DATE}`,
       answerType: "multi", parts,
-      explanation: `A: ${fmtZ(z)} + ${ns[0]} working days → **${fmtWD(fins[0])}**. B starts ${fmtWD(nextWork(fins[0] + 1, hol))} → **${fmtWD(fins[1])}**. C starts ${fmtWD(nextWork(fins[1] + 1, hol))} → **${fmtWD(fins[2])}**.`,
+      explanation: `1. Task A: day 1 is ${fmtWD(z)}; ${ns[0]} working days${hol.length ? ", skipping weekends and holidays," : ", skipping weekends,"} finish on **${fmtWD(fins[0])}**.\n2. Task B starts on the next working day, ${fmtWD(nextWork(fins[0] + 1, hol))}.\n3. Task B's ${ns[1]} working days finish on **${fmtWD(fins[1])}**.\n4. Task C starts on the next working day, ${fmtWD(nextWork(fins[1] + 1, hol))}.\n5. Task C's ${ns[2]} working days finish on **${fmtWD(fins[2])}**.`,
       params: { kind, z, ns, hol, diff: difficulty },
     };
   }
@@ -627,7 +633,7 @@ function genDates(difficulty, rng) {
   return {
     prompt: `${WORK_RULES} ${hol.length ? holText(hol) + " " : ""}Tasks A (**${nA}** working days) and B (**${nB}** working days) both start on **${fmtWD(z)}**. Task C (**${nC}** working days) starts on the first working day after **both** A and B have finished. Say which task holds up Task C, then give C's start date and the project's finish date.${ASK_DATE}`,
     answerType: "multi", parts,
-    explanation: `A finishes ${fmtWD(fa)}, B finishes ${fmtWD(fb)}, so **${which}** is the later one. C starts on ${fmtWD(sc)} and finishes on **${fmtWD(fc)}**.`,
+    explanation: `1. Task A (${nA} working days from day 1) finishes ${fmtWD(fa)}.\n2. Task B (${nB} working days from day 1) finishes ${fmtWD(fb)}.\n3. C needs both, so it waits for the later one: **${which}**.\n4. C starts on the next working day: ${fmtWD(sc)}.\n5. C's ${nC} working days finish on **${fmtWD(fc)}**.`,
     params: { kind, z, nA, nB, nC, hol, diff: difficulty },
   };
 }
@@ -696,7 +702,7 @@ function genEarned(difficulty, rng) {
       return {
         prompt: `${EV_TERMS} A project has EV = **${money(d.ev)}** and AC = **${money(d.ac)}**. Cost variance is **CV = EV − AC**. What is the CV, in dollars? (A negative answer means over budget.)`,
         answerType: "number", answer: d.ev - d.ac, tolerance: 0, ...base,
-        explanation: `CV = EV − AC: \`_ev - _ac\` = ${d.ev} − ${d.ac} = **${d.ev - d.ac}**, so the project is ${costWord(d.ev - d.ac).toLowerCase()}.`,
+        explanation: `1. Cost variance: CV = EV − AC.\n2. Subtract: \`_ev - _ac\` = ${d.ev} − ${d.ac} = **${d.ev - d.ac}**.\n3. ${d.ev - d.ac < 0 ? "Negative" : "Positive"}, so the project is ${costWord(d.ev - d.ac).toLowerCase()}.`,
         hints: ["CV = EV − AC.", "Subtract the actual cost from the earned value; the sign matters."],
       };
     }
@@ -704,7 +710,7 @@ function genEarned(difficulty, rng) {
       return {
         prompt: `${EV_TERMS} A project has EV = **${money(d.ev)}** and PV = **${money(d.pv)}**. Schedule variance is **SV = EV − PV**. What is the SV, in dollars? (A negative answer means behind schedule.)`,
         answerType: "number", answer: d.ev - d.pv, tolerance: 0, ...base,
-        explanation: `SV = EV − PV: \`_ev - _pv\` = ${d.ev} − ${d.pv} = **${d.ev - d.pv}**, so the project is ${scheduleWord(d.ev - d.pv).toLowerCase()}.`,
+        explanation: `1. Schedule variance: SV = EV − PV.\n2. Subtract: \`_ev - _pv\` = ${d.ev} − ${d.pv} = **${d.ev - d.pv}**.\n3. ${d.ev - d.pv < 0 ? "Negative" : "Positive"}, so the project is ${scheduleWord(d.ev - d.pv).toLowerCase()}.`,
         hints: ["SV = EV − PV.", "Subtract the planned value from the earned value; the sign matters."],
       };
     }
@@ -712,7 +718,8 @@ function genEarned(difficulty, rng) {
     return {
       prompt: `${EV_TERMS} ${SIGN_RULE} A project has EV = **${money(d.ev)}** and AC = **${money(d.ac)}**. Is it over or under budget?`,
       ...plainPick(rng, correct, ["Over budget", "Under budget", "On budget"], 3), ...base,
-      explanation: `CV = EV − AC = ${d.ev} − ${d.ac} = ${d.ev - d.ac}, so the project is **${correct.toLowerCase()}**.`,
+      explanation: `1. Compare the work done (EV) with the money spent (AC): CV = EV − AC.\n2. Subtract: ${d.ev} − ${d.ac} = ${d.ev - d.ac}.\n3. A ${d.ev - d.ac < 0 ? "negative" : "positive"} CV means the project is **${correct.toLowerCase()}**.`,
+      choiceWhy: Object.fromEntries(["Over budget", "Under budget", "On budget"].filter((o) => o !== correct).map((o) => [o, `CV = ${d.ev - d.ac}, which means ${correct.toLowerCase()}, not ${o.toLowerCase()}.`])),
       hints: ["Compare the value of the work done (EV) with what was spent (AC).", "Work out CV = EV − AC, then read its sign with the rule given in the question."],
     };
   }
@@ -725,7 +732,7 @@ function genEarned(difficulty, rng) {
       return {
         prompt: `${EV_TERMS} A project has a budget of BAC = **${money(d.bac)}**, EV = **${money(d.ev)}** and AC = **${money(d.ac)}**. Suppose the overspend so far will not repeat: the **rest of the work will cost exactly its budget**. The estimate at completion is then **EAC = AC + (BAC − EV)**. What is the EAC, in dollars?`,
         answerType: "number", answer: d.ac + (d.bac - d.ev), tolerance: 0, ...base,
-        explanation: `Work still to do, at budget: BAC − EV = ${d.bac} − ${d.ev} = ${d.bac - d.ev}. EAC = AC + that = ${d.ac} + ${d.bac - d.ev} = **${d.ac + (d.bac - d.ev)}**.`,
+        explanation: `1. Work still to do, at budget: BAC − EV = ${d.bac} − ${d.ev} = ${d.bac - d.ev}.\n2. EAC = AC + that = ${d.ac} + ${d.bac - d.ev} = **${d.ac + (d.bac - d.ev)}**.`,
         hints: ["Find how much of the budget is still to be earned: BAC − EV.", "Add what has already been spent (AC) to that."],
       };
     }
@@ -733,7 +740,7 @@ function genEarned(difficulty, rng) {
       return {
         prompt: `${EV_TERMS} A project has BAC = **${money(d.bac)}**, EV = **${money(d.ev)}** and AC = **${money(d.ac)}**. If cost efficiency stays the same, EAC = BAC ÷ CPI (CPI = EV ÷ AC), and the variance at completion is **VAC = BAC − EAC**. What is the VAC, in dollars? (A negative answer means a forecast overrun.)`,
         answerType: "number", answer: d.bac - d.eac, tolerance: 0, ...base,
-        explanation: `CPI = ${d.ev} / ${d.ac} = ${d.cpi}. EAC = ${d.bac} / ${d.cpi} = ${d.eac}. VAC = BAC − EAC = ${d.bac} − ${d.eac} = **${d.bac - d.eac}**, a forecast ${d.bac - d.eac < 0 ? "overrun" : "saving"}.`,
+        explanation: `1. CPI = EV ÷ AC = ${d.ev} / ${d.ac} = ${d.cpi}.\n2. EAC = BAC ÷ CPI = ${d.bac} / ${d.cpi} = ${d.eac}.\n3. VAC = BAC − EAC = ${d.bac} − ${d.eac} = **${d.bac - d.eac}**, a forecast ${d.bac - d.eac < 0 ? "overrun" : "saving"}.`,
         hints: ["Find the CPI first: EV ÷ AC, then the EAC: BAC ÷ CPI.", "VAC is the budget minus the forecast total: the sign tells you over or under."],
       };
     }
@@ -741,7 +748,7 @@ function genEarned(difficulty, rng) {
       return {
         prompt: `${EV_TERMS} A project has EV = **${money(d.ev)}** and AC = **${money(d.ac)}**. The cost performance index is **CPI = EV ÷ AC**. What is the CPI? (It works out exactly to 2 decimal places.)`,
         answerType: "number", answer: d.cpi, tolerance: 0, ...base,
-        explanation: `CPI = EV ÷ AC: \`_ev / _ac\` = ${d.ev} / ${d.ac} = **${d.cpi}**. ${d.cpi < 1 ? "Below 1: you get less than $1 of work for each $1 spent." : "Above 1: you get more than $1 of work for each $1 spent."}`,
+        explanation: `1. CPI = EV ÷ AC.\n2. Divide: \`_ev / _ac\` = ${d.ev} / ${d.ac} = **${d.cpi}**.\n3. ${d.cpi < 1 ? "Below 1: you get less than $1 of work for each $1 spent." : "Above 1: you get more than $1 of work for each $1 spent."}`,
         hints: ["CPI = EV ÷ AC.", "Divide the earned value by the actual cost."],
       };
     }
@@ -749,14 +756,14 @@ function genEarned(difficulty, rng) {
       return {
         prompt: `${EV_TERMS} A project has EV = **${money(d.ev)}** and PV = **${money(d.pv)}**. The schedule performance index is **SPI = EV ÷ PV**. What is the SPI? (It works out exactly to 2 decimal places.)`,
         answerType: "number", answer: d.spi, tolerance: 0, ...base,
-        explanation: `SPI = EV ÷ PV: \`_ev / _pv\` = ${d.ev} / ${d.pv} = **${d.spi}**. ${d.spi < 1 ? "Below 1: behind schedule." : "Above 1: ahead of schedule."}`,
+        explanation: `1. SPI = EV ÷ PV.\n2. Divide: \`_ev / _pv\` = ${d.ev} / ${d.pv} = **${d.spi}**.\n3. ${d.spi < 1 ? "Below 1: behind schedule." : "Above 1: ahead of schedule."}`,
         hints: ["SPI = EV ÷ PV.", "Divide the earned value by the planned value."],
       };
     }
     return {
       prompt: `${EV_TERMS} A project has a budget of BAC = **${money(d.bac)}**, EV = **${money(d.ev)}** and AC = **${money(d.ac)}**. If the cost efficiency stays the same, the estimate at completion is **EAC = BAC ÷ CPI**, where CPI = EV ÷ AC. What is the EAC, in dollars?`,
       answerType: "number", answer: d.eac, tolerance: 0, ...base,
-      explanation: `CPI = EV ÷ AC = ${d.ev} / ${d.ac} = ${d.cpi}. EAC = BAC ÷ CPI: \`_bac / (_ev / _ac)\` = ${d.bac} / ${d.cpi} = **${d.eac}**.`,
+      explanation: `1. CPI = EV ÷ AC = ${d.ev} / ${d.ac} = ${d.cpi}.\n2. EAC = BAC ÷ CPI: \`_bac / (_ev / _ac)\` = ${d.bac} / ${d.cpi} = **${d.eac}**.`,
       hints: ["Find the CPI first: EV ÷ AC.", "Then divide the budget by the CPI."],
     };
   }
@@ -775,7 +782,7 @@ function genEarned(difficulty, rng) {
       return {
         prompt: `${EV_TERMS} At a status date: ${factsLine(d)}. Work out the cost variance (CV = EV − AC), the schedule variance (SV = EV − PV), the cost performance index (CPI = EV ÷ AC) and the schedule performance index (SPI = EV ÷ PV). Each index works out exactly to 2 decimal places.`,
         answerType: "multi", parts, ...base,
-        explanation: `CV = ${d.ev} − ${d.ac} = **${d.ev - d.ac}**; SV = ${d.ev} − ${d.pv} = **${d.ev - d.pv}**; CPI = ${d.ev} / ${d.ac} = **${d.cpi}**; SPI = ${d.ev} / ${d.pv} = **${d.spi}**.`,
+        explanation: `1. CV = EV − AC = ${d.ev} − ${d.ac} = **${d.ev - d.ac}**.\n2. SV = EV − PV = ${d.ev} − ${d.pv} = **${d.ev - d.pv}**.\n3. CPI = EV ÷ AC = ${d.ev} / ${d.ac} = **${d.cpi}**.\n4. SPI = EV ÷ PV = ${d.ev} / ${d.pv} = **${d.spi}**.`,
       };
     }
     const parts = [
@@ -786,7 +793,7 @@ function genEarned(difficulty, rng) {
     return {
       prompt: `${EV_TERMS} A project has BAC = **${money(d.bac)}**, EV = **${money(d.ev)}** and AC = **${money(d.ac)}**. Assuming cost efficiency stays the same, work out the CPI (EV ÷ AC, exactly 2 decimal places), the estimate at completion (EAC = BAC ÷ CPI) and the estimate to complete (ETC = EAC − AC).`,
       answerType: "multi", parts, ...base,
-      explanation: `CPI = ${d.ev} / ${d.ac} = **${d.cpi}**. EAC = ${d.bac} / ${d.cpi} = **${d.eac}**. ETC = ${d.eac} − ${d.ac} = **${d.eac - d.ac}**.`,
+      explanation: `1. CPI = EV ÷ AC = ${d.ev} / ${d.ac} = **${d.cpi}**.\n2. EAC = BAC ÷ CPI = ${d.bac} / ${d.cpi} = **${d.eac}**.\n3. ETC = EAC − AC = ${d.eac} − ${d.ac} = **${d.eac - d.ac}**.`,
     };
   }
 
@@ -802,7 +809,7 @@ function genEarned(difficulty, rng) {
     return {
       prompt: `${EV_TERMS} ${SIGN_RULE} At a status date: BAC = **${money(d.bac)}**, ${factsLine(d)}. Use CPI = EV ÷ AC, SPI = EV ÷ PV, EAC = BAC ÷ CPI and VAC = BAC − EAC. Give the EAC, the VAC, and the status: the schedule position, the cost position, and which index (SPI or CPI) is the **lower**.`,
       answerType: "multi", parts, given: GIVEN_EV(d),
-      explanation: `CPI = ${d.ev} / ${d.ac} = ${d.cpi}; SPI = ${d.ev} / ${d.pv} = ${d.spi}. EAC = ${d.bac} / ${d.cpi} = **${d.eac}**; VAC = ${d.bac} − ${d.eac} = **${d.bac - d.eac}**. SV = ${d.ev - d.pv} (${scheduleWord(d.ev - d.pv).toLowerCase()}), CV = ${d.ev - d.ac} (${costWord(d.ev - d.ac).toLowerCase()}), and the lower index is **${d.spi < d.cpi ? "SPI" : "CPI"}**.`,
+      explanation: `1. CPI = EV ÷ AC = ${d.ev} / ${d.ac} = ${d.cpi}; SPI = EV ÷ PV = ${d.ev} / ${d.pv} = ${d.spi}.\n2. EAC = BAC ÷ CPI = ${d.bac} / ${d.cpi} = **${d.eac}**.\n3. VAC = BAC − EAC = ${d.bac} − ${d.eac} = **${d.bac - d.eac}**.\n4. Schedule column: SV = ${d.ev - d.pv}, so ${scheduleWord(d.ev - d.pv).toLowerCase()}.\n5. Cost column: CV = ${d.ev - d.ac}, so ${costWord(d.ev - d.ac).toLowerCase()}.\n6. Weaker index column: the lower of SPI and CPI is **${d.spi < d.cpi ? "SPI" : "CPI"}**.`,
       params: { kind, d, diff: difficulty },
     };
   }
@@ -816,7 +823,7 @@ function genEarned(difficulty, rng) {
   return {
     prompt: `${EV_TERMS} ${SIGN_RULE} A project has BAC = **${money(d.bac)}**. By the status date **${d.planned}%** of the work was planned to be done, but **${d.actual}%** is actually done, and **${money(d.ac)}** has been spent. Use EV = BAC × % done, PV = BAC × % planned, CPI = EV ÷ AC, SPI = EV ÷ PV and EAC = BAC ÷ CPI (every value works out exactly). Give the EV, the CPI, the EAC, and the status: the schedule position, the cost position, and which index (SPI or CPI) is the **lower**.`,
     answerType: "multi", parts, given: [{ label: "_bac", value: d.bac }, { label: "_ac", value: d.ac }],
-    explanation: `EV = ${d.bac} × ${d.actual}% = **${d.ev}**; PV = ${d.bac} × ${d.planned}% = ${d.pv}. CPI = ${d.ev} / ${d.ac} = **${d.cpi}**; SPI = ${d.ev} / ${d.pv} ≈ ${d.spi.toFixed(2)}. EAC = ${d.bac} / ${d.cpi} = **${d.eac}**. SV = ${d.ev - d.pv} (${scheduleWord(d.ev - d.pv).toLowerCase()}), CV = ${d.ev - d.ac} (${costWord(d.ev - d.ac).toLowerCase()}); lower index **${d.spi < d.cpi ? "SPI" : "CPI"}**.`,
+    explanation: `1. EV = BAC × % done = ${d.bac} × ${d.actual}% = **${d.ev}**; PV = ${d.bac} × ${d.planned}% = ${d.pv}.\n2. CPI = EV ÷ AC = ${d.ev} / ${d.ac} = **${d.cpi}**.\n3. EAC = BAC ÷ CPI = ${d.bac} / ${d.cpi} = **${d.eac}**.\n4. SPI = EV ÷ PV = ${d.ev} / ${d.pv} ≈ ${d.spi.toFixed(2)}.\n5. Schedule: SV = ${d.ev - d.pv} (${scheduleWord(d.ev - d.pv).toLowerCase()}); cost: CV = ${d.ev - d.ac} (${costWord(d.ev - d.ac).toLowerCase()}).\n6. The lower index is **${d.spi < d.cpi ? "SPI" : "CPI"}**.`,
     params: { kind: "percent", d, diff: difficulty },
   };
 }

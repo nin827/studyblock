@@ -76,7 +76,13 @@ function segChoice(cols, correct, candidates, rng, diff, extra = [], plaus = nul
   const add = (i, v) => { if (!shown[i].has(v)) { shown[i].add(v); extraSegs.push([cols[i], v]); } };
   for (const c of candidates) c.forEach((v, i) => add(i, v));
   for (const [col, v] of extra) add(cols.indexOf(col), v);
-  return { answerType: "choice", choiceCols: cols, choices: rng.shuffle([correct, ...wrong]), answer: correct, extraSegs: extraSegs.slice(0, 14) };
+  // choiceWhy: for each wrong row, the columns where it departs from the right row.
+  const choiceWhy = {};
+  for (const w of wrong) {
+    const bits = cols.map((c, i) => (w[i] !== correct[i] ? `${c}: "${w[i]}" is not right here (it is "${correct[i]}")` : null)).filter(Boolean);
+    choiceWhy[w.join(" | ")] = `${bits.join("; ")}.`.slice(0, 200);
+  }
+  return { answerType: "choice", choiceCols: cols, choices: rng.shuffle([correct, ...wrong]), answer: correct, extraSegs: extraSegs.slice(0, 14), choiceWhy };
 }
 
 function plainChoice(correct, candidates, rng, max = 4) {
@@ -198,7 +204,7 @@ function genDoubleEntry(diff, rng) {
     return {
       prompt: `${firm} ${t.text(a)}. Using **double entry**, which account is debited and which is credited?`,
       ...segChoice(["Debit", "Credit"], [t.dr, t.cr], deCands(t), rng, diff, deExtra(t)),
-      explanation: `${up}.\n\n- Debit **${t.dr}** ${money(a)}\n- Credit **${t.cr}** ${money(a)}`,
+      explanation: `1. Find the two accounts that change: ${up}.\n2. Rule: assets, expenses and drawings go up on the debit side; liabilities, capital and income go up on the credit side; a decrease goes on the opposite side.\n3. Debit column: **${t.dr}** ${money(a)}.\n4. Credit column: **${t.cr}** ${money(a)}.\n5. Tempting rows swap a side or name an account that does not change, so one column fails.`,
       hints: DE_HINTS,
       params: { diff, kind: "de", tx: t.id, amount: a },
     };
@@ -231,12 +237,13 @@ function genDoubleEntry(diff, rng) {
       { id: "balance", label: "Balance", ask: `What is the closing balance of ${target}, as a positive amount (number only)?`, answerType: "number", answer: Math.abs(net), tolerance: 0, hint: `Only post transactions that touch ${target}. Debits on one side, credits on the other; the balance is the difference.` },
       { id: "side", label: "Side", ask: "Is it a debit or a credit balance?", answerType: "choice", answer: sideN, choices: ["Debit", "Credit"], hint: "The balance sits on the side with the bigger total." },
     ],
-    explanation: `Entries in ${target}:\n\n${open ? `- Opening ${assetLike ? "debit" : "credit"} ${money(open)}\n` : ""}${steps.map((s) => {
+    explanation: `${open ? `1. Opening ${assetLike ? "debit" : "credit"} balance: ${money(open)}.\n` : ""}${steps.map((s, i) => {
       const t = TX_BY[s.tx];
-      if (t.dr === target) return `- Debit ${money(s.amount)} (${t.text(s.amount)})`;
-      if (t.cr === target) return `- Credit ${money(s.amount)} (${t.text(s.amount)})`;
-      return `- No entry: ${t.text(s.amount)}`;
-    }).join("\n")}\n\nNet: **${money(Math.abs(net))} ${sideN.toLowerCase()}** balance.`,
+      const k = i + 1 + (open ? 1 : 0);
+      if (t.dr === target) return `${k}. Debit ${money(s.amount)} (${t.text(s.amount)}).`;
+      if (t.cr === target) return `${k}. Credit ${money(s.amount)} (${t.text(s.amount)}).`;
+      return `${k}. No entry in ${target}: ${t.text(s.amount)}.`;
+    }).join("\n")}\n${steps.length + 1 + (open ? 1 : 0)}. Net of debits and credits: **${money(Math.abs(net))} ${sideN.toLowerCase()}** balance.`,
     params: { diff, kind: "ledger", target, open, assetLike, steps },
   };
 }
@@ -278,7 +285,7 @@ function genConcepts(diff, rng) {
     return {
       prompt: `${s.sit(firm, a)} Which **accounting concept** decides how ${firm} should record this?`,
       ...plainChoice(concept, CONCEPTS, rng),
-      explanation: `This is **${concept.toLowerCase()}**: ${s.right.toLowerCase()}.`,
+      explanation: `1. Ask what rule the situation is about.\n2. The correct treatment is "${s.right.toLowerCase()}".\n3. The rule behind it is **${concept.toLowerCase()}**; the other concepts do not decide this case.`,
       hints: CONCEPT_HINTS,
       params: { diff, kind: "concept", idx },
     };
@@ -290,7 +297,7 @@ function genConcepts(diff, rng) {
     return {
       prompt: `${s.sit(firm, a)} How should ${firm} record or treat this?`,
       ...plainChoice(s.right, pool, rng),
-      explanation: `The concept is **${concept.toLowerCase()}**, so: **${s.right.toLowerCase()}**.`,
+      explanation: `1. Decide which concept applies: **${concept.toLowerCase()}**.\n2. Apply it: **${s.right.toLowerCase()}**.\n3. The other options break that rule (for example "${s.wrong[0].toLowerCase()}").`,
       hints: CONCEPT_HINTS,
       params: { diff, kind: "concepttreat", idx },
     };
@@ -307,7 +314,7 @@ function genConcepts(diff, rng) {
   return {
     prompt: `An accountant finds two mistakes in ${firm}'s accounts.\n\n1. ${s.mistake(firm, a)}\n2. ${s2.mistake(firm, a2)}\n\nFor each mistake, which **accounting concept** does it break, and what is the correct treatment?`,
     ...segChoice(["Mistake 1 breaks", "Fix for 1", "Mistake 2 breaks", "Fix for 2"], [concept, s.right, concept2, s2.right], cands, rng, diff),
-    explanation: `1. This breaks **${concept.toLowerCase()}**: **${s.right.toLowerCase()}**.\n2. This breaks **${concept2.toLowerCase()}**: **${s2.right.toLowerCase()}**.`,
+    explanation: `1. Mistake 1 breaks **${concept.toLowerCase()}**.\n2. Its fix: **${s.right.toLowerCase()}**.\n3. Mistake 2 breaks **${concept2.toLowerCase()}**.\n4. Its fix: **${s2.right.toLowerCase()}**.\n5. A row fails if it pairs a mistake with the wrong concept or with a fix that belongs to another concept.`,
     hints: [...CONCEPT_HINTS, "Take the mistakes one at a time: ask what the firm did wrong, then which rule tells it what to do instead."],
     params: { diff, kind: "conceptfix2", idx, idx2 },
   };
@@ -353,7 +360,7 @@ function genClassify(diff, rng) {
     return {
       prompt: `For ${firm}, how is **${ITEMS[i][0]}** classified?`,
       ...plainChoice(el, ELEMENTS, rng),
-      explanation: `It is a${/^[AEIOU]/.test(el) ? "n" : ""} **${el.toLowerCase()}** (${CATS[ITEMS[i][1]].toLowerCase()}).`,
+      explanation: `1. Ask: does the firm own it, owe it, earn it or use it up?\n2. ${ITEMS[i][0][0].toUpperCase() + ITEMS[i][0].slice(1)} is a${/^[AEIOU]/.test(el) ? "n" : ""} **${el.toLowerCase()}** (${CATS[ITEMS[i][1]].toLowerCase()}).`,
       hints: ["Owns → asset. Owes → liability. Owner's stake → equity. Earned over the year → income. Used up over the year → expense."],
       params: { diff, kind: "element", i },
     };
@@ -367,7 +374,7 @@ function genClassify(diff, rng) {
     return {
       prompt: `${firm} must classify **${ITEMS[i][0]}**. Which financial statement does it appear on, and in which category?`,
       ...segChoice(["Statement", "Category"], [st, cat], cands, rng, diff),
-      explanation: `${ITEMS[i][0][0].toUpperCase() + ITEMS[i][0].slice(1)}: **${st}**, **${cat.toLowerCase()}**.`,
+      explanation: `1. Category column: ${ITEMS[i][0]} is **${cat.toLowerCase()}**.\n2. Statement column: ${ITEMS[i][1] <= 4 ? "assets, liabilities and equity go on the balance sheet" : "income and expenses go on the income statement"}, so **${st}**.\n3. A row fails if its statement does not match its category.`,
       hints: CLASS_HINTS,
       params: { diff, kind: "classify", i },
     };
@@ -380,7 +387,7 @@ function genClassify(diff, rng) {
   return {
     prompt: `At the year end, ${firm} has **${t.text(n)}**. Which financial statement shows it, and in which category? (Use the 12-month rule.)`,
     ...segChoice(["Statement", "Category"], ["Balance sheet", cat], cands, rng, diff),
-    explanation: `It is ${t.side === 0 ? "something the firm is owed or owns: an **asset**" : "something the firm owes: a **liability**"}. ${n} months is ${n > 12 ? "more" : "less"} than 12, so it is **${cat.toLowerCase()}** on the **balance sheet**.`,
+    explanation: `1. Owed or owned, or owing? ${t.side === 0 ? "The firm is owed or owns it: an **asset**" : "The firm owes it: a **liability**"}.\n2. 12-month rule: ${n} months is ${n > 12 ? "more" : "less"} than 12.\n3. So it is **${cat.toLowerCase()}** on the **balance sheet**.`,
     hints: [...CLASS_HINTS, "Decide first whether the firm owns/is owed it (asset) or owes it (liability)."],
     params: { diff, kind: "timed", ti, n },
   };
@@ -430,8 +437,8 @@ function genEquation(diff, rng) {
       prompt: `${firm} has ${open}. It then ${t.text(a)}. What are its total **${ask}** afterwards? (Assets = Liabilities + Equity; number only)`,
       answerType: "number", answer: ans, tolerance: 0,
       explanation: ask === "assets"
-        ? `Opening assets = ${money(L0)} + ${money(E0)} = ${money(L0 + E0)}. The transaction ${EQ_EFFECT[t.id][0] > 0 ? "adds" : "takes away"} ${money(a)}: **${money(ans)}**.`
-        : `Opening equity = ${money(L0 + E0)} − ${money(L0)} = ${money(E0)}. The transaction ${EQ_EFFECT[t.id][2] > 0 ? "adds" : "takes away"} ${money(a)} of equity: **${money(ans)}**.`,
+        ? `1. Opening assets = liabilities + equity = ${money(L0)} + ${money(E0)} = ${money(L0 + E0)}.\n2. The transaction ${EQ_EFFECT[t.id][0] > 0 ? "adds" : "takes away"} ${money(a)} of assets.\n3. Closing assets: ${money(L0 + E0)} ${EQ_EFFECT[t.id][0] > 0 ? "+" : "−"} ${money(a)} = **${money(ans)}**.`
+        : `1. Opening equity = assets − liabilities = ${money(L0 + E0)} − ${money(L0)} = ${money(E0)}.\n2. The transaction ${EQ_EFFECT[t.id][2] > 0 ? "adds" : "takes away"} ${money(a)} of equity.\n3. Closing equity: ${money(E0)} ${EQ_EFFECT[t.id][2] > 0 ? "+" : "−"} ${money(a)} = **${money(ans)}**.`,
       hints: EQ_HINTS.slice(0, 2).concat(["Work out the opening total you are missing from Assets = Liabilities + Equity first."]),
       given: ask === "assets" ? [{ label: "_liab", value: L0 }, { label: "_equity", value: E0 }] : [{ label: "_assets", value: L0 + E0 }, { label: "_liab", value: L0 }],
       params: { diff, kind: "eqnum", tx: t.id, amount: a, ask, L0, E0 },
@@ -449,7 +456,7 @@ function genEquation(diff, rng) {
     return {
       prompt: `${firm} ${t.text(a)}. What happens to total **assets**, **liabilities** and **equity**? (Assets = Liabilities + Equity)`,
       ...segChoice(EQ_COLS, correct, cands, rng, diff, [], eqPlaus),
-      explanation: `${t.eff.map(([acc, s]) => `${acc} ${s > 0 ? "goes up" : "goes down"} by ${money(a)}`).join("; ")}.\n\n- Assets: **${correct[0]}**\n- Liabilities: **${correct[1]}**\n- Equity: **${correct[2]}**`,
+      explanation: `1. Find the accounts that change: ${t.eff.map(([acc, s]) => `${acc} ${s > 0 ? "goes up" : "goes down"} by ${money(a)}`).join("; ")}.\n2. Assets column: **${correct[0]}**.\n3. Liabilities column: **${correct[1]}**.\n4. Equity column: **${correct[2]}**.\n5. Check: the change in assets equals the change in liabilities plus equity. A row that breaks Assets = Liabilities + Equity, or double-counts the amount, fails.`,
       hints: EQ_HINTS,
       params: { diff, kind: "eq", tx: t.id, amount: a },
     };
@@ -471,10 +478,10 @@ function genEquation(diff, rng) {
       { id: "liabilities", label: "Liabilities", ask: "Total liabilities at the end of the month?", answerType: "number", answer: L, tolerance: 0, hint: "Only borrowing, buying on credit, and paying back what is owed change liabilities." },
       { id: "equity", label: "Equity", ask: "Total equity at the end of the month?", answerType: "number", answer: E, tolerance: 0, hint: "Capital and income raise equity; expenses and drawings lower it." },
     ],
-    explanation: `Opening assets = ${money(L0)} + ${money(E0)} = ${money(L0 + E0)}.\n\n${steps.map((s) => {
+    explanation: `1. Opening assets = liabilities + equity = ${money(L0)} + ${money(E0)} = ${money(L0 + E0)}.\n${steps.map((s, i) => {
       const e = EQ_EFFECT[s.tx];
-      return `- ${TX_BY[s.tx].text(s.amount)}: assets ${e[0] ? (e[0] > 0 ? "+" : "−") + money(s.amount) : "no change"}, liabilities ${e[1] ? (e[1] > 0 ? "+" : "−") + money(s.amount) : "no change"}, equity ${e[2] ? (e[2] > 0 ? "+" : "−") + money(s.amount) : "no change"}`;
-    }).join("\n")}\n\nClosing: assets **${money(A)}** = liabilities **${money(L)}** + equity **${money(E)}**.`,
+      return `${i + 2}. ${TX_BY[s.tx].text(s.amount)}: assets ${e[0] ? (e[0] > 0 ? "+" : "−") + money(s.amount) : "no change"}, liabilities ${e[1] ? (e[1] > 0 ? "+" : "−") + money(s.amount) : "no change"}, equity ${e[2] ? (e[2] > 0 ? "+" : "−") + money(s.amount) : "no change"}.`;
+    }).join("\n")}\n5. Closing: assets **${money(A)}** = liabilities **${money(L)}** + equity **${money(E)}**.`,
     params: { diff, kind: "eqrun", L0, E0, steps },
   };
 }
@@ -660,7 +667,7 @@ function genJournal(diff, rng) {
     rows: Math.max(J_ROWS[diff], lines.length),
     answer: lines.map(([account, side, amount]) => ({ account, side, amount })),
     accepts: jAccepts(accounts),
-    explanation: `${effText}.${compound ?"\n\nA compound entry: the debits together equal the credits together." : ""}`,
+    explanation: `1. Find what changes: ${effText}.\n2. Debit side (assets, expenses and drawings that go up; liabilities, capital and income that go down): ${lines.filter((l) => l[1] === "dr").map((l) => `${l[0]} ${money(l[2])}`).join(", ")}.\n3. Credit side (the opposite): ${lines.filter((l) => l[1] === "cr").map((l) => `${l[0]} ${money(l[2])}`).join(", ")}.\n4. Check: total debits ${money(lines.filter((l) => l[1] === "dr").reduce((s, l) => s + l[2], 0))} = total credits ${money(lines.filter((l) => l[1] === "cr").reduce((s, l) => s + l[2], 0))}${compound ? " (a compound entry: the debits together equal the credits together)" : ""}.`,
     hints,
     params,
   };

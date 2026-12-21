@@ -91,8 +91,15 @@ function segQ(rng, diff, prompt, cols, answer, opts, prefer, decoys, rest) {
   cols.forEach((c, i) => {
     for (const v of new Set([...(opts[i] || []), ...((decoys && decoys[i]) || [])])) if (v !== answer[i]) extraSegs.push([c, v]);
   });
+  // choiceWhy: for each wrong row, the columns where it departs from the right row.
+  const choiceWhy = {};
+  for (const w of choices) {
+    if (w.join(SEP) === answer.join(SEP)) continue;
+    const bits = cols.map((c, i) => (w[i] !== answer[i] ? `${c}: "${w[i]}" is not right here (it is "${answer[i]}")` : null)).filter(Boolean);
+    choiceWhy[w.join(" | ")] = `${bits.join("; ")}.`.slice(0, 200);
+  }
   return {
-    prompt, answerType: "choice", choiceCols: cols, choices, answer, extraSegs, ...rest,
+    prompt, answerType: "choice", choiceCols: cols, choices, answer, extraSegs, choiceWhy, ...rest,
     params: { ...rest.params, diff },
   };
 }
@@ -189,7 +196,7 @@ function genOwnership(diff, rng) {
     const form = rng.pick(FORMS);
     const d = rng.pick(FORM_DESC[form]);
     return plain(`${cap(fill(d, vars))} Which form of business ownership is this?`, form, rng.shuffle(FORMS.slice()),
-      { explanation: `${FORM_WHY[form]} So it is a **${form.toLowerCase()}**.`, hints: OWN_HINTS, params: { kind: "ownEasy", desc: d } });
+      { explanation: `1. Check the owners, the liability and the shares.\n2. ${FORM_WHY[form]}\n3. So it is a **${form.toLowerCase()}**; the other forms differ on at least one of those three features.`, hints: OWN_HINTS, params: { kind: "ownEasy", desc: d } });
   }
   if (diff === "medium") {
     // The form is not named: work out which form fits the stated needs, then give its features.
@@ -199,7 +206,7 @@ function genOwnership(diff, rng) {
     return segQ(rng, diff, `${cap(fill(need, vars))} Which row describes the form of ownership that fits these needs?`,
       ["Owned by", "Owners' liability", "Shares"], ans, [OWNED, LIAB, SHARES], [], null,
       {
-        explanation: `Those needs point to a ${form.toLowerCase()}: ${FORM_WHY[form]}\n\nSo: **${ans.join(" · ")}**.`,
+        explanation: `1. Match the needs to a form: they point to a ${form.toLowerCase()}.\n2. Owned by column: **${ans[0].toLowerCase()}**.\n3. Liability column: **${ans[1].toLowerCase()}**.\n4. Shares column: **${ans[2].toLowerCase()}**.\n5. ${FORM_WHY[form]} A row that mixes features of different forms fails.`,
         hints: OWN_HINTS, params: { kind: "ownMed", need },
         plaus: (row) => FORM_ROWS.has(row.join(SEP)), // a real form's row
       });
@@ -217,7 +224,7 @@ function genOwnership(diff, rng) {
       return {
         prompt: `${names.join(three ? ", " : " and ").replace(/, ([^,]*)$/, " and $1")} run ${biz} as a partnership. Their agreement shares profit in the ratio ${ratio.join(" : ")}. This year's profit is ${money(P)}. How much does ${names[who]} receive, in dollars?`,
         answerType: "number", answer: share, tolerance: 0,
-        explanation: `The ratio has ${ratio.join(" + ")} = ${sum} parts, so one part is ${money(P)} ÷ ${sum} = ${money(P / sum)}. ${names[who]} has ${ratio[who]} part${ratio[who] === 1 ? "" : "s"}: ${ratio[who]} × ${money(P / sum)} = **${money(share)}**.`,
+        explanation: `1. Add the ratio parts: ${ratio.join(" + ")} = ${sum} parts.\n2. One part = ${money(P)} ÷ ${sum} = ${money(P / sum)}.\n3. ${names[who]} has ${ratio[who]} part${ratio[who] === 1 ? "" : "s"}: ${ratio[who]} × ${money(P / sum)} = **${money(share)}**.`,
         hints: ["Add the numbers in the ratio to get the total number of parts.", "Divide the profit by the total parts, then multiply by this partner's parts."],
         given: [{ label: "_profit", value: P }],
         params: { kind: "split", P, ratio, who },
@@ -233,7 +240,7 @@ function genOwnership(diff, rng) {
       return {
         prompt: `${cap(biz)} is a ${form} with ${fmt(N)} shares. Its profit after tax is ${money(X)}, and it pays out ${d}% of that as dividends. What is the dividend per share, in dollars? Give the exact value.`,
         answerType: "number", answer: dps, tolerance: 0.005,
-        explanation: `- Total dividends = ${d}% × ${money(X)} = ${money((X * d) / 100)}\n- Per share = ${money((X * d) / 100)} ÷ ${fmt(N)} = **${money(dps)}**`,
+        explanation: `1. Total dividends = ${d}% × ${money(X)} = ${money((X * d) / 100)}.\n2. Per share = ${money((X * d) / 100)} ÷ ${fmt(N)} = **${money(dps)}**.`,
         hints: ["First find the total paid out as dividends, then share it equally across all the shares."],
         given: [{ label: "_profit", value: X }, { label: "_payout", value: d }, { label: "_shares", value: N }],
         params: { kind: "dps", X, d, N },
@@ -250,8 +257,8 @@ function genOwnership(diff, rng) {
       prompt: `${setup} The business fails owing ${money(D)}; selling all its assets raises ${money(A)}. How much more must ${p1} pay from personal money, beyond what was already put into the business? Answer in dollars (0 if nothing).`,
       answerType: "number", answer: pay, tolerance: 0,
       explanation: form === "Sole trader"
-        ? `A sole trader has **unlimited liability**: the owner and the business are the same in law, so the unpaid debt is the owner's. Unpaid debt = ${money(D)} − ${money(A)} = **${money(pay)}**.`
-        : `A company's shareholders have **limited liability**: they can lose only the ${money(I)} they paid for shares. The company's other ${money(D - A)} of debt is not ${p1}'s to pay, so the answer is **0**.`,
+        ? `1. A sole trader has **unlimited liability**: the owner and the business are the same in law.\n2. Unpaid debt = debts − assets = ${money(D)} − ${money(A)} = **${money(pay)}**, which the owner must pay.`
+        : `1. A company's shareholders have **limited liability**: they can lose only the ${money(I)} they paid for shares.\n2. The company's other ${money(D - A)} of debt (${money(D)} − ${money(A)}) is not ${p1}'s to pay.\n3. So the extra amount is **0**.`,
       hints: ["Decide first whether the owner's liability is limited or unlimited.", "With unlimited liability the owner pays whatever the assets don't cover; with limited liability the loss stops at the money invested."],
       given: [{ label: "_debts", value: D }, { label: "_assets", value: A }],
       params: { kind: "liab", form, D, A, I },
@@ -274,7 +281,7 @@ function genOwnership(diff, rng) {
     const who = rng.int(0, 2);
     calcVal = (P / sum) * ratio[who];
     calcAsk = `They will share a profit of ${money(P)} in the ratio ${ratio.join(" : ")} (${names.join(" : ")}). ${names[who]}'s share ($)`;
-    calcExpl = `Profit per part = ${money(P)} ÷ ${sum} = ${money(P / sum)}; ${names[who]} gets ${ratio[who]} × ${money(P / sum)} = **${money(calcVal)}**.`;
+    calcExpl = `Profit per part = ${money(P)} ÷ ${sum} = ${money(P / sum)}.\n4. ${names[who]} gets ${ratio[who]} × ${money(P / sum)} = **${money(calcVal)}**.`;
     calcParams = { P, ratio, who };
     given = [{ label: "_profit", value: P }];
   } else if (form === "Private limited company") {
@@ -283,7 +290,7 @@ function genOwnership(diff, rng) {
     const Dv = N * rng.int(20, 200);
     calcVal = (Dv * held) / N;
     calcAsk = `${p1} will hold ${fmt(held)} of its ${fmt(N)} shares, and it plans to pay ${money(Dv)} in dividends this year. ${p1}'s dividend ($)`;
-    calcExpl = `Dividend per share = ${money(Dv)} ÷ ${fmt(N)} = ${money(Dv / N)}; ${p1} gets ${fmt(held)} × ${money(Dv / N)} = **${money(calcVal)}**.`;
+    calcExpl = `Dividend per share = ${money(Dv)} ÷ ${fmt(N)} = ${money(Dv / N)}.\n4. ${p1} gets ${fmt(held)} × ${money(Dv / N)} = **${money(calcVal)}**.`;
     calcParams = { N, held, Dv };
     given = [{ label: "_dividends", value: Dv }, { label: "_shares", value: N }, { label: "_held", value: held }];
   } else {
@@ -294,7 +301,7 @@ function genOwnership(diff, rng) {
     calcVal = (X * d) / 100 / N;
     tol = 0.005;
     calcAsk = `It expects profit after tax of ${money(X)} and will pay out ${d}% as dividends across ${fmt(N)} shares. Dividend per share ($, exact)`;
-    calcExpl = `Total dividends = ${d}% × ${money(X)} = ${money((X * d) / 100)}; per share = ${money((X * d) / 100)} ÷ ${fmt(N)} = **${money(calcVal)}**.`;
+    calcExpl = `Total dividends = ${d}% × ${money(X)} = ${money((X * d) / 100)}.\n4. Per share = ${money((X * d) / 100)} ÷ ${fmt(N)} = **${money(calcVal)}**.`;
     calcParams = { X, d, N };
     given = [{ label: "_profit", value: X }, { label: "_payout", value: d }, { label: "_shares", value: N }];
   }
@@ -305,7 +312,7 @@ function genOwnership(diff, rng) {
       { id: "form", label: "Form", ask: "Form of ownership", answerType: "choice", answer: form, choices: rng.shuffle(FORMS.slice()), hint: "Several owners rules out a sole trader. Wanting limited liability means a company; selling shares to the public means a public one." },
       { id: "calc", label: "Calculation", ask: calcAsk, answerType: "number", answer: calcVal, tolerance: tol, hint: form === "Partnership" ? "Profit is shared by the ratio: divide by the total parts, then multiply." : "Work out the dividend for one share first." },
     ],
-    explanation: `- Needs: ${limited ? "limited liability rules out a sole trader and a partnership" : "no shares and no company paperwork with several owners means a partnership"}${limited ? (pub ? ", and selling shares to the public needs a **public limited company**" : ", and choosing who owns shares means a **private limited company**") : ""}.\n- ${calcExpl}`,
+    explanation: `1. Needs: ${limited ? "limited liability rules out a sole trader and a partnership" : "no shares and no company paperwork with several owners means a partnership"}${limited ? (pub ? ", and selling shares to the public needs a **public limited company**" : ", and choosing who owns shares means a **private limited company**") : ""}.\n2. So the form is **${form.toLowerCase()}**.\n3. ${calcExpl}`,
     hints: OWN_HINTS,
     given,
     params: { kind: "ownExpert", limited, pub, calc: calcParams },
@@ -363,13 +370,13 @@ function genStakeholders(diff, rng) {
       const g = rng.pick(GROUPS);
       const ans = INTEREST[g];
       return plain(`Using stakeholder analysis, what do ${g === "Government" ? "the government" : g === "Local community" ? "the local community" : g.toLowerCase()} mainly want from ${firm} Ltd?`, ans, plainChoices(rng, ans, Object.values(INTEREST)),
-        { explanation: `${g}: the main interest is **${ans.toLowerCase()}**.`, hints: [STK_HINTS[1]], params: { kind: "stkInterest", g } });
+        { explanation: `1. Think about what this group gets from the firm.\n2. ${g}: the main interest is **${ans.toLowerCase()}**.`, hints: [STK_HINTS[1]], params: { kind: "stkInterest", g } });
     }
     const inside = kind === "internal";
     const ans = rng.pick(inside ? INTERNAL : EXTERNAL);
     const others = rng.shuffle(inside ? EXTERNAL : INTERNAL).slice(0, 3);
     return plain(`Which of these is ${inside ? "an internal" : "an external"} stakeholder of ${firm} Ltd?`, ans, rng.shuffle([ans, ...others]),
-      { explanation: `${ans} are ${inside ? "inside the business" : "outside the business but affected by it"}, so they are **${inside ? "internal" : "external"}**. ${inside ? "The others are all outside it." : "The others (employees, managers, shareholders) are all inside it."}`, hints: [STK_HINTS[0]], params: { kind: "stkWhich", inside, ans } });
+      { explanation: `1. Ask whether the group works in or owns the business, or is only affected by it.\n2. ${ans} are ${inside ? "inside the business" : "outside the business but affected by it"}, so they are **${inside ? "internal" : "external"}**.\n3. ${inside ? "The others are all outside it." : "The others (employees, managers, shareholders) are all inside it."}`, choiceWhy: Object.fromEntries(others.map((o) => [o, `${o} are ${inside ? "outside the business but affected by it, so external" : "inside the business, so internal"}.`.slice(0, 200)])), hints: [STK_HINTS[0]], params: { kind: "stkWhich", inside, ans } });
   }
   if (diff === "medium") {
     // One side of a decision: who loses (or who gains)?
@@ -379,7 +386,8 @@ function genStakeholders(diff, rng) {
     const pool = GROUPS.filter((g) => g !== ans && g !== other);
     const opts = rng.shuffle([ans, other, ...rng.shuffle(pool).slice(0, 2)]);
     return plain(`${firm} plc ${c.d}. Using stakeholder analysis, which group is most likely to ${side === "lose" ? "lose out from" : "gain from"} this decision?`, ans, opts,
-      { explanation: `${cap(c.d)}: **${c.gain.toLowerCase()}** gain (${INTEREST[c.gain].toLowerCase()}), while **${c.lose.toLowerCase()}** lose out (they want ${INTEREST[c.lose].toLowerCase()}). So the group that ${side === "lose" ? "loses" : "gains"} is **${ans.toLowerCase()}**.`,
+      { explanation: `1. Decision: ${c.d}.\n2. **${cap(c.gain.toLowerCase())}** gain (${INTEREST[c.gain].toLowerCase()}).\n3. **${cap(c.lose.toLowerCase())}** lose out (they want ${INTEREST[c.lose].toLowerCase()}).\n4. So the group that ${side === "lose" ? "loses" : "gains"} is **${ans.toLowerCase()}**; the other groups are not directly affected${ans === c.gain || ans === c.lose ? " (the opposite group is the tempting wrong pick)" : ""}.`,
+        choiceWhy: Object.fromEntries(opts.filter((o) => o !== ans).map((o) => [o, o === other ? `${o} ${side === "lose" ? "gain" : "lose"} from this decision, the opposite of what is asked.` : `${o} are not the main group affected by this decision.`])),
         hints: [STK_HINTS[1], "Ask whose main interest this decision helps and whose it works against."], params: { kind: "stkSide", d: c.d, side } });
   }
   const c = rng.pick(CONFLICTS);
@@ -387,7 +395,7 @@ function genStakeholders(diff, rng) {
   return segQ(rng, diff, `${firm} plc ${c.d}. Using stakeholder analysis, which group is most likely to gain from this decision, and which is most likely to lose?`,
     ["Most likely to gain", "Most likely to lose"], ans, [GROUPS, GROUPS], [], null,
     {
-      explanation: `${cap(c.d)}: **${c.gain.toLowerCase()}** gain (${INTEREST[c.gain].toLowerCase()}), while **${c.lose.toLowerCase()}** lose out (they want ${INTEREST[c.lose].toLowerCase()}). Decisions like this show how stakeholder objectives conflict.`,
+      explanation: `1. Decision: ${c.d}.\n2. Gain column: **${c.gain.toLowerCase()}** (${INTEREST[c.gain].toLowerCase()}).\n3. Lose column: **${c.lose.toLowerCase()}** (they want ${INTEREST[c.lose].toLowerCase()}).\n4. A row that swaps the two, or names a group the decision barely touches, fails.`,
       hints: ["Ask who gets more money, a better deal or a better place to live from the decision, and whose interests it works against.", "Lower costs or higher prices usually help shareholders through profit; more pay, lower prices or cleaner air cost the firm money."],
       params: { kind: "stkConflict", d: c.d },
       valid: (row) => row[0] !== row[1], // one group can't both gain and lose
@@ -440,7 +448,8 @@ function genObjectives(diff, rng) {
     const choices = order.map((i) => texts[i]);
     return plain(`${firm} is choosing a new objective. ${rule} (Assume each is Specific and Relevant.) Which of these objectives meets all the SMART criteria?`, texts[0], choices,
       {
-        explanation: specs.map((x, i) => { const f = smartFacts(x.t, x.n, g); return `- *"${texts[i]}"*: ${!f.M ? "no number, so not measurable" : !f.T ? "no deadline, so not time-bound" : !f.A ? `${x.n}% is more than double ${g}%, so not achievable` : "measurable, achievable and time-bound: **SMART**"}.`; }).join("\n"),
+        explanation: specs.map((x, i) => { const f = smartFacts(x.t, x.n, g); return `${i + 1}. *"${texts[i]}"*: ${!f.M ? "no number, so not measurable" : !f.T ? "no deadline, so not time-bound" : !f.A ? `${x.n}% is more than double ${g}%, so not achievable` : "measurable, achievable and time-bound: **SMART**"}.`; }).join("\n"),
+        choiceWhy: Object.fromEntries([1, 2, 3].map((i) => { const f = smartFacts(specs[i].t, specs[i].n, g); return [texts[i], (!f.M ? "It has no number, so it is not measurable." : !f.T ? "It has no deadline, so it is not time-bound." : `${specs[i].n}% is more than double last year's ${g}%, so it is not achievable.`).slice(0, 200)]; })),
         hints: SMART_HINTS, params: { kind: "smartPick", g, m, opts: specs },
       });
   }
@@ -456,12 +465,12 @@ function genObjectives(diff, rng) {
     const f = smartFacts(t, n, g);
     const rule = fill(RULE(g), { m });
     const expl =
-      `- Measurable: ${f.M ? `**yes**, it names a ${n}% target.` : "**no**, there is no number to check."}\n` +
-      `- Achievable: ${f.A === null ? "**can't tell** without a number." : `double last year's ${g}% is ${2 * g}%, and ${n}% is ${f.A ? "within" : "more than"} that, so **${f.A ? "yes" : "no"}**.`}\n` +
-      `- Time-bound: ${f.T ? "**yes**, it has a deadline." : "**no**, there is no deadline."}`;
+      `1. Measurable: ${f.M ? `**yes**, it names a ${n}% target.` : "**no**, there is no number to check."}\n` +
+      `2. Achievable: ${f.A === null ? "**can't tell** without a number." : `double last year's ${g}% is ${2 * g}%, and ${n}% is ${f.A ? "within" : "more than"} that, so **${f.A ? "yes" : "no"}**.`}\n` +
+      `3. Time-bound: ${f.T ? "**yes**, it has a deadline." : "**no**, there is no deadline."}`;
     const ans = !f.M ? "Measurable" : !f.T ? "Time-bound" : !f.A ? "Achievable" : "None: it is SMART";
     return plain(`${firm}'s objective: *"${obj}"* ${rule} Which SMART criterion does it clearly fail? (Assume it is Specific and Relevant.)`, ans, rng.shuffle(SMART_EASY.slice()),
-      { explanation: `${expl}\n\nSo the answer is **${ans}**.`, hints: SMART_HINTS, params: { kind: "smartEasy", t, n, g } });
+      { explanation: `${expl}\n4. So the criterion it clearly fails is **${ans}**.`, hints: SMART_HINTS, params: { kind: "smartEasy", t, n, g } });
   }
   // Hard: target value, achievability and whether it was met.
   const R = rng.int(20, 900) * 100;
@@ -482,9 +491,10 @@ function genObjectives(diff, rng) {
       { id: "met", label: "Met", ask: "Was the objective met?", answerType: "choice", answer: met ? "Yes" : "No", choices: ["Yes", "No"], hint: "Compare the figure reached with the target." },
     ],
     explanation:
-      `- Target = ${show(R)} × ${fmt((100 + n) / 100)} = **${show(target)}**\n` +
-      `- Achievable: double ${g}% is ${2 * g}%, and ${n}% is ${ok ? "within" : "more than"} that, so **${ok ? "yes" : "no"}**.\n` +
-      `- Met: ${show(X)} is ${met ? "above" : "below"} the target, so **${met ? "yes" : "no"}**.`,
+      `1. Target = ${show(R)} × (1 + ${n} ÷ 100) = ${show(R)} × ${fmt((100 + n) / 100)} = **${show(target)}**.\n` +
+      `2. Double last year's growth: 2 × ${g}% = ${2 * g}%.\n` +
+      `3. Achievable: ${n}% is ${ok ? "within" : "more than"} ${2 * g}%, so **${ok ? "yes" : "no"}**.\n` +
+      `4. Met: ${show(X)} is ${met ? "above" : "below"} the target ${show(target)}, so **${met ? "yes" : "no"}**.`,
     hints: ["A measurable, time-bound objective lets you work out exactly what counts as success and check it at the deadline."],
     given: [{ label: "_now", value: R }, { label: "_pct", value: n }],
     params: { kind: "smartHard", R, n, g, X },
@@ -521,7 +531,7 @@ function genSwot(diff, rng) {
     return f;
   });
   const why = (c) => `${c === "Strength" || c === "Weakness" ? "internal (inside the firm)" : "external (outside its control)"} and ${c === "Strength" || c === "Opportunity" ? "helpful" : "harmful"}`;
-  const explanation = facs.map((f, i) => `- ${cap(f)}: ${why(cats[i])}, so ${cats[i] === "Opportunity" ? "an" : "a"} **${cats[i]}**.`).join("\n");
+  const explanation = facs.map((f, i) => `${i + 1}. ${cap(f)}: ${why(cats[i])}, so ${cats[i] === "Opportunity" ? "an" : "a"} **${cats[i]}**.`).join("\n");
   if (diff === "easy") {
     return plain(`${firm} is writing a SWOT analysis. Where does this factor belong? **${cap(facs[0])}**`, cats[0], rng.shuffle(SWOT.slice()),
       { explanation, hints: SWOT_HINTS, params: { kind: "swot", facs } });
@@ -531,7 +541,8 @@ function genSwot(diff, rng) {
     const c = cats[0];
     const opts = rng.shuffle(SWOT.map((k) => (k === c ? facs[0] : rng.pick(SWOT_BANK[k]))));
     return plain(`${firm} is writing a SWOT analysis. Which of these factors is ${c === "Opportunity" ? "an" : "a"} **${c}**?`, cap(facs[0]), opts.map(cap),
-      { explanation: `${opts.map((f) => `- ${cap(f)}: **${groupOf(SWOT_BANK, f)}**.`).join("\n")}\n\nSo the ${c.toLowerCase()} is **${facs[0]}**: ${why(c)}.`,
+      { explanation: `${opts.map((f, i) => `${i + 1}. ${cap(f)}: **${groupOf(SWOT_BANK, f)}**.`).join("\n")}\n5. So the ${c.toLowerCase()} is **${facs[0]}**: ${why(c)}.`,
+        choiceWhy: Object.fromEntries(opts.filter((f) => f !== facs[0]).map((f) => [cap(f), `This is ${groupOf(SWOT_BANK, f) === "Opportunity" ? "an" : "a"} ${groupOf(SWOT_BANK, f).toLowerCase()}, not ${c === "Opportunity" ? "an" : "a"} ${c.toLowerCase()}.`])),
         hints: SWOT_HINTS, params: { kind: "swotPick", cat: c, opts: opts.map(cap) } });
   }
   return segQ(rng, diff, `${firm} is writing a SWOT analysis. Where does each factor belong?\n\n1. ${cap(facs[0])}\n2. ${cap(facs[1])}\n3. ${cap(facs[2])}`,
@@ -610,7 +621,7 @@ function genPestle(diff, rng) {
       `${c.f}.\n\n- **Firm 1** is ${f1}.\n- **Firm 2** is ${f2}.\n\nWhich PESTLE factor is this, and in each firm's SWOT analysis is it a strength, weakness, opportunity or threat?`,
       ["PESTLE factor", "For Firm 1", "For Firm 2"], ans, [PESTLE, OT, OT], prefer, null,
       {
-        explanation: `- PESTLE: ${PESTLE_WHY[c.cat]} So it is **${c.cat}**.\n- It is outside both firms' control, so in SWOT it can only be an opportunity or a threat, never a strength or weakness.\n- It helps ${order ? f1 : f2}, so it is an **opportunity** for Firm ${order ? 1 : 2}, and harms ${order ? f2 : f1}, so it is a **threat** for Firm ${order ? 2 : 1}.`,
+        explanation: `1. PESTLE column: ${PESTLE_WHY[c.cat]} So it is **${c.cat}**.\n2. It is outside both firms' control, so in SWOT it can only be an opportunity or a threat, never a strength or weakness.\n3. It helps ${order ? f1 : f2}, so it is an **opportunity** for Firm ${order ? 1 : 2}.\n4. It harms ${order ? f2 : f1}, so it is a **threat** for Firm ${order ? 2 : 1}.\n5. A row that gives both firms the same result, or a strength or weakness, fails.`,
         hints: [PESTLE_HINTS[0], "A PESTLE factor is external, so in a SWOT it becomes an opportunity or a threat. Which one depends on whether it helps or harms that particular firm."],
         params: { kind: "pestleExpert", f: c.f, f1, f2 },
         plaus: ([, a, b]) => (a === "Opportunity" && b === "Threat") || (a === "Threat" && b === "Opportunity"), // an external change helps one firm and harms the other
@@ -619,7 +630,7 @@ function genPestle(diff, rng) {
   const n = diff === "easy" ? 1 : diff === "medium" ? 2 : 3;
   const cats = rng.shuffle(PESTLE.slice()).slice(0, n);
   const facs = cats.map((c) => rng.pick(diff === "hard" ? PESTLE_AMBIG_ALL[c] : PESTLE_BANK[c]));
-  const explanation = facs.map((f, i) => `- ${cap(f)}: **${cats[i]}**. ${tieOf(f) ? `Tie-break: ${PESTLE_TIES[tieOf(f) - 1]}` : PESTLE_WHY[cats[i]]}`).join("\n");
+  const explanation = facs.map((f, i) => `${i + 1}. ${cap(f)}: **${cats[i]}**. ${tieOf(f) ? `Tie-break: ${PESTLE_TIES[tieOf(f) - 1]}` : PESTLE_WHY[cats[i]]}`).join("\n");
   if (diff === "easy") {
     return plain(`${firm} is carrying out a PESTLE analysis. Which category does this factor belong to? **${cap(facs[0])}**`, cats[0], plainChoices(rng, cats[0], PESTLE),
       { explanation, hints: PESTLE_HINTS, params: { kind: "pestle", facs } });

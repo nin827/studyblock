@@ -75,7 +75,13 @@ function segChoice(cols, correct, candidates, rng, diff, extra = [], plaus = nul
   const add = (i, v) => { if (!shown[i].has(v)) { shown[i].add(v); extraSegs.push([cols[i], v]); } };
   for (const c of candidates) c.forEach((v, i) => add(i, v));
   for (const [col, v] of extra) add(cols.indexOf(col), v);
-  return { answerType: "choice", choiceCols: cols, choices: rng.shuffle([correct, ...wrong]), answer: correct, extraSegs: extraSegs.slice(0, 14) };
+  // choiceWhy: for each wrong row, the columns where it departs from the right row.
+  const choiceWhy = {};
+  for (const w of wrong) {
+    const bits = cols.map((c, i) => (w[i] !== correct[i] ? `${c}: "${w[i]}" is not right here (it is "${correct[i]}")` : null)).filter(Boolean);
+    choiceWhy[w.join(" | ")] = `${bits.join("; ")}.`.slice(0, 200);
+  }
+  return { answerType: "choice", choiceCols: cols, choices: rng.shuffle([correct, ...wrong]), answer: correct, extraSegs: extraSegs.slice(0, 14), choiceWhy };
 }
 
 function plainChoice(correct, candidates, rng, max = 4) {
@@ -181,7 +187,7 @@ function genSources(diff, rng) {
     return {
       prompt: `${firm} is considering **${s.n.toLowerCase()}** as a source of finance. Classify it${diff === "medium" ? ", and say whether the owners give up any ownership" : ""}.`,
       ...segChoice(cols, correct, cands, rng, diff),
-      explanation: `${s.n}: **${s.io.toLowerCase()}**, **${s.term.toLowerCase()}**${diff === "medium" ? `, and the owners **${s.own ? "give up some ownership" : "keep full ownership"}**` : ""}.`,
+      explanation: `1. Source column: ${s.n.toLowerCase()} is **${s.io.toLowerCase()}** finance (${s.io === "Internal" ? "from inside the business" : "from outside the business"}).\n2. Term column: it is **${s.term.toLowerCase()}**.${diff === "medium" ? `\n3. Ownership column: the owners **${s.own ? "give up some ownership" : "keep full ownership"}**.\n4. A row fails if any one column is wrong, even when the others fit.` : "\n3. A row fails if either column is wrong, even when the other fits."}`,
       hints: diff === "easy" ? SRC_HINTS : [...SRC_HINTS, "Only selling shares (or a stake to an investor) gives away ownership; lenders and suppliers do not become owners."],
       params: { diff, kind: diff === "easy" ? "src2" : "src3", src: s.n },
     };
@@ -202,7 +208,7 @@ function genSources(diff, rng) {
   return {
     prompt: `${firm}, a private limited company, needs ${what}. It has **${money(spare)}** of retained profit available. Its gearing is **${gearing}%** (above 50% counts as high). The owners ${open ? "are happy to bring in new shareholders" : "want to keep full control of the company"}.\n\nUse this order: a need lasting weeks → overdraft; else enough retained profit → retained profit; else high gearing with owners open to new shareholders → share issue; else → long-term bank loan. Which source, and why?`,
     ...segChoice(["Best source", "Main reason"], SUIT[c], cands, rng, diff),
-    explanation: `${c === "short" ? `The need lasts only ${weeks} weeks, so an **overdraft** fits.` : c === "retained" ? `It is long term, and ${money(spare)} of retained profit covers ${money(need)}: use **retained profit** (no interest, no new owners).` : c === "shares" ? `Long term, retained profit (${money(spare)}) is not enough, gearing is high at ${gearing}%, and the owners accept new shareholders: a **share issue**.` : `Long term, retained profit (${money(spare)}) is not enough, and gearing is only ${gearing}%, so the firm can borrow and the owners keep control: a **long-term bank loan**.`}`,
+    explanation: `1. Rule 1: does the need last only weeks? ${c === "short" ? `Yes, ${weeks} weeks, so use an **overdraft**.` : "No, it is long term, so go on."}${c === "short" ? "" : `\n2. Rule 2: is retained profit enough? ${money(spare)} against ${money(need)} is ${c === "retained" ? `enough, so use **retained profit** (no interest, no new owners).` : "not enough, so go on."}`}${c === "shares" || c === "loan" ? `\n3. Rule 3: is gearing high (above 50%) and are the owners open to new shareholders? Gearing is ${gearing}% and the owners ${open ? "are open" : "want full control"}${c === "shares" ? ", so a **share issue**." : ", so no."}` : ""}${c === "loan" ? "\n4. Otherwise: a **long-term bank loan**, so the owners keep control." : ""}${c === "short" || c === "retained" ? `\n${c === "short" ? 2 : 3}. The later rules are never reached: stop at the first that applies.` : ""}`,
     hints: ["Go through the stated order one step at a time and stop at the first rule that applies.", "Compare the retained profit with the amount needed."],
     params: { diff, kind: "suit", need, weeks, spare, gearing, open, isShort: c === "short" },
   };
@@ -225,7 +231,7 @@ function genRisk(diff, rng) {
     return {
       prompt: `${person} is choosing between **${pair[0].toLowerCase()}** and **${pair[1].toLowerCase()}**. Using the **risk–return trade-off**, which is usually riskier, and which usually offers the higher expected return?`,
       ...segChoice(["Riskier", "Higher expected return"], [LADDER[j], LADDER[j]], cands, rng, diff),
-      explanation: `**${LADDER[j]}** carries more risk, and investors expect a **higher return** to compensate for it.`,
+      explanation: `1. Rank the two on the risk ladder: savings account, government bonds, company bonds, large-company shares, start-up shares.\n2. **${LADDER[j]}** sits higher, so it is the riskier one.\n3. Investors expect a **higher return** for taking more risk, so the same investment has the higher expected return.\n4. Rows that split the two columns fail: risk and expected return go together.`,
       hints: RISK_HINTS,
       params: { diff, kind: "ladder", i, j },
     };
@@ -241,7 +247,7 @@ function genRisk(diff, rng) {
     return {
       prompt: `${person} compares two funds. A good year and a bad year are equally likely.\n\n- **Fund A**: good year ${gA}%, bad year ${bA}%\n- **Fund B**: good year ${gB}%, bad year ${bB}%\n\nFind each fund's average (expected) return, and which fund is riskier (the wider range between good and bad years).`,
       ...segChoice(["Fund A average", "Fund B average", "Riskier fund"], [pctTxt(avgA), pctTxt(avgB), risky], cands, rng, diff),
-      explanation: `- Fund A: (${gA} + ${bA}) ÷ 2 = **${pctTxt(avgA)}**, range ${gA - bA} points\n- Fund B: (${gB} + ${bB}) ÷ 2 = **${pctTxt(avgB)}**, range ${gB - bB} points\n- The wider range is **${risky}**, so it is riskier.`,
+      explanation: `1. Fund A average: (${gA} + ${bA}) ÷ 2 = **${pctTxt(avgA)}**.\n2. Fund B average: (${gB} + ${bB}) ÷ 2 = **${pctTxt(avgB)}**.\n3. Fund A range: ${gA} − ${bA} = ${gA - bA} points.\n4. Fund B range: ${gB} − ${bB} = ${gB - bB} points.\n5. The wider range is **${risky}**, so it is riskier. (Adding the two returns, or using the good year alone, gives the tempting wrong averages.)`,
       hints: ["With two equally likely outcomes, the expected return is their average.", "Risk here is the spread: good-year return minus bad-year return."],
       given: [{ label: "_goodA", value: gA }, { label: "_badA", value: bA }, { label: "_goodB", value: gB }, { label: "_badB", value: bB }],
       params: { diff, kind: "avg", gA, bA, gB, bB },
@@ -261,7 +267,7 @@ function genRisk(diff, rng) {
     return {
       prompt: `${person} compares two funds. There is ${art(p)} **${p}%** chance of a good year and ${art(100 - p)} **${100 - p}%** chance of a bad year.\n\n- **Fund A**: good year ${gA}%, bad year ${bA}%\n- **Fund B**: good year ${gB}%, bad year ${bB}%\n\nFind each fund's expected return (1 decimal place). A cautious investor picks the fund with the better **worst case**: which is that?`,
       ...segChoice(["Fund A expected", "Fund B expected", "Cautious choice"], want, cands, rng, diff),
-      explanation: `- Fund A: ${p}% × ${gA} + ${100 - p}% × ${bA} = **${pctTxt(eA)}**\n- Fund B: ${p}% × ${gB} + ${100 - p}% × ${bB} = **${pctTxt(eB)}**\n- Worst cases: A ${bA}%, B ${bB}%, so the cautious choice is **${cautious}**.`,
+      explanation: `1. Fund A: ${p}% × ${gA} + ${100 - p}% × ${bA} = **${pctTxt(eA)}**.\n2. Fund B: ${p}% × ${gB} + ${100 - p}% × ${bB} = **${pctTxt(eB)}**.\n3. Worst cases are the bad years: A ${bA}%, B ${bB}%.\n4. The better worst case is ${cautious}, so the cautious choice is **${cautious}**. (A plain average ignores the ${p}% / ${100 - p}% chances.)`,
       hints: ["Expected return = probability × good-year return + probability × bad-year return.", "The worst case is simply the bad-year return."],
       given: [{ label: "_p", value: p / 100 }, { label: "_goodA", value: gA }, { label: "_badA", value: bA }, { label: "_goodB", value: gB }, { label: "_badB", value: bB }],
       params: { diff, kind: "expected", p, gA, bA, gB, bB },
@@ -281,7 +287,7 @@ function genRisk(diff, rng) {
       { id: "worst", label: "Bad year", ask: "Portfolio return in a bad year, in % (1 decimal place)?", answerType: "number", answer: r1(badP), tolerance: 0.05, hint: "Weight each fund's bad-year return by the share of savings in it." },
       { id: "ok", label: "Acceptable", ask: `Is the bad-year return at least ${floor}%?`, answerType: "choice", answer: badP >= floor ? "Yes" : "No", choices: ["Yes", "No"], hint: "Compare your bad-year figure with the limit." },
     ],
-    explanation: `- Good year: ${w}% × ${gA} + ${100 - w}% × ${gB} = ${r2(goodP)}%\n- Bad year: ${w}% × ${bA} + ${100 - w}% × ${bB} = **${r1(badP)}%**\n- Expected: ${p}% × ${r2(goodP)} + ${100 - p}% × ${r2(badP)} = **${r1(eP)}%**\n- ${r1(badP)}% is ${badP >= floor ? "at least" : "below"} ${floor}%: **${badP >= floor ? "Yes" : "No"}**. Spreading money across funds narrows the range of outcomes.`,
+    explanation: `1. Good year: ${w}% × ${gA} + ${100 - w}% × ${gB} = ${r2(goodP)}%.\n2. Bad year: ${w}% × ${bA} + ${100 - w}% × ${bB} = **${r1(badP)}%**.\n3. Expected: ${p}% × ${r2(goodP)} + ${100 - p}% × ${r2(badP)} = **${r1(eP)}%**.\n4. ${r1(badP)}% is ${badP >= floor ? "at least" : "below"} ${floor}%: **${badP >= floor ? "Yes" : "No"}**. Spreading money across funds narrows the range of outcomes.`,
     given: [{ label: "_w", value: w / 100 }, { label: "_p", value: p / 100 }, { label: "_goodA", value: gA }, { label: "_badA", value: bA }, { label: "_goodB", value: gB }, { label: "_badB", value: bB }],
     params: { diff, kind: "portfolio", p, w, gA, bA, gB, bB, floor },
   };
@@ -329,7 +335,7 @@ function genRatios(diff, rng) {
     return {
       prompt: `${firm}'s **${r.n.toLowerCase()}** changed from **${fmtR(r, v1)}** last year to **${fmtR(r, v2)}** this year. Is this better or worse, and what does it mean?`,
       ...segChoice(["Verdict", "Meaning"], [better ? "Better" : "Worse", better ? r.good : r.bad], cands, rng, diff),
-      explanation: `The ratio ${v2 > v1 ? "rose" : "fell"}. For ${r.n.toLowerCase()}, ${r.up ? "higher" : "lower"} is better, so this is **${better ? "better" : "worse"}**: ${(better ? r.good : r.bad).toLowerCase()}.`,
+      explanation: `1. Compare the two years: ${fmtR(r, v1)} → ${fmtR(r, v2)}, so the ratio ${v2 > v1 ? "rose" : "fell"}.\n2. For ${r.n.toLowerCase()}, ${r.up ? "higher" : "lower"} is better.\n3. Verdict column: **${better ? "better" : "worse"}**.\n4. Meaning column: ${(better ? r.good : r.bad).toLowerCase()}.\n5. A row whose meaning contradicts its verdict fails.`,
       hints: RATIO_HINTS,
       params: { diff, kind: "ratio", ri, v1, v2 },
     };
@@ -367,7 +373,7 @@ function genRatios(diff, rng) {
     return {
       prompt: `Last year ${firm}'s **${r.n.toLowerCase()}** was **${fmtR(r, v1)}**. This year: ${figs}. Work out this year's ${r.n.toLowerCase()} (${r.fmt === "pct" ? "1 decimal place" : r.fmt === "x" ? "2 decimal places" : "whole days"}) and interpret the change.`,
       ...segChoice(["This year", "Verdict", "Meaning"], [shown, better ? "Better" : "Worse", better ? r.good : r.bad], cands, rng, diff),
-      explanation: `- ${r.n}: ${formula} = **${shown}**\n- Last year ${fmtR(r, v1)}: it ${v2 > v1 ? "rose" : "fell"}, and ${r.up ? "higher" : "lower"} is better, so **${better ? "better" : "worse"}**: ${(better ? r.good : r.bad).toLowerCase()}.`,
+      explanation: `1. This year's ${r.n.toLowerCase()}: ${formula} = **${shown}** (the other values come from the fraction upside down or the wrong figures).\n2. Compare with last year's ${fmtR(r, v1)}: it ${v2 > v1 ? "rose" : "fell"}.\n3. ${r.up ? "Higher" : "Lower"} is better for this ratio, so the verdict is **${better ? "better" : "worse"}**.\n4. Meaning: ${(better ? r.good : r.bad).toLowerCase()}.`,
       hints: [`${r.n} = ${k === "gpm" ? "gross profit ÷ revenue × 100" : k === "cur" ? "current assets ÷ current liabilities" : k === "gear" ? "non-current liabilities ÷ capital employed × 100" : k === "recv" ? "trade receivables ÷ credit sales × 365" : "operating profit ÷ capital employed × 100"}.`, ...RATIO_HINTS],
       params: { diff, kind: "ratiocalc", k, figs, v1, ri },
     };
@@ -391,7 +397,7 @@ function genRatios(diff, rng) {
         { id: "acid", label: "Acid test", ask: "This year's acid test ratio (2 decimal places)?", answerType: "number", answer: r2(acid), tolerance: 0.005, hint: "Acid test = (current assets − inventory) ÷ current liabilities." },
         { id: "view", label: "Change", ask: "How has its ability to pay changed?", answerType: "choice", answer: view, choices: rng.shuffle(VIEWS.slice()), hint: "Compare each ratio with last year's: for liquidity ratios below 2, higher is better." },
       ],
-      explanation: `- Current ratio = ${money(CA)} ÷ ${money(CL)} = **${cur.toFixed(2)}:1** (last year ${cur1.toFixed(2)}:1, so ${dc ? "up" : "down"})\n- Acid test = (${money(CA)} − ${money(inv)}) ÷ ${money(CL)} = **${acid.toFixed(2)}:1** (last year ${acid1.toFixed(2)}:1, so ${da ? "up" : "down"})\n- So: **${view.toLowerCase()}**.`,
+      explanation: `1. Current ratio = ${money(CA)} ÷ ${money(CL)} = **${cur.toFixed(2)}:1**.\n2. Acid test = (${money(CA)} − ${money(inv)}) ÷ ${money(CL)} = **${acid.toFixed(2)}:1**.\n3. Current ratio against last year's ${cur1.toFixed(2)}:1: ${dc ? "up" : "down"}.\n4. Acid test against last year's ${acid1.toFixed(2)}:1: ${da ? "up" : "down"}.\n5. For liquidity ratios below 2, higher is better, so: **${view.toLowerCase()}**.`,
       hints: ["The acid test leaves inventory out of current assets, because stock cannot be turned into cash quickly.", "Compare each ratio with last year's, and say what that means for the firm's ability to pay."],
       given: [{ label: "_ca", value: CA }, { label: "_inv", value: inv }, { label: "_cl", value: CL }],
       params: { diff, kind: "liquidity", CA, inv, CL, cur1, acid1 },
@@ -413,7 +419,7 @@ function genRatios(diff, rng) {
     return {
       prompt: `${firm}'s **gross profit margin** went from **${gp1}%** to **${gp2}%**, and its **net profit margin** from **${np1}%** to **${np2}%**. Judge each margin, and give the most likely cause.`,
       ...segChoice(["Gross margin", "Net margin", "Likely cause"], [gv, nv, CAUSES[c]], cands, rng, diff),
-      explanation: `Gross margin: **${gv.toLowerCase()}**. Net margin: **${nv.toLowerCase()}**. ${c < 2 ? `The gross margin did not move, so the change happened **below gross profit**: overheads (expenses) ${c === 0 ? "rose" : "fell"} relative to sales.` : `Both margins moved by the same ${d} points, so the change happened **in gross profit**: ${c === 2 ? "cost of sales rose or prices were cut" : "supplies got cheaper or prices went up"}.`}`,
+      explanation: `1. Gross margin: ${gp1}% → ${gp2}%, so **${gv.toLowerCase()}**.\n2. Net margin: ${np1}% → ${np2}%, so **${nv.toLowerCase()}**.\n3. ${c < 2 ? `The gross margin did not move, so the change happened **below gross profit**: overheads (expenses) ${c === 0 ? "rose" : "fell"} relative to sales.` : `Both margins moved by the same ${d} points, so the change happened **in gross profit**: ${c === 2 ? "cost of sales rose or prices were cut" : "supplies got cheaper or prices went up"}.`}\n4. Rows that blame overheads when gross margin moved (or the reverse) fail the cause column.`,
       hints: ["Gross profit = revenue − cost of sales. Net profit = gross profit − overheads (expenses).", "If only the net margin moves, look at overheads. If both move by the same amount, look at cost of sales or prices."],
       params: { diff, kind: "margins", gp1, gp2, np1, np2 },
     };
@@ -429,7 +435,7 @@ function genRatios(diff, rng) {
       { id: "npm", label: "Net margin", ask: "This year's net profit margin, in % (1 decimal place)?", answerType: "number", answer: r1(np2), tolerance: 0.05, hint: "Net profit = gross profit − overheads; divide by revenue × 100." },
       { id: "cause", label: "Cause", ask: "What is the most likely cause of the change?", answerType: "choice", answer: CAUSES[c], choices: CAUSES.slice(), hint: "Did the gross margin move? If not, the change is in the overheads." },
     ],
-    explanation: `- Gross profit: ${money(rev)} − ${money(rev - gpAmt)} = ${money(gpAmt)}; margin **${gp2}%** (was ${gp1}%)\n- Net profit: ${money(gpAmt)} − ${money(gpAmt - npAmt)} = ${money(npAmt)}; margin **${np2}%** (was ${np1}%)\n- Cause: **${CAUSES[c].toLowerCase()}**.`,
+    explanation: `1. Gross profit: ${money(rev)} − ${money(rev - gpAmt)} = ${money(gpAmt)}.\n2. Gross margin: ${money(gpAmt)} ÷ ${money(rev)} × 100 = **${gp2}%** (was ${gp1}%).\n3. Net profit: ${money(gpAmt)} − ${money(gpAmt - npAmt)} = ${money(npAmt)}.\n4. Net margin: ${money(npAmt)} ÷ ${money(rev)} × 100 = **${np2}%** (was ${np1}%).\n5. Cause: **${CAUSES[c].toLowerCase()}**.`,
     given: [{ label: "_revenue", value: rev }, { label: "_cos", value: rev - gpAmt }, { label: "_overheads", value: gpAmt - npAmt }],
     params: { diff, kind: "marginsx", gp1, np1, rev, cos: rev - gpAmt, oh: gpAmt - npAmt },
   };
@@ -488,7 +494,7 @@ function genAppraisal(diff, rng) {
     return {
       prompt: `${firm} uses an investment appraisal method that ${M_DESC[m][di]}. Which method is it, and does it allow for the **time value of money**?`,
       ...segChoice(["Method", "Time value of money"], [m, TVM[m]], cands, rng, diff),
-      explanation: `This is **${m}**, which ${TVM[m] === "Yes" ? "**does** allow for the time value of money (it discounts future cash)" : "does **not** allow for the time value of money"}.`,
+      explanation: `1. Method column: the description (${M_DESC[m][di]}) is **${m}**.\n2. Time value column: ${m} ${TVM[m] === "Yes" ? "**does** allow for the time value of money (it discounts future cash)" : "does **not** allow for the time value of money"}.\n3. Only NPV (of these three) discounts, so a row pairing ${TVM[m] === "Yes" ? "NPV with No" : "Payback or ARR with Yes"} fails.`,
       hints: APP_HINTS,
       params: { diff, kind: "method", m, di },
     };
@@ -501,7 +507,7 @@ function genAppraisal(diff, rng) {
     return {
       prompt: `${firm} is choosing how to appraise a new project. ${PRIORITY[m][pi]} Which appraisal method suits this best, with its main strength and weakness?`,
       ...segChoice(["Method", "Strength", "Weakness"], [m, STRENGTH[m], WEAKNESS[m]], cands, rng, diff),
-      explanation: `**${m}** fits. Strength: ${STRENGTH[m].toLowerCase()}. Weakness: ${WEAKNESS[m].toLowerCase()}.`,
+      explanation: `1. Method column: the priority in the scenario points to **${m}**.\n2. Strength column: ${STRENGTH[m].toLowerCase()}.\n3. Weakness column: ${WEAKNESS[m].toLowerCase()}.\n4. A row that names the right method but another method's strength or weakness fails.`,
       hints: APP_HINTS,
       params: { diff, kind: "priority", m, pi },
     };
@@ -524,7 +530,7 @@ function genAppraisal(diff, rng) {
     return {
       prompt: `${firm} is appraising a machine costing **${money(I)}**. Net cash inflows (years 1–5): ${flows.map(money).join(", ")}, received evenly through each year. Discount factors at ${rate}%: ${df.join(", ")}.\n\nThe firm accepts a project only if the **payback** is within **${target} years** and the **NPV** is positive. Find the payback, the NPV (nearest $) and the decision.`,
       ...segChoice(["Payback", "NPV", "Decision"], [pbTxt(pb), signed(npv), accept ? "Accept" : "Reject"], cands, rng, diff),
-      explanation: `- Payback: cumulative inflows reach ${money(I)} after **${pbTxt(pb)}**\n- NPV: ${flows.map((f, i) => `${f} × ${df[i]}`).join(" + ")} − ${I} = **${signed(npv)}**\n- ${pb <= target * 12 ? "Payback is within" : "Payback is outside"} ${target} years and the NPV is ${npv > 0 ? "positive" : "negative"}: **${accept ? "Accept" : "Reject"}**`,
+      explanation: `1. Payback: add the inflows year by year until they reach ${money(I)}; for the part year, months = amount still needed ÷ that year's inflow × 12. Payback = **${pbTxt(pb)}**.\n2. Discount each inflow: ${flows.map((f, i) => `${f} × ${df[i]}`).join(" + ")}.\n3. NPV = that total − ${I} = **${signed(npv)}**.\n4. Payback is ${pb <= target * 12 ? "within" : "outside"} ${target} years.\n5. The NPV is ${npv > 0 ? "positive" : "negative"}, and both tests must pass: **${accept ? "Accept" : "Reject"}**.`,
       hints: ["Payback: add the inflows year by year until they cover the cost; for part of a year, months = amount still needed ÷ that year's inflow × 12.", "NPV: multiply each year's inflow by its discount factor, add them up, then subtract the cost."],
       given: [{ label: "_cost", value: I }, ...flows.map((f, i) => ({ label: `_y${i + 1}`, value: f }))],
       params: { diff, kind: "appraise", I, flows, rate, target },
@@ -544,7 +550,7 @@ function genAppraisal(diff, rng) {
       { id: "npvb", label: "NPV of B", ask: "What is Project B's NPV, to the nearest $?", answerType: "number", answer: nB, tolerance: 0.5, hint: "Multiply each of B's inflows by the discount factor for that year, add them, and subtract the cost." },
       { id: "choose", label: "Decision", ask: "Which project adds the most value for the owners?", answerType: "choice", answer: "Project B", choices: ["Project A", "Project B"], hint: "Compare the NPVs: the higher NPV adds more value in today's money." },
     ],
-    explanation: `- Payback: A **${pbTxt(pbA)}**, B ${pbTxt(pbB)}, so payback prefers **Project A**\n- NPV of A: ${signed(nA)}; NPV of B: ${B.flows.map((f, i) => `${f} × ${df[i]}`).join(" + ")} − ${B.I} = **${signed(nB)}**\n- NPV allows for the time value of money and all cash flows, so **Project B** adds the most value.`,
+    explanation: `1. Payback: A repays in ${pbTxt(pbA)}, B in ${pbTxt(pbB)}; the shorter is **Project A**.\n2. NPV of B: ${B.flows.map((f, i) => `${f} × ${df[i]}`).join(" + ")}.\n3. Subtract the cost: that total − ${B.I} = **${signed(nB)}**.\n4. NPV of A is ${signed(nA)}, so B's NPV is higher.\n5. NPV allows for the time value of money and all cash flows, so **Project B** adds the most value.`,
     given: [{ label: "_cost", value: A.I }],
     params: { diff, kind: "rank", I: A.I, a: A.flows, b: B.flows, rate },
   };

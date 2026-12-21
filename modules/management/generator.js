@@ -78,7 +78,13 @@ function segChoice(cols, correct, candidates, rng, diff, extra = [], plaus = nul
   const add = (i, v) => { if (!shown[i].has(v)) { shown[i].add(v); extraSegs.push([cols[i], v]); } };
   for (const c of candidates) c.forEach((v, i) => add(i, v));
   for (const [col, v] of extra) add(cols.indexOf(col), v);
-  return { answerType: "choice", choiceCols: cols, choices: rng.shuffle([correct, ...wrong]), answer: correct, extraSegs: extraSegs.slice(0, 14) };
+  // choiceWhy: for each wrong row, the columns where it departs from the right row.
+  const choiceWhy = {};
+  for (const w of wrong) {
+    const bits = cols.map((c, i) => (w[i] !== correct[i] ? `${c}: "${w[i]}" is not right here (it is "${correct[i]}")` : null)).filter(Boolean);
+    choiceWhy[w.join(" | ")] = `${bits.join("; ")}.`.slice(0, 200);
+  }
+  return { answerType: "choice", choiceCols: cols, choices: rng.shuffle([correct, ...wrong]), answer: correct, extraSegs: extraSegs.slice(0, 14), choiceWhy };
 }
 
 function plainChoice(correct, candidates, rng, max = 4) {
@@ -192,7 +198,7 @@ function genMotivation(diff, rng) {
       return {
         prompt: `${firm} offers ${name} ${it.text}. Using **Maslow's hierarchy of needs**, which level of need does this mainly meet?`,
         ...c,
-        explanation: `${it.text[0].toUpperCase()}${it.text.slice(1)} meets ${an(MASLOW[it.m])} **${MASLOW[it.m].toLowerCase()}** need (level ${it.m + 1} of 5).`,
+        explanation: `1. Ask which need the scheme satisfies: ${it.text}.\n2. Maslow's levels, bottom to top: ${MASLOW.join(" → ")}.\n3. This meets ${an(MASLOW[it.m])} **${MASLOW[it.m].toLowerCase()}** need (level ${it.m + 1} of 5), not the neighbouring levels.`,
         hints: motHints.maslow,
         params: { diff, kind: "maslow", item: it.id },
       };
@@ -203,7 +209,7 @@ function genMotivation(diff, rng) {
       answerType: "choice",
       choices: HERZ.slice(),
       answer: HERZ[it.h],
-      explanation: `It is a **${HERZ[it.h].toLowerCase()}**: ${it.h === 0 ? "it is about the conditions around the job, so lacking it causes dissatisfaction" : "it comes from the work itself, so it can actively motivate"}.`,
+      explanation: `1. Ask whether it is about the job's surroundings (hygiene) or the work itself (motivator).\n2. ${it.h === 0 ? "It is about the conditions around the job, so lacking it causes dissatisfaction but having it does not motivate" : "It comes from the work itself, so it can actively motivate"}.\n3. So it is a **${HERZ[it.h].toLowerCase()}**.`,
       hints: motHints.herz,
       params: { diff, kind: "herz", item: it.id },
     };
@@ -215,7 +221,7 @@ function genMotivation(diff, rng) {
       return {
         prompt: `${fill(u[0], { n: name })} Using **Maslow's hierarchy of needs**, which level of need is mainly unmet at ${firm}?`,
         ...c,
-        explanation: `The description points to ${an(MASLOW[u[1]])} **${MASLOW[u[1]].toLowerCase()}** need (level ${u[1] + 1} of 5).`,
+        explanation: `1. Ask what is missing for this person: the unmet need is the lowest level not yet satisfied in the description.\n2. Maslow's levels, bottom to top: ${MASLOW.join(" → ")}.\n3. The description points to ${an(MASLOW[u[1]])} **${MASLOW[u[1]].toLowerCase()}** need (level ${u[1] + 1} of 5).`,
         hints: [motHints.maslow[0], "Ask what is missing for this person, not what they have: food and rest, security, belonging, recognition or growth."],
         params: { diff, kind: "unmet", text: u[0] },
       };
@@ -230,7 +236,7 @@ function genMotivation(diff, rng) {
     return {
       prompt: `${name} works at ${firm}. ${ask}`,
       ...c,
-      explanation: `Maslow's levels, bottom to top: ${MASLOW.join(" → ")}. ${up ? `The level after ${MASLOW[met].toLowerCase()} is **${MASLOW[lvl].toLowerCase()}**.` : `The level below ${MASLOW[met + 1].toLowerCase()} is **${MASLOW[lvl].toLowerCase()}**.`}`,
+      explanation: `1. Maslow's levels, bottom to top: ${MASLOW.join(" → ")}.\n2. Find ${MASLOW[up ? met : met + 1].toLowerCase()} (level ${(up ? met : met + 1) + 1}).\n3. ${up ? `Move one level up, because people turn to the next need once a lower one is met: **${MASLOW[lvl].toLowerCase()}**.` : `Move one level down, because the need just below must already be met: **${MASLOW[lvl].toLowerCase()}**.`}`,
       hints: ["List Maslow's five levels from the bottom: physiological, safety, social, esteem, self-actualisation.", "People move up one level at a time once the lower need is met."],
       params: { diff, kind: "maslowstep", met, up },
     };
@@ -249,7 +255,7 @@ function genMotivation(diff, rng) {
         const lvl = MASLOW.indexOf(t[0]);
         return lvl === 3 || (lvl < 3 ? t[1] === HERZ[0] : t[1] === HERZ[1]);
       }),
-      explanation: `Maslow: ${an(MASLOW[it.m])} **${MASLOW[it.m].toLowerCase()}** need. Herzberg: a **${HERZ[it.h].toLowerCase()}**.${it.id === "office" ? " Status meets esteem needs for Maslow, but Herzberg lists status as a hygiene factor." : ""}`,
+      explanation: `1. Maslow column: it meets ${an(MASLOW[it.m])} **${MASLOW[it.m].toLowerCase()}** need.\n2. Herzberg column: it is a **${HERZ[it.h].toLowerCase()}**.${it.id === "office" ? " Status meets esteem needs for Maslow, but Herzberg lists status as a hygiene factor." : ""}\n3. The right row is the one that matches both columns; a row that fits only one column fails, and so does "Neither".`,
       hints: [motHints.maslow[0], motHints.herz[0] + " " + motHints.herz[1]],
       params: { diff, kind: "both", item: it.id },
     };
@@ -263,7 +269,7 @@ function genMotivation(diff, rng) {
     answerType: "choice",
     choices: rng.shuffle(opts),
     answer,
-    explanation: `Only **${mot.text}** is a motivator. The others are hygiene factors: they remove dissatisfaction but, says Herzberg, do not motivate.`,
+    explanation: `1. Sort each option: motivators come from the work itself, hygiene factors from its surroundings.\n2. Only **${mot.text}** is a motivator.\n3. The others are hygiene factors: they remove dissatisfaction but, says Herzberg, do not motivate.`,
     hints: motHints.herz,
     params: { diff, kind: "pickmotivator", items: [mot.id, ...hyg.map((x) => x.id)] },
   };
@@ -345,7 +351,7 @@ function genLeadership(diff, rng) {
         answerType: "choice",
         choices: rng.shuffle(STYLES.slice()),
         answer: b.style,
-        explanation: `This is **${b.style.toLowerCase()}** leadership: decisions are made by ${WHO_TXT[b.style]}.`,
+        explanation: `1. Ask who makes the decision in the description.\n2. Here decisions are made by ${WHO_TXT[b.style]}.\n3. That is **${b.style.toLowerCase()}** leadership${LOOKALIKE[b.style] ? `, not ${LOOKALIKE[b.style].toLowerCase()} (the look-alike)` : ""}.`,
         hints: styleHints,
         params: { diff, kind: "style", style: b.style, idx: b.idx },
       };
@@ -358,7 +364,7 @@ function genLeadership(diff, rng) {
       answerType: "choice",
       choices: MCG.slice(),
       answer: MCG[y ? 1 : 0],
-      explanation: `This is a **${MCG[y ? 1 : 0]}** view: ${y ? "people want to work and can be trusted" : "people dislike work and must be controlled"}.`,
+      explanation: `1. Ask what the manager assumes about workers.\n2. ${y ? "People want to work and can be trusted" : "People dislike work and must be controlled"}.\n3. That is a **${MCG[y ? 1 : 0]}** view.`,
       hints: mcgHints.slice(0, 1),
       params: { diff, kind: "mcg", y, idx },
     };
@@ -379,7 +385,7 @@ function genLeadership(diff, rng) {
         // Plausible: a style that fits the view (X: controlling styles; Y: involving or hands-off styles).
         ...segChoice(["McGregor", "Likely style"], [view, style], cands, rng, diff, [], (t) =>
           (t[0] === "Theory X" ? ["Autocratic", "Paternalistic", "Bureaucratic"] : ["Democratic", "Laissez-faire", "Charismatic"]).includes(t[1])),
-        explanation: `The belief is **${view}**. ${y ? "A manager who trusts staff tends to involve them: **democratic**." : "A manager who distrusts staff tends to control them: **autocratic**."}`,
+        explanation: `1. McGregor column: the belief is **${view}** (${y ? "people want to work and can be trusted" : "people dislike work and must be controlled"}).\n2. Style column: ${y ? "a manager who trusts staff tends to involve them: **democratic**" : "a manager who distrusts staff tends to control them: **autocratic**"}.\n3. The right row matches both columns; a row pairing the view with a style that contradicts it fails.`,
         hints: mcgHints,
         params: { diff, kind: "mcgstyle", y, idx },
       };
@@ -391,7 +397,7 @@ function genLeadership(diff, rng) {
       prompt: `${name}, a manager at ${firm}, ${b.text}. Which **leadership style** is this, and who effectively makes the decisions?`,
       // Plausible: who decides fits the named style or its look-alike (autocratic/paternalistic, democratic/laissez-faire).
       ...segChoice(["Style", "Who decides"], [b.style, DECIDER[b.style]], cands, rng, diff, [], (t) => t[1] === DECIDER[t[0]] || t[1] === DECIDER[LOOKALIKE[t[0]]]),
-      explanation: `**${b.style}**: decisions are made by **${WHO_TXT[b.style]}**.`,
+      explanation: `1. Style column: the behaviour is **${b.style.toLowerCase()}**.\n2. Who decides column: **${WHO_TXT[b.style]}**.\n3. The look-alike style (${LOOKALIKE[b.style].toLowerCase()}) and its decider fail because who really decides differs.`,
       hints: styleHints,
       params: { diff, kind: "stylewho", style: b.style, idx: b.idx },
     };
@@ -406,7 +412,7 @@ function genLeadership(diff, rng) {
       // Plausible: controlling styles go with Theory X, involving or hands-off styles with Theory Y.
       ...segChoice(["Style", "McGregor"], [b.style, STYLE_VIEW[b.style]], cands, rng, diff, [["Style", "Bureaucratic"], ["Style", "Charismatic"]], (t) =>
         t[1] === (t[0] === "Autocratic" || t[0] === "Paternalistic" ? "Theory X" : "Theory Y")),
-      explanation: `The behaviour is **${b.style.toLowerCase()}**. ${b.style === "Autocratic" ? "Close control reflects **Theory X**: staff are not trusted." : "Trusting staff with decisions reflects **Theory Y**."}`,
+      explanation: `1. Style column: the behaviour is **${b.style.toLowerCase()}**.\n2. McGregor column: ${b.style === "Autocratic" ? "close control reflects **Theory X**, because staff are not trusted" : "trusting staff with decisions reflects **Theory Y**"}.\n3. A row that names the style but the other theory fails the second column.`,
       hints: [styleHints[0], mcgHints[1]],
       params: { diff, kind: "styleview", style: b.style, idx: b.idx },
     };
@@ -421,7 +427,7 @@ function genLeadership(diff, rng) {
       const ss = [t[0], LOOKALIKE[t[0]]];
       return ss.some((s) => DECIDER[s] === t[1]) && ss.some((s) => COMMS[s] === t[2]);
     }),
-    explanation: `**${b.style}** leadership: decisions are made by ${WHO_TXT[b.style]}; communication is ${COMMS[b.style].toLowerCase()}.`,
+    explanation: `1. Style column: **${b.style}**.\n2. Who decides column: ${WHO_TXT[b.style]}.\n3. Communication column: ${COMMS[b.style].toLowerCase()}.\n4. Tempting rows fail on one column: the look-alike ${LOOKALIKE[b.style].toLowerCase()} style decides or communicates differently.`,
     hints: [...styleHints, "Autocratic: orders flow down. Democratic: ideas flow both ways. Laissez-faire: the manager gives little direction. Paternalistic: orders flow down but are explained."],
     params: { diff, kind: "style3", style: b.style, idx: b.idx },
   };
@@ -449,7 +455,7 @@ function genStructure(diff, rng) {
       return {
         prompt: `At ${firm}, these people report directly to ${boss}: ${team.join(", ")}. ${deeper} reports to ${under}, not to ${boss}. What is ${boss}'s **span of control**?`,
         answerType: "number", answer: k, tolerance: 0,
-        explanation: `Count only direct reports: ${team.length} people. ${deeper} reports to ${under}, so is not counted. Span of control = **${k}**.`,
+        explanation: `1. Span of control = the number of direct reports.\n2. Count the people reporting straight to ${boss}: ${team.length}.\n3. ${deeper} reports to ${under}, so is not counted.\n4. Span of control = **${k}**.`,
         hints: STRUCT_HINTS.span,
         params: { diff, kind: "span", team, deeper },
       };
@@ -460,7 +466,7 @@ function genStructure(diff, rng) {
       return {
         prompt: `${firm} has **${L} levels of hierarchy** with one person at the top. Every manager has a **span of control of ${s}**. How many people work on the bottom level?`,
         answerType: "number", answer: ans, tolerance: 0,
-        explanation: `Each level has ${s} times as many people as the one above: ${Array.from({ length: L }, (_, i) => s ** i).join(" → ")}. The bottom level has **${ans}**.`,
+        explanation: `1. Each level has ${s} times as many people as the one above.\n2. Level sizes from the top: ${Array.from({ length: L }, (_, i) => s ** i).join(" → ")}.\n3. Bottom level (level ${L}): ${s}^${L - 1} = **${ans}** people.`,
         hints: STRUCT_HINTS.levels,
         given: [{ label: "_s", value: s }, { label: "_levels", value: L }],
         params: { diff, kind: "bottom", L, s },
@@ -476,7 +482,7 @@ function genStructure(diff, rng) {
       prompt: `${firm} has **${L1} levels** of hierarchy. A rival with the same number of staff has **${L2} levels**. Compared with the rival, ${firm}'s structure is…`,
       // Plausible: a tall structure goes with narrow spans, a flat one with wide spans.
       ...segChoice(["Structure", "Spans of control"], correct, cands, rng, diff, [], (t) => (t[0] === "Taller") === (t[1] === "Narrower")),
-      explanation: `${taller ? "More" : "Fewer"} levels means a **${taller ? "taller" : "flatter"}** structure. With the same number of staff spread over ${taller ? "more" : "fewer"} levels, each manager has ${taller ? "fewer" : "more"} direct reports, so spans are **${taller ? "narrower" : "wider"}**.`,
+      explanation: `1. Compare the levels: ${L1} against ${L2}.\n2. ${taller ? "More" : "Fewer"} levels means a **${taller ? "taller" : "flatter"}** structure.\n3. With the same staff spread over ${taller ? "more" : "fewer"} levels, each manager has ${taller ? "fewer" : "more"} direct reports, so spans are **${taller ? "narrower" : "wider"}**.`,
       hints: ["More levels for the same number of people means a taller structure.", "Tall structures have narrow spans of control; flat structures have wide spans."],
       params: { diff, kind: "tallflat", L1, L2 },
     };
@@ -490,7 +496,7 @@ function genStructure(diff, rng) {
       return {
         prompt: `${firm} has **${L} levels of hierarchy**: one chief executive at the top, and every manager has a **span of control of ${s}**. How many people work at ${firm} in total, counting every level?`,
         answerType: "number", answer: ans, tolerance: 0,
-        explanation: `People on each level: ${Array.from({ length: L }, (_, i) => s ** i).join(" + ")} = **${ans}**.`,
+        explanation: `1. Each level has ${s} times as many people as the one above.\n2. People on each level: ${Array.from({ length: L }, (_, i) => s ** i).join(", ")}.\n3. Add the levels: ${Array.from({ length: L }, (_, i) => s ** i).join(" + ")} = **${ans}**.`,
         hints: STRUCT_HINTS.levels,
         given: [{ label: "_s", value: s }, { label: "_levels", value: L }],
         params: { diff, kind: "total", L, s },
@@ -504,7 +510,7 @@ function genStructure(diff, rng) {
       return {
         prompt: `The **chain of command** at ${firm}, from top to bottom, is: ${chain.join(" → ")}. An instruction from the ${chain[i].toLowerCase()} is passed down the chain to a ${chain[j].toLowerCase()}. How many people pass it on in between (not counting the sender or the receiver)?`,
         answerType: "number", answer: j - i - 1, tolerance: 0,
-        explanation: `Between the ${chain[i].toLowerCase()} and the ${chain[j].toLowerCase()} ${j - i - 1 === 1 ? "is" : "are"}: ${chain.slice(i + 1, j).join(", ")}. That is **${j - i - 1}** ${j - i - 1 === 1 ? "person" : "people"}.`,
+        explanation: `1. Find the ${chain[i].toLowerCase()} (position ${i + 1}) and the ${chain[j].toLowerCase()} (position ${j + 1}) in the chain.\n2. Count only the roles strictly between them: ${chain.slice(i + 1, j).join(", ")}.\n3. That is ${j} − ${i} − 1 = **${j - i - 1}** ${j - i - 1 === 1 ? "person" : "people"}.`,
         hints: ["Find the sender and receiver in the chain, then count only the roles strictly between them."],
         params: { diff, kind: "chain", len, i, j },
       };
@@ -523,7 +529,7 @@ function genStructure(diff, rng) {
       // Plausible: structure and spans agree with each other (tall/narrow, flat/wide); the speed of
       // communication is where a learner may still slip.
       ...segChoice(["Structure", "Spans of control", "Communication"], correct, cands, rng, diff, [], (t) => (t[0] === "Taller") === (t[1] === "Narrower")),
-      explanation: `${L1} levels against ${L2} makes ${firm} **${correct[0].toLowerCase()}**. A span of ${sA} against ${sB} is **${correct[1].toLowerCase()}**. ${taller ? "More" : "Fewer"} layers means messages pass through ${taller ? "more" : "fewer"} people, so vertical communication is **${correct[2].toLowerCase()}**.`,
+      explanation: `1. Structure column: ${L1} levels against ${L2} makes ${firm} **${correct[0].toLowerCase()}**.\n2. Spans column: ${sA} against ${sB} is **${correct[1].toLowerCase()}**.\n3. Communication column: ${taller ? "more" : "fewer"} layers means messages pass through ${taller ? "more" : "fewer"} people, so it is **${correct[2].toLowerCase()}**.\n4. Rows that mix tall with wide spans (or flat with narrow) fail the first two columns.`,
       hints: ["Compare the number of levels first, then the spans.", "Each extra layer is another person a message has to pass through."],
       params: { diff, kind: "compare", L1, L2, sA, sB },
     };
@@ -539,7 +545,7 @@ function genStructure(diff, rng) {
           { id: "span", label: "New span", ask: "What is each manager's new span of control?", answerType: "number", answer: K * W, tolerance: 0, hint: "Each manager now has all the workers who used to report to that manager's supervisors." },
           { id: "levels", label: "Levels", ask: "How many levels of hierarchy are there now?", answerType: "number", answer: 3, tolerance: 0, hint: "Count the layers left: who is at the top, in the middle and at the bottom?" },
         ],
-        explanation: `- Supervisor jobs: ${M} × ${K} = **${M * K}**\n- Each manager now leads ${K} × ${W} = **${K * W}** workers\n- Levels left: chief executive, managers, workers = **3** (one fewer than before)`,
+        explanation: `1. Supervisor jobs removed: ${M} managers × ${K} supervisors = **${M * K}**.\n2. Each manager now leads all the workers of ${K} supervisors: ${K} × ${W} = **${K * W}**.\n3. Levels left: chief executive, managers, workers = **3** (one fewer than before).`,
         given: [{ label: "_managers", value: M }, { label: "_supervisors", value: K }, { label: "_workers", value: W }],
         params: { diff, kind: "delayer", M, K, W },
       };
@@ -551,7 +557,7 @@ function genStructure(diff, rng) {
     return {
       prompt: `${firm} has **${W} front-line staff** on the bottom level. Every manager above them has a **span of control of exactly ${s}**, all the way up to a single chief executive. How many managers (every level above the front-line staff, including the chief executive) does ${firm} have?`,
       answerType: "number", answer: managers, tolerance: 0,
-      explanation: `Work upwards, dividing by ${s} each time: ${Array.from({ length: L - 1 }, (_, i) => W / s ** (i + 1)).join(", ")}. Total managers = ${Array.from({ length: L - 1 }, (_, i) => W / s ** (i + 1)).join(" + ")} = **${managers}**.`,
+      explanation: `1. Work upwards: each level above has the level below ÷ ${s}.\n2. Starting from ${W} staff, divide by ${s} each time: ${Array.from({ length: L - 1 }, (_, i) => W / s ** (i + 1)).join(", ")} (the last is the chief executive).\n3. Total managers = ${Array.from({ length: L - 1 }, (_, i) => W / s ** (i + 1)).join(" + ")} = **${managers}**.`,
       hints: ["The level above the front-line staff has (staff ÷ span) managers.", "Keep dividing by the span until you reach 1 person, then add up every level above the staff."],
       given: [{ label: "_staff", value: W }, { label: "_s", value: s }],
       params: { diff, kind: "managers", W, s },
@@ -574,7 +580,7 @@ function genStructure(diff, rng) {
         { id: "levels", label: "Levels", ask: "How many levels of hierarchy are there, counting the front-line staff and the head?", answerType: "number", answer: levels.length, tolerance: 0, hint: "Repeat the divide-and-round-up step until one person is left, then count the levels." },
         { id: "total", label: "Managers", ask: "How many managers are there in total, including the head?", answerType: "number", answer: total, tolerance: 0, hint: "Add the people on every level above the front-line staff." },
       ],
-      explanation: `Divide by ${s} and round up at each level: ${levels.join(" → ")}.\n\n- Level above the staff: **${above}** managers\n- Levels: **${levels.length}**\n- Managers: ${levels.slice(1).join(" + ")} = **${total}**`,
+      explanation: `1. Divide by the maximum span ${s} and round up at each level: ${levels.join(" → ")}.\n2. Level above the staff: ${W} ÷ ${s}, rounded up = **${above}** managers.\n3. Levels (staff, managers…, head): **${levels.length}**.\n4. Managers in total: ${levels.slice(1).join(" + ")} = **${total}**.`,
       given: [{ label: "_staff", value: W }, { label: "_maxspan", value: s }],
       params: { diff, kind: "plan", W, s },
     };
@@ -597,7 +603,7 @@ function genStructure(diff, rng) {
       { id: "span", label: "New span", ask: "What is each team manager's new span of control?", answerType: "number", answer: newSpan, tolerance: 0, hint: "Share the same staff between the new number of managers." },
       { id: "ok", label: "Policy", ask: "Does the new structure meet the HR policy?", answerType: "choice", answer: within ? "Yes" : "No", choices: ["Yes", "No"], hint: `Compare the new span with ${limit}.` },
     ],
-    explanation: `- Staff: ${M} × ${s} = **${staff}**\n- New span: ${staff} ÷ ${M2} = **${newSpan}**\n- ${newSpan} is ${within ? "within" : "above"} the limit of ${limit}: **${within ? "Yes" : "No"}**`,
+    explanation: `1. Staff: ${M} × ${s} = **${staff}**.\n2. New span: ${staff} ÷ ${M2} = **${newSpan}**.\n3. Compare with the limit: ${newSpan} is ${within ? "within" : "above"} ${limit}, so the answer is **${within ? "Yes" : "No"}**.`,
     given: [{ label: "_managers", value: M }, { label: "_span", value: s }, { label: "_new", value: M2 }],
     params: { diff, kind: "reorg", M, s, M2, limit },
   };
@@ -692,7 +698,7 @@ function genPorter(diff, rng) {
       return {
         prompt: `${firm} ${PORTER_FIRMS[strat][idx]}. Which of **Porter's generic strategies** is it following?`,
         answerType: "choice", choices: rng.shuffle(STRATS.slice()), answer: strat,
-        explanation: `${porterHints[1]} So this is **${strat.toLowerCase()}**.`,
+        explanation: `1. Ask the two Porter questions: is the market broad or narrow, and is the advantage lower cost or uniqueness?\n2. Here the scope is **${strat.startsWith("Cost leadership") || strat === "Differentiation" ? "broad" : "narrow"}** and the advantage is **${strat.startsWith("Cost") ? "lower cost" : "uniqueness"}**.\n3. That pair is **${strat.toLowerCase()}**; the other three each get one answer wrong.`,
         hints: porterHints.slice(0, 1),
         params: { diff, kind: "pdesc", strat, idx },
       };
@@ -704,7 +710,7 @@ function genPorter(diff, rng) {
     return {
       prompt: `Using **Porter's generic strategies**: ${firm} targets ${scopeTxt} and competes by ${advTxt}. Which strategy is this?`,
       answerType: "choice", choices: rng.shuffle(STRATS.slice()), answer: strat,
-      explanation: `Scope: **${SCOPES[sc].toLowerCase()}**. Advantage: **${ADVS[ad].toLowerCase()}**. ${porterHints[1]} So: **${strat}**.`,
+      explanation: `1. Scope: **${SCOPES[sc].toLowerCase()}**.\n2. Advantage: **${ADVS[ad].toLowerCase()}**.\n3. Broad + lower cost = cost leadership; broad + uniqueness = differentiation; narrow + lower cost = cost focus; narrow + uniqueness = differentiation focus.\n4. So: **${strat}**.`,
       hints: porterHints,
       params: { diff, kind: "pattr", sc, ad },
     };
@@ -720,7 +726,7 @@ function genPorter(diff, rng) {
     return {
       prompt: `${firm} ${PORTER_FIRMS[strat][idx]}. Analyse it with **Porter's generic strategies**: its market scope, its source of competitive advantage, and the strategy.`,
       ...segChoice(cols, correct, cands, rng, diff, [], strategyNear),
-      explanation: `Scope: **${correct[0].toLowerCase()}**; advantage: **${correct[1].toLowerCase()}**; so the strategy is **${strat.toLowerCase()}**.`,
+      explanation: `1. Scope column: the description shows a **${correct[0].toLowerCase()}** market.\n2. Advantage column: it competes on **${correct[1].toLowerCase()}**.\n3. Strategy column: ${correct[0].toLowerCase()} + ${correct[1].toLowerCase()} = **${strat.toLowerCase()}**.\n4. A row whose strategy does not match its own scope and advantage columns fails.`,
       hints: porterHints,
       params: { diff, kind: "pdesc3", strat, idx },
     };
@@ -733,7 +739,7 @@ function genPorter(diff, rng) {
     return {
       prompt: `Industry data. ${porterText(d, firm)} ${RULE_TXT} Which of **Porter's generic strategies** fits?`,
       ...segChoice(cols, [r.scope, r.adv, strat], cands, rng, diff, [["Strategy", "Stuck in the middle"]], strategyNear),
-      explanation: `- Cost: $${d.cost} vs $${d.avgCost} is ${pct(d.cost, d.avgCost)}%\n- Price: $${d.price} vs $${d.avgPrice} is ${pct(d.price, d.avgPrice) > 0 ? "+" : ""}${pct(d.price, d.avgPrice)}%\n- So the advantage is **${r.adv.toLowerCase()}**, the scope is **${r.scope.toLowerCase()}**, and the strategy is **${strat.toLowerCase()}**.`,
+      explanation: `1. Cost: ($${d.cost} − $${d.avgCost}) ÷ $${d.avgCost} = ${pct(d.cost, d.avgCost)}%.\n2. Price: ($${d.price} − $${d.avgPrice}) ÷ $${d.avgPrice} = ${pct(d.price, d.avgPrice) > 0 ? "+" : ""}${pct(d.price, d.avgPrice)}%.\n3. Apply the rule (cost at least 10% below, or price at least 15% above): the advantage is **${r.adv.toLowerCase()}**.\n4. It serves ${d.served === d.segs ? "all" : "only 1 of the"} ${d.segs} segments, so the scope is **${r.scope.toLowerCase()}**.\n5. Strategy: **${strat.toLowerCase()}**.`,
       hints: ["Work out the cost and price as a % difference from the industry averages: (firm − average) ÷ average × 100.", porterHints[1]],
       given: [{ label: "_cost", value: d.cost }, { label: "_avgcost", value: d.avgCost }, { label: "_price", value: d.price }, { label: "_avgprice", value: d.avgPrice }],
       params: { diff, kind: "pdata", ...d },
@@ -759,7 +765,7 @@ function genPorter(diff, rng) {
       { id: "a", label: "Firm A", ask: "Which strategy is Firm A following?", answerType: "choice", answer: name(ra), choices: opts.slice(), hint: "Check Firm A's cost, price and scope against the stated thresholds." },
       { id: "b", label: "Firm B", ask: "Which strategy is Firm B following?", answerType: "choice", answer: name(stuckB ? null : rb), choices: opts.slice(), hint: "Does Firm B have either advantage? If it is broad with neither, Porter says it is stuck in the middle." },
     ],
-    explanation: `- Firm A's cost gap: (${a.avgCost} − ${a.cost}) ÷ ${a.avgCost} × 100 ≈ **${gap}%**\n- Firm A: **${name(ra)}**\n- Firm B: cost ${pct(b.cost, b.avgCost)}%, price ${pct(b.price, b.avgPrice)}% against the averages, ${b.served === 1 ? "narrow" : "broad"}: **${name(stuckB ? null : rb)}**`,
+    explanation: `1. Firm A's cost gap: (${a.avgCost} − ${a.cost}) ÷ ${a.avgCost} × 100 ≈ **${gap}%** below average.\n2. Firm A: cost ${pct(a.cost, a.avgCost)}% and price ${pct(a.price, a.avgPrice)}% against the averages, ${a.served === 1 ? "narrow" : "broad"}: **${name(ra)}**.\n3. Firm B: cost ${pct(b.cost, b.avgCost)}% and price ${pct(b.price, b.avgPrice)}% against the averages, ${b.served === 1 ? "narrow" : "broad"}: **${name(stuckB ? null : rb)}**.`,
     given: [{ label: "_avgcost", value: a.avgCost }, { label: "_avgprice", value: a.avgPrice }, { label: "_costA", value: a.cost }, { label: "_costB", value: b.cost }, { label: "_priceA", value: a.price }, { label: "_priceB", value: b.price }],
     params: { diff, kind: "ptwo", a, b },
   };
