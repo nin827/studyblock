@@ -829,8 +829,10 @@ function presentBug(p, sub, diff, L) {
   let meta = { mode: 'bug', ...p };
   const H = bugHints(p, w, L);
 
-  if (diff === 'hard') {
-    const ids = sub === 'find-the-bug' ? ['line', finite ? 'actual' : 'type']
+  // Bug types, Medium: name the bug and pick the replacement line (two steps; Hard names it and
+  // traces the buggy result).
+  if (diff === 'hard' || (sub === 'bug-types' && diff === 'medium')) {
+    const ids = diff === 'medium' ? ['type', 'fix'] : sub === 'find-the-bug' ? ['line', finite ? 'actual' : 'type']
       : sub === 'fix-the-bug' ? ['line', 'fix', ...(finite ? ['actual'] : [])]
       : ['type', finite ? 'actual' : 'line'];
     meta = { ...meta, ask: 'multi', parts: ids };
@@ -955,7 +957,8 @@ function predictHints(m, L) {
 // ---- predict-output plans (no lang) ----
 const PREDICT_POOL = {
   easy: ['sum-to', 'power', 'sum-list', 'count-if'],
-  medium: ['sum-to', 'count-if', 'min-max', 'digit-sum', 'sum-while', 'find-index'],
+  // (Medium has no Easy template: `increases` compares each item with the one before it.)
+  medium: ['increases', 'count-if', 'min-max', 'digit-sum', 'sum-while', 'find-index'],
   hard: ['count-if', 'min-max', 'digit-sum', 'sum-while', 'find-index', 'increases', 'power', 'sum-list'],
 };
 
@@ -1725,12 +1728,19 @@ function presentRewrite(p, diff, L) {
   const v = rewriteView(p, L), { tpl, c } = v;
   const codeBlock = '```' + fence(L) + '\n' + v.R.code + '\n```';
   const spec = `${sig(tpl, c, L)} should return ${tpl.desc(c, L)}. For example, ${exampleText(tpl, c, p.ex, L)} should return **${p.want}**.`;
-  const given = diff === 'easy' || diff === 'medium';
+  // Easy names the bug line; Medium narrows it to two lines (the bug and the first other line the
+  // plan listed, no rng); Hard and Expert give no line.
+  const given = diff === 'easy';
+  const pair = diff === 'medium' ? [v.bugLine, v.R.lineOf.get(p.lineIds.find(id => id !== p.slot))].sort((a, b) => a - b) : null;
   const isRange = v.bad.fns[0].body.some(s => s.id === p.slot && s.k === 'forRange') || findStmt(v.bad.fns[0].body, p.slot)?.k === 'forRange';
-  const ask = given ? `Line ${v.bugLine} has a bug. Type the corrected line.` : 'One line has a bug. Type the corrected version of that line.';
+  const ask = given ? `Line ${v.bugLine} has a bug. Type the corrected line.`
+    : pair ? `Either line ${pair[0]} or line ${pair[1]} has a bug. Type the corrected version of that line.`
+      : 'One line has a bug. Type the corrected version of that line.';
   const H = bugHints(p, bugView(p, L), L);
   const hints = given
     ? [H.line[0], `Line ${v.bugLine} is \`${v.badLine}\`. Work out what it does on each pass and compare that with what the spec needs.`,
+      'Change only the part that is wrong and keep the rest of the line as it is. Then trace the example again with your line in place.']
+    : pair ? [H.line[0], `Only lines ${pair[0]} and ${pair[1]} can be wrong. Trace the example and work out what each of them does on every pass; the one that stops matching the spec is the one to rewrite.`,
       'Change only the part that is wrong and keep the rest of the line as it is. Then trace the example again with your line in place.']
     : [H.line[0], H.line[1], 'The first line where your trace stops matching the spec is the one to rewrite. Change only the part that is wrong and keep the rest of the line as it is.'];
   return {
@@ -1784,8 +1794,9 @@ export function generate({ subtopic, difficulty, rng, lang = 'python' }) {
   if (difficulty === 'expert') return generateExpert(subtopic, rng, lang);
   if (!['easy', 'medium', 'hard'].includes(difficulty)) throw new Error(`Unknown difficulty: ${difficulty}`);
   if (subtopic === 'predict-output') return presentPredict(planPredict(rng, difficulty, lang), lang);
-  const p = planBug(rng, difficulty, { needFix: subtopic === 'fix-the-bug', dedupe: subtopic === 'fix-the-bug', lang });
-  p.askActual = subtopic === 'bug-types' && difficulty !== 'hard' && rng.next() < 0.4;
+  const withFix = subtopic === 'fix-the-bug' || (subtopic === 'bug-types' && difficulty === 'medium');
+  const p = planBug(rng, difficulty, { needFix: withFix, dedupe: withFix, lang });
+  p.askActual = subtopic === 'bug-types' && difficulty === 'easy' && rng.next() < 0.4;
   return presentBug(p, subtopic, difficulty, lang);
 }
 

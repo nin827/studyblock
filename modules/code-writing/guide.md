@@ -16,6 +16,8 @@
 
 Example: `a + b * ___` prints 23 with `a = 3`, `b = 4`. So `4 * ___` must be 20, and the blank is 5.
 
+**Choosing the expression (Medium):** every option uses the same values, with a division or remainder next to a `+` or `*`. Work each option out in order: `x % y + 2` is the remainder first, then add 2; `x % (y + 2)` adds first, then takes the remainder; `x / y * 2` works left to right. Only one option gives the printed number.
+
 **Watch out:** whole-number division drops the remainder. Python writes it `7 // 2`; JavaScript and TypeScript write `Math.floor(7 / 2)`, because `/` alone gives a decimal there; C#, C++, GDScript, Rust, Java and Go write `7 / 2`. All give 3, and `7 % 2` gives 1.
 
 **Expert (working backwards):** a whole-number division like `y / 5` (`y // 5` in Python, `Math.floor(y / 5)` in JavaScript) printing 4 only tells you `y` is somewhere from 20 to 24. Turn the printed value into that range first, then find the smallest input that lands in it. For digits: `n / 100` is the hundreds digit, `n / 10 % 10` the tens and `n % 10` the units (Python uses `//`; JavaScript wraps each division in `Math.floor`).

@@ -48,6 +48,7 @@ Example: a loop that starts `i` at 1, adds 2 each pass and stops before 7 runs w
 
 1. Find the wrong line first.
 2. Name the kind of mistake from the list below.
+3. Medium also asks for the replacement line: say in words what the wrong line should do, then pick the option that does it (as in *Fix the bug*).
 
 | Bug type | What it looks like |
 |---|---|
@@ -67,7 +68,7 @@ Example: a loop that starts `i` at 1, adds 2 each pass and stops before 7 runs w
 ## Rewrite the buggy line
 
 1. Read the spec and the example result.
-2. Trace the example and find the first line where the trace goes wrong (Easy and Medium tell you the line).
+2. Trace the example and find the first line where the trace goes wrong (Easy tells you the line; Medium narrows it to two lines).
 3. Work out what that line should do, and change only the part that is wrong.
 4. Type the whole corrected line. The trailing `:`, `;` or `{` is optional.
 5. Trace the example again with your line in place.

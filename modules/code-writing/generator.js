@@ -381,6 +381,35 @@ function exprOpChoice(rng, lang, difficulty) {
     ] });
 }
 
+// x = A; y = B; print(___) → which two-operator expression (Medium): whole-number division or a
+// remainder combined with + or * and a literal K, with or without brackets. The options use the same values in
+// different orders, so the learner has to apply precedence and `/` vs `%` (Easy picks one operator).
+function exprOpMix(rng, lang) {
+  const [x, y] = rng.pick(PAIRS);
+  const A = rng.int(11, 40), B = rng.int(3, 9), K = rng.int(2, 5);
+  const [vx, vy, k] = [V(x), V(y), E.int(K)];
+  const shapes = [
+    E.bin('+', E.bin('/', vx, vy), k), E.bin('+', E.bin('%', vx, vy), k), E.bin('/', vx, E.bin('+', vy, k)),
+    E.bin('%', vx, E.bin('+', vy, k)), E.bin('/', E.bin('+', vx, k), vy), E.bin('%', E.bin('+', vx, k), vy),
+    E.bin('*', E.bin('/', vx, vy), k), E.bin('*', E.bin('%', vx, vy), k),
+  ];
+  const js = [Math.floor(A / B) + K, (A % B) + K, Math.floor(A / (B + K)), A % (B + K), Math.floor((A + K) / B), (A + K) % B, Math.floor(A / B) * K, (A % B) * K];
+  const c = rng.int(0, shapes.length - 1);
+  const p = { x, y, A, B };
+  const m = { t: 'exprOp', p };
+  const prog = MAKE.exprOp(p, bl());
+  const renderOpt = (o, l) => renderExpr(o, l, { program: prog });
+  const spec = { out: [String(js[c])] };
+  return choiceQ({ rng, m, lang, correct: shapes[c], pool: shapes.filter((_, i) => i !== c), spec, renderOpt,
+    prompt: `Every option below uses ${tk(vn(x, lang))}, ${tk(vn(y, lang))} and ${K} with two operators. Which one fills the blank ${tk(BLANK)} so that this program prints ${tk(js[c])}?\n\n${code(prog, lang)}`,
+    explain: (opts, ci) => `Brackets first, then ${tk('*')}, ${tk(langNotes(lang).intDiv)} and ${tk('%')}, then ${tk('+')} and ${tk('-')}. ${intDivNote(lang)} ` +
+      `${tk(renderOpt(opts[ci], lang))} gives ${js[c]}. ` + opts.filter((_, i) => i !== ci).map(o => `${tk(renderOpt(o, lang))} ${whyWrong(m, o, spec, lang)}.`).join(' '),
+    hints: [
+      `Put the values into each option: ${tk(vn(x, lang))} is ${A} and ${tk(vn(y, lang))} is ${B}. Only one option gives ${js[c]}.`,
+      `Order matters: brackets first, then ${tk('*')}, ${tk(langNotes(lang).intDiv)} and ${tk('%')}, then ${tk('+')} and ${tk('-')}. ${intDivNote(lang)}`,
+    ] });
+}
+
 // a, b, c; print(___) → which compound expression (precedence)
 MAKE.exprCompound = (p, X) => program([], [S.decl(p.a, p.A), S.decl(p.b, p.B), S.decl(p.c, p.C), S.print(X)]);
 function exprCompound(rng, lang) {
@@ -1086,8 +1115,12 @@ function fnChain(rng, lang) {
     askOut: 'What does the second line print?',
     explanation: `${tk(callText(prog, f1, [A], lang))} returns ${A * K}, and ${A * K} ${op} **${ans}** = ${t1}. ` +
       `Then ${tk(callText(prog, f2, [B], lang))} is ${B * K} ${op} ${ans} = **${t2}**.`,
-    hintBlank: `Follow the first call, ${tk(callText(prog, f2, [A], lang))}: it calls ${tk(callText(prog, f1, [A], lang))}, which returns ${A} × ${K} = ${A * K}. ` +
-      `Then ${A * K} ${op === '+' ? '+' : '−'} ${tk(BLANK)} = ${t1}.`,
+    // (when A × K happens to equal the blank, the hint names the product without working it out)
+    hintBlank: A * K === ans
+      ? `Follow the first call, ${tk(callText(prog, f2, [A], lang))}: it calls ${tk(callText(prog, f1, [A], lang))}, which returns ${A} × ${K}. ` +
+        `Work that out, then find what must be ${op === '+' ? 'added to it' : 'taken away from it'} to give ${t1}.`
+      : `Follow the first call, ${tk(callText(prog, f2, [A], lang))}: it calls ${tk(callText(prog, f1, [A], lang))}, which returns ${A} × ${K} = ${A * K}. ` +
+        `Then ${A * K} ${op === '+' ? '+' : '−'} ${tk(BLANK)} = ${t1}.`,
     hintOut: `The second call is ${tk(callText(prog, f2, [B], lang))}: ${tk(callText(prog, f1, [B], lang))} returns ${B} × ${K} = ${B * K}. Then ${op === '+' ? 'add' : 'subtract'} the same blank value as before.` });
 }
 
@@ -2135,7 +2168,7 @@ function lineOk(q, m, answer) {
 const CELLS = {
   expressions: {
     easy: [exprBlankEasy, (r, l) => exprOpChoice(r, l, 'easy')],
-    medium: [exprPrec, exprDiv, (r, l) => exprOpChoice(r, l, 'medium')],
+    medium: [exprPrec, exprDiv, exprOpMix],
     hard: [exprMulti, exprCompound],
     expert: [exprChain, exprDigits],
   },
