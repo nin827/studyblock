@@ -2,7 +2,7 @@
 
 **Practice that never runs out of questions.**
 
-StudyBlock is a small quiz app with 77 subjects across 12 areas: Math, Science, Computing, Geography, History, Business, Language, Music Theory, Biology, Medical, Logic & Puzzles and Engineering — from fractions and calculus to forces, beams and stress, gears, hydraulics, resistor colour codes and tolerances, radioactivity, astronomy, binary, SQL, ciphers, code in five programming languages, map bearings, timelines, economics, project schedules, chords, genetics, loot drops and BMI, at up to four levels from Easy to Expert. Most questions aren't drawn from a fixed list; they're generated on the spot. Each answer is computed when the question is made and double-checked by a separate method before you see it, so you can practise as long as you like without memorising one set.
+StudyBlock is a small quiz app with 77 subjects across 12 areas: Math, Science, Computing, Geography, History, Business, Language, Music Theory, Biology, Medical, Logic & Puzzles and Engineering — from fractions and calculus to forces, beams and stress, gears, hydraulics, resistor colour codes and tolerances, radioactivity, astronomy, binary, SQL, ciphers, code in ten programming languages, map bearings, timelines, economics, project schedules, chords, genetics, loot drops and BMI, at up to four levels from Easy to Expert. Most questions aren't drawn from a fixed list; they're generated on the spot. Each answer is computed when the question is made and double-checked by a separate method before you see it, so you can practise as long as you like without memorising one set.
 
 Everything happens in your browser. There's no account and no server-side database, and none of your progress leaves your device unless you export it.
 
@@ -15,13 +15,14 @@ Everything happens in your browser. There's no account and no server-side databa
 - **Build answers from blocks.** Many questions let you drag or tap blocks instead of typing, from ordering events to building SQL queries.
 - **Write real book entries.** Accounting journal entries go in a proper Account | Debit | Credit table: type into the cells or drop account and amount blocks onto them.
 - **Think through real cases.** Business Case questions give you a scenario and ask for several answers at once, such as the calculation and your recommendation.
-- **Read and write code.** Code Writing and Code Reviewing show short programs in Python, C#, C++, GDScript, Rust, JavaScript, TypeScript, Java or Go (your pick): fill the gaps, predict the output, find the bug and choose the fix.
+- **Read and write code.** Code Writing and Code Reviewing show short programs in Python, C#, C++, GDScript, Rust, JavaScript, TypeScript, Java, Go or Lua (your pick): fill the gaps, predict the output, find the bug and choose the fix.
+- **Levels that mean something.** Easy is one step, Medium adds a twist, Hard combines ideas with less help, and Expert asks multi-part problems; the app tells you when you're ready for the next one.
 - **Practise with a guide.** Switch any subject to **Guided** for hints, unlimited tries and a Show solution button. Guided sets are never scored.
 - **Mix it up.** Build a quiz that pulls from several domains at once. You decide how often each one appears by giving it a weight; everything starts at 1.
 - **Save your favourite mixes.** Keep mixes as presets, or start from the official ones that ship with the app. A mix you're still working on is kept until you save it or clear it.
 - **Work it out on screen.** A built-in calculator starts with the question's numbers filled in, and lets you name values (`_price`, `_cost`) and build on them. Change an early step and everything after it updates live. Switch to **Graph** to plot functions and find where they cross zero or each other.
 - **Keep it going.** Earn XP and levels, build a daily streak and collect badges. It's all worked out from your history, and you can switch it off in Settings.
-- **Learn from mistakes.** Every question comes with a worked explanation, and your history keeps every question, answer and your working for review.
+- **Learn from mistakes.** Every question comes with a step-by-step worked solution, and a wrong answer gets a short tip on what to improve. **Practise mistakes** turns the questions you missed into a new quiz, Home points out your weak spots, and your history keeps every question, answer and your working for review.
 - **Keep your progress safe.** Progress is saved automatically in the browser. You can also export it to a file, or sync it to a folder on your computer.
 - **Use it anywhere.** It's laid out for phones as well as desktops, can be installed as an app, and works offline.
 
