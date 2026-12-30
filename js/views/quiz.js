@@ -9,6 +9,7 @@ import { formatValue } from '../lib/calc.js';
 import { caseCue, caseCueHtml, esc, icon, icons, cap, errorBox, hashPart, scoreClass, domClass, tag, fmtScore, difficultyLabel, difficultyHtml, difficultyTag, subtopicLabel, isFlameLevel } from './ui.js';
 import { mountCalculator } from './calculator.js';
 import { visualHtml } from './visual.js';
+import { mountExample } from './examples.js';
 import { compileGraph } from './staticgraph.js'; // also defines <sb-graph> (static plots in the review)
 import { isLang, langTitle } from '../lib/languages.js';
 import { parseDate, formatDate, hasPrecision, precisionHint } from '../lib/dates.js';
@@ -2045,6 +2046,7 @@ export async function runQuiz(root, ctx, opts) {
         ${opts.tagsFor ? opts.tagsFor(q) : opts.showTags ? questionTag(q) : (opts.cardTags ? `<p class="q-tag tag-row">${opts.cardTags}${langTag(q)}</p>` : langRow(q))}
         <div class="prompt prose" id="question-prompt">${renderPrompt(q.prompt)}</div>
         ${visualHtml(q.visual)}
+        <div id="example-slot" hidden></div>
         ${guided ? '<div class="guided-hints" aria-live="polite"><ol class="hint-list" id="hint-list" aria-label="Hints"></ol></div>' : ''}
         ${inputHtml(q)}
         ${q.runnable ? '<div class="run-output" id="run-output" aria-live="polite"></div>' : ''}
@@ -2055,6 +2057,7 @@ export async function runQuiz(root, ctx, opts) {
       </section>
       <p class="quiz-footer"><button type="button" class="btn btn-small" id="kbd-help" aria-haspopup="dialog">${icon('keyboard')} Keyboard shortcuts</button></p>`;
     root.querySelector('#kbd-help')?.addEventListener('click', openHelp);
+    mountExample(main.querySelector('#example-slot'), modeModule(q), q.subtopic ?? opts.cell?.subtopic, q.lang);
     if (isMulti(q)) lastPart = q.parts?.[0]?.id ?? null;
     cancelDrag();
     ts = null;
@@ -2755,6 +2758,7 @@ export async function runQuiz(root, ctx, opts) {
       }
       return;
     }
+    if (e.target?.closest?.('#example-slot')) return;
     // ? (Shift+/) opens the shortcut list, unless the user is typing.
     if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {
       const t = e.target;

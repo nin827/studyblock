@@ -1191,6 +1191,25 @@ body.tiles-dragging, body.tiles-dragging * { cursor: grabbing !important; user-s
 .run-table td { color: var(--ink); }
 .run-null { color: var(--muted); font-style: italic; }
 .feedback .run-card { background: var(--surface); }
+
+.example { margin: 14px 0; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--paper); }
+.example summary { padding: 10px 14px; cursor: pointer; color: var(--accent-ink); font-weight: 650; }
+.example summary span { color: var(--text-2); font-size: .82rem; font-weight: 400; margin-left: .5em; }
+.example-body { padding: 0 14px 14px; display: grid; gap: 12px; grid-template-columns: minmax(0,1fr); }
+.example-pair { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,195px),1fr)); gap: 14px; align-items: center; }
+.example label { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: .9rem; }
+.example label:has(input) { margin: 10px 0; }
+.example input[type=range] { flex: 1; min-width: 70px; width: 100px; accent-color: var(--accent); }
+.example output { min-width: 2em; text-align: right; font-variant-numeric: tabular-nums; }
+.example textarea, .example select, .example pre { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-control); color: var(--ink); padding: 8px; }
+.example textarea { width: 100%; resize: vertical; font: 1rem/1.5 monospace; }
+.example pre { margin: 0; overflow: auto; font: .9rem/1.65 monospace; font-variant-ligatures: none; }
+.example mark { background: var(--accent-soft); color: var(--accent-ink); display: inline-block; min-width: 100%; font-weight: bold; }
+.example [role=status] { background: var(--accent-soft); color: var(--accent-ink); border-radius: var(--r-control); padding: 10px; overflow-wrap: anywhere; }
+.example .btn { margin: 2px 0; }
+.example svg { display: block; margin: auto; width: min(100%,280px); }
+.example caption { text-align: left; font-weight: bold; padding-bottom: 4px; }
+.example .table-wrap { margin: 0; overflow-x: auto; }
 .review-output { margin-top: 6px; }
 .review-output summary { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .review-output summary .icon { width: 16px; height: 16px; }

@@ -380,6 +380,51 @@ try {
   const tables=await buildQuiz('data-interpretation','missing-cells','medium',20);
   check('twenty distinct datasets with shared instructions',tables.length===20 && new Set(tables.map(questionKey)).size===20);
   check('checklist identity ignores display order and answers',questionKey(item)===questionKey({...item,answer:'',selectAll:item.selectAll.slice().reverse()}));
+  const {mountExample}=await import('./js/views/examples.js');
+  const {LANG_IDS}=await import('./js/lib/languages.js');
+  const demo=document.createElement('div');
+  root.append(demo);
+  function loadLab(mod,topic,lang) {
+    mountExample(demo,mod,topic,lang);
+    const d=demo.querySelector('details');
+    d.open=true;
+    d.dispatchEvent(new Event('toggle'));
+    return d;
+  }
+  for (const lang of LANG_IDS) {
+    const d=loadLab('code-writing','loops',lang);
+    const sel=d.querySelector('select');
+    for (const [i,expected] of [10,0,9,9,8,6].entries()) {
+      sel.selectedIndex=i;
+      sel.onchange();
+      if (!d.querySelector('mark')) throw Error('No first line '+lang);
+      d.querySelector('[data-act=end]').click();
+      if (!d.querySelector('mark') || !d.querySelector('[role=status]').textContent.endsWith('Output · '+expected))
+        throw Error(lang+' '+i+' '+d.innerText);
+    }
+  }
+  check('Six trace modes in every language',LANG_IDS.length===10);
+  const sqlDemo=loadLab('sql-queries','select-where');
+  const sample=sqlDemo.querySelector('select');
+  for (const [i,n] of [2,2,1,3,4].entries()) {
+    sample.selectedIndex=i;
+    sample.onchange();
+    check(sample.value+' SQL preview',sqlDemo.querySelectorAll('[role=status] tbody tr').length===n);
+  }
+  const editor=sqlDemo.querySelector('textarea');
+  editor.value='SELECT item FROM sales WHERE units = 1';
+  editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,bubbles:true,cancelable:true}));
+  check('Custom SQL preview',sqlDemo.querySelector('[role=status] tbody').textContent==='Rice');
+  editor.value='SELECT unknown FROM sales';
+  sqlDemo.querySelector('[data-act=run]').click();
+  check('SQL error clears stale rows',!sqlDemo.querySelector('[role=status] table') && sqlDemo.querySelector('[role=status]').textContent.length);
+  for (const topic of ['linear','quadratic-roots']) {
+    const d=loadLab('algebra',topic);
+    const probe=d.querySelector('[data-var=x]');
+    probe.value=3;
+    probe.dispatchEvent(new Event('input',{bubbles:true}));
+    check(topic+' probe',d.querySelector('circle').getAttribute('cy')===(topic==='linear'?'-80':'-40'));
+  }
   log.textContent+='DONE';
 } catch(e) { log.textContent+='FAIL '+e.stack; }
 finally { Date.now=now; cleanup.forEach(f=>f()); document.querySelector('main').replaceChildren(); }
