@@ -1140,7 +1140,7 @@ function importObject(incoming, mode) {
   // Keep only known fields (data only).
   const clean = incoming.attempts.map(a => ({
     ...(Number.isInteger(a.limit) && a.limit > 0 && a.limit <= 86400 && Number.isInteger(a.elapsed) && a.elapsed >= 0 && a.elapsed <= a.limit ? { limit: a.limit, elapsed: a.elapsed, expired: a.expired === true } : {}),
-    ...(['foundation','balanced','simulation'].includes(a.style) ? { style: a.style } : {}),
+    ...(['foundation','balanced','simulation','case'].includes(a.style) ? { style: a.style } : {}),
     id: a.id, ts: a.ts, module: a.module, subtopic: a.subtopic, difficulty: a.difficulty,
     score: a.score, total: a.total,
     // Optional: a guided run (shown in History, never scored).

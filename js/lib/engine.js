@@ -2225,7 +2225,7 @@ export function roleScenarioSubtopics(role, subrole, tier = EXPERT_PLUS) {
   if (!mod) return [];
   const has = st => Array.isArray(st.difficulties) && st.difficulties.includes(tier);
   const pick = subrole && subrole.exclusiveSubtopics.length ? subrole.exclusiveSubtopics : null;
-  return mod.subtopics.filter(st => has(st) && (!pick || pick.includes(st.id)));
+  return mod.subtopics.filter(st => !st.caseOnly && has(st) && (!pick || pick.includes(st.id)));
 }
 
 // How many questions of an n-question run at role `level` are role-only scenarios: all of them at
@@ -2271,6 +2271,18 @@ export async function buildRoleQuiz(roleId, subroleId, rawLevel, seed = randomSe
   const found = await findRole(roleId, subroleId);
   if (!found) throw new Error('Unknown role.');
   const { role, subrole } = found;
+  if (style === 'case') {
+    const mod = role.exclusiveModule;
+    const stages = mod?.subtopics.filter(st => st.caseOnly && st.difficulties.includes('medium'));
+    if (subrole || level !== 'easy' || !stages?.length) throw new Error('This case study is unavailable.');
+    const gen = await loadGenerator(mod.id);
+    // A shared seed keeps the facts identical. Never retry one stage in isolation.
+    return stages.map(st => {
+      const q = decorate(generateVerified(gen, st.id, 'medium', seed, null, 1), mod, 'medium');
+      if (!q) throw new Error('Could not prepare the complete case study.');
+      return { ...annotate(q, mod, st, 'medium'), domainTitle: role.title, scenario: true, weight: scenarioWeight(q) };
+    });
+  }
   const roleExtra = (subrole ?? role).roleLangs || [];
   const rng = createRng(seed);
   const nextSeed = () => Math.floor(rng.next() * 0x100000000) >>> 0;
@@ -2411,6 +2423,7 @@ export async function buildReviewQuiz(items, fresh = false) {
   };
   const skipped = [];
   const seen = new Set();
+  const caseSeeds = new Map();
   const out = [];
   for (const it of list) {
     if (!it || typeof it !== 'object') continue;
@@ -2434,11 +2447,13 @@ export async function buildReviewQuiz(items, fresh = false) {
     if (fresh) {
       const gen = mod.type === 'csv' ? null : await loadGenerator(mid);
       const rows = gen ? null : await loadCsvRows(mid);
-      for (let i = 0; i < 20; i++) {
-        const s = randomSeed();
+      for (let i = 0; i < (st.caseOnly ? 1 : 20); i++) {
+        const group = mid + '|' + seed;
+        if (st.caseOnly && !caseSeeds.has(group)) caseSeeds.set(group, randomSeed());
+        const s = st.caseOnly ? caseSeeds.get(group) : randomSeed();
         const alt = gen ? generateVerified(gen, sid, diff, s, q.lang)
           : csvQuestion(csvPool(rows, sid, diff), s, csvAnswers(rows, sid));
-        if (alt && alt.prompt !== q.prompt && !out.some(x => x.prompt === alt.prompt)) {
+        if (alt && (st.caseOnly || (alt.prompt !== q.prompt && !out.some(x => x.prompt === alt.prompt)))) {
           q = decorate(alt, mod, diff);
           break;
         }

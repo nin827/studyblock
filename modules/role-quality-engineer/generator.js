@@ -2,7 +2,10 @@ const num = (id,label,ask,answer,hint) => ({id,label,ask,answer,hint,answerType:
 const choice = (rng,id,label,ask,answer,choices,hint) =>
   ({id,label,ask,answer,choices:rng.shuffle(choices),hint,answerType:"choice"});
 
+import { releaseCase, verifyCase } from '../../js/lib/cases.js';
+
 export function generate({rng,subtopic,difficulty}) {
+  if (subtopic.startsWith('case-')) return releaseCase(subtopic, rng);
   const count = {medium:2,hard:3,expert:4,"expert-plus":4}[difficulty];
   const top = difficulty==="expert-plus";
   if (subtopic==="limits") {
@@ -50,6 +53,7 @@ function make(prompt,parts,params,steps) {
     explanation:parts.map((p,i)=>(i+1)+". "+steps[i]+" **"+p.answer+"**").join("\n")};
 }
 export function verify(q,answer) {
+  if (q.params?.kind === 'release') return verifyCase(q,answer);
   const {lo,hi,lower,step,total,skipped,failed,fixed,budget,top}=q.params;
   const valid=lo?Array.from({length:hi-lo+1},(_,i)=>lo+i):[];
   const passed=total-failed-skipped;

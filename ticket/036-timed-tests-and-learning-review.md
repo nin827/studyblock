@@ -29,7 +29,7 @@ The initial difficulty audit flagged 75 of 1,336 adjacent pairs, including 39 ro
 
 1. Review remaining flagged families against the reasoning required. Start with binary and hexadecimal conversions, networking, and the Expert to Expert+ scenario transitions. Compare examples with the same seed before changing difficulty.
 2. Continue adding prerequisite links beyond the first five subjects and feedback beyond Code Reviewing.
-3. Extend the single multipart retail case to shared data across questions and add more connected cases. Expand interaction types beyond ordering and matching.
+3. Expand interaction types beyond ordering and matching.
 4. Continue the wider catalog proposals, including more specializations, data interpretation, history source analysis and visual engineering problems. Retain the prior archive decisions unless explicitly revisited.
 5. Extend accessibility checks to quiz input controls and review distractor plausibility. Keep the current audit separate from factual content review.
 
@@ -38,3 +38,7 @@ The initial difficulty audit flagged 75 of 1,336 adjacent pairs, including 39 ro
 Skill mastery now uses the same two-run readiness rule as the practice grid. Lower-level review is available across subjects, with explicit prerequisite links in Arithmetic, Statistics, Number Bases, Networking and Code Reviewing. Code Reviewing can identify intended vs actual output, misplaced output lines, confusion between totals and final values, and counterexamples to incorrect fixes.
 
 The isolated regression page checked 315 recommendation links across 79 subjects and verified guided prerequisites and question counts. The expanded sweep checks empty choices and tries each generated distractor for unintended credit. It found neither across 2,390 cells at ten seeds each. The same seven heuristic flags remain. A separate Code Reviewing sweep at 30 seeds across 230 combinations passed. Case differences in C# string output are meaningful and remain visible to the normalization audit.
+
+## Third iteration
+
+Retail Manager and Quality Assurance Engineer each offer a five-question case with ten scored parts. The runs share facts across stages, use a 15-minute pooled deadline or untimed Guided practice, and keep each stage independently replayable. The role sweep passed 46 cells at 200 seeds each. The regression page checks replay, fresh variants and exclusion from regular simulations.

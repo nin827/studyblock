@@ -432,6 +432,11 @@ export async function renderRole(root, { roleId, subroleId }, ctx) {
       ${codeIds.length ? codeLangsHtml({ ids: codeIds, extra: me.roleLangs || [], ctx: 'role', id: 'role-code-langs', label: 'Code languages',
         hint: `Role runs use the industry-standard languages that are on${(me.roleLangs || []).length ? ' (and the ones this role adds)' : ''}, one per code question. Shared with Settings and the code subjects.` }) : ''}
       <p class="muted small">Practice shares one clock across the test. Allow 2 minutes per question, up to 5 for complex tasks. Only checked answers count. Guided is untimed.</p>
+      ${!subrole && role.exclusiveModule?.caseTitle ? `<section class="callout callout-note">
+        <h3>Case study · ${esc(role.exclusiveModule.caseTitle)}</h3>
+        <p>Follow one scenario through five decisions. Each question includes the facts you need. Easy · 15 minutes for scored practice.</p>
+        <a class="btn btn-small" id="start-case" href="${runHref(key,'easy',mode,5,'case')}">${mode===GUIDED?'Start guided case':'Start timed case'}</a>
+      </section>` : ''}
       <label>Scenario share for Easy to Hard
         <select id="role-style">
           <option value="foundation">Foundation · 20%</option>
@@ -463,6 +468,11 @@ export async function renderRole(root, { roleId, subroleId }, ctx) {
   const card = root.querySelector('#practice-card');
   // Start links and notes follow the mode and the counts.
   const refreshLevels = () => {
+    const caseLink = root.querySelector('#start-case');
+    if (caseLink) {
+      caseLink.href = runHref(key,'easy',mode,5,'case');
+      caseLink.textContent = mode === GUIDED ? 'Start guided case' : 'Start timed case';
+    }
     root.querySelectorAll('.role-levels a[data-level]').forEach(a => {
       a.href = runHref(key, a.dataset.level, mode, countOf(a.dataset.level), style);
       a.setAttribute('aria-label', `Start ${mode === GUIDED ? 'guided ' : ''}${me.title}, ${difficultyLabel(a.dataset.level)}, ${countOf(a.dataset.level)} questions`);
@@ -522,14 +532,15 @@ export function renderGuidedPlay(root, params, ctx) {
 }
 
 async function playRole(root, { roleId, subroleId, level: rawLevel, count: rawCount, style: requested }, ctx, guided) {
-  const style = ['balanced', 'simulation'].includes(requested) ? requested : 'foundation';
+  const style = ['balanced', 'simulation', 'case'].includes(requested) ? requested : 'foundation';
   let found = null;
   try { found = await findRole(roleId, subroleId); } catch (e) { console.error(e); }
   if (!ctx.alive()) return;
   // Old level ids ("normal", "expert-plus") still open the matching level.
   const level = normalizeRoleLevel(rawLevel);
   const count = sanitizeRoleCount(rawCount, roleQuestionCount(level));
-  if (!found || !level || !roleLevels(found.role).includes(level)) {
+  if (!found || !level || !roleLevels(found.role).includes(level) ||
+      (style === 'case' && (found.subrole || level !== 'easy' || !found.role.exclusiveModule?.caseTitle))) {
     root.innerHTML = errorBox('Quiz not found', 'That role, subrole or level does not exist.');
     return;
   }
@@ -574,7 +585,7 @@ async function playRole(root, { roleId, subroleId, level: rawLevel, count: rawCo
   };
   await runQuiz(root, ctx, {
     build,
-    title: `${esc(me.title)} · ${difficultyHtml(level)}`,
+    title: `${esc(me.title)} · ${style === 'case' ? esc(role.exclusiveModule.caseTitle) : difficultyHtml(level)}`,
     ...(guided ? {
       guided: { guideFor: q => guideHtml(guides.get(q.module), q.subtopicTitle, q.subtopic) },
       practiceHref: runHref(key, level, PRACTICE, count, style),

@@ -7,7 +7,13 @@
   "roleOnly": true,
   "fuzzyNumber": 1,
   "questionsPerQuiz": 5,
+  "caseTitle": "Weekend pop-up",
   "subtopics": [
+    { "id": "case-forecast", "title": "Forecast demand", "caseOnly": true, "difficulties": ["medium"] },
+    { "id": "case-order", "title": "Place an order", "caseOnly": true, "difficulties": ["medium"] },
+    { "id": "case-delay", "title": "Handle an extension", "caseOnly": true, "difficulties": ["medium"] },
+    { "id": "case-cost", "title": "Price the rush order", "caseOnly": true, "difficulties": ["medium"] },
+    { "id": "case-close", "title": "Close the books", "caseOnly": true, "difficulties": ["medium"] },
     { "id": "restock", "title": "Restock before a delayed delivery", "difficulties": ["medium", "hard", "expert", "expert-plus"] },
     { "id": "footfall-staffing", "title": "Footfall and staffing", "difficulties": ["medium", "hard", "expert", "expert-plus"] },
     { "id": "markup-margin", "title": "Markup and margin", "difficulties": ["medium", "hard", "expert", "expert-plus"] },

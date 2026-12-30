@@ -8,7 +8,13 @@
   "calculator": true,
   "fuzzy": false,
   "questionsPerQuiz": 5,
+  "caseTitle": "Release review",
   "subtopics": [
+    { "id": "case-baseline", "title": "Count the first results", "caseOnly": true, "difficulties": ["medium"] },
+    { "id": "case-repair", "title": "Retest failures", "caseOnly": true, "difficulties": ["medium"] },
+    { "id": "case-expand", "title": "Expand coverage", "caseOnly": true, "difficulties": ["medium"] },
+    { "id": "case-resources", "title": "Schedule extra tests", "caseOnly": true, "difficulties": ["medium"] },
+    { "id": "case-gate", "title": "Decide whether to ship", "caseOnly": true, "difficulties": ["medium"] },
     {
       "id": "limits",
       "title": "Boundary tests",

@@ -86,6 +86,16 @@ try {
   const fix = await regenerate('code-reviewing','fix-the-bug','expert',2,'python');
   const edit = fix.parts.find(p=>p.id==='fix');
   check('expert distractors explain failing examples',Object.keys(edit.choiceWhy).length>=1 && !edit.choiceWhy[edit.answer]);
+  for (const role of ['retail-manager','quality-engineer']) {
+    const run=await buildRoleQuiz(role,null,'easy',321,5,'case');
+    check(role+' linked case',run.length===5 && run.every(q=>q.seed===321 && questionSeconds(q)===180 && gradeAnswer(q,q.answer).correct));
+    const replay=await buildReviewQuiz(run);
+    check(role+' independent replay',replay.length===5 && replay.every((q,i)=>q.prompt===run[i].prompt));
+    const variant=await buildReviewQuiz(run,true);
+    check(role+' shared fresh seed', variant.length===5 && variant[0].seed!==321 && variant.every(q=>q.seed===variant[0].seed));
+    const normal=await buildRoleQuiz(role,null,'easy',321,20,'simulation');
+    check(role+' no unrelated case stages',normal.every(q=>!q.subtopic.startsWith('case-')));
+  }
   const { loadIndex, loadModule } = await import('./js/lib/engine.js');
   const { render } = await import('./js/views/module.js');
   const { saveAttempt } = await import('./js/lib/storage.js');

@@ -426,7 +426,10 @@ export function followsThrough(q, id, values) {
   return Number.isSafeInteger(n) && n > 0 && n <= 10000 && values[id] > 0 && values[id] === rule[1](n);
 }
 
+import { shopCase, verifyCase } from '../../js/lib/cases.js';
+
 export function generate({ subtopic, difficulty, rng }) {
+  if (subtopic.startsWith('case-')) return shopCase(subtopic, rng);
   if (subtopic === "restock") return restock(rng,difficulty);
   if (!(difficulty in TIER_PARTS)) throw new Error(`Unsupported difficulty: ${difficulty}`);
   if (subtopic === "footfall-staffing") return genStaff(rng, difficulty);
@@ -521,6 +524,7 @@ const ALT = {
 };
 
 export function verify(question, answer) {
+  if (question.params?.kind === 'shop') return verifyCase(question,answer);
   const p = question && question.params;
   if (!p || !answer || typeof answer !== "object") return false;
   const alt = ALT[p.kind];
