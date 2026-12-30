@@ -4,7 +4,7 @@
 // the prompt says which. Data lists have at most 12 values.
 
 // Round half away from zero (the 1e-9 nudge absorbs binary error) and intermediate numbers come from mathutil.
-import { fmtNum, round2 } from "../../js/lib/mathutil.js";
+import { fmtNum, isHalfStep, round2, roundingInput } from "../../js/lib/mathutil.js";
 // Chart reading (Expert): the picture's own data is validated and its gridlines used in verify().
 import { sanitizeVisual, visualAxes } from "../../js/lib/visual.js";
 
@@ -45,7 +45,8 @@ const QUARTILE_METHOD =
 function result(exact, rounded, suffix = "") {
   const shown = fmtAns(exact, rounded);
   if (!rounded || Math.abs(exact - Number(shown)) < 1e-9) return `= **${shown}${suffix}**`;
-  return `≈ ${exact.toFixed(4)}${suffix}, which rounds to **${shown}${suffix}**`;
+  if (isHalfStep(exact)) return `= ${exact.toFixed(3)}${suffix}, exactly halfway. Rounding away from zero gives **${shown}${suffix}**`;
+  return `≈ ${roundingInput(exact)}${suffix}, which rounds to **${shown}${suffix}**`;
 }
 
 // 4 unique numeric choices: correct + 3 distractors from common mistakes, topped up with nearby values.
@@ -731,7 +732,7 @@ function genProbability(difficulty, rng) {
     if (shown === "0.00" || shown === "1.00") return genProbability(difficulty, rng); // too close to 0 or 1 to be useful
     steps[steps.length - 1] += ` ${result(exact, true)}`;
     const base = {
-      prompt: prompt + DEC_NOTE,
+      prompt: prompt + DEC_NOTE + (isHalfStep(exact) ? " Round exact ties away from zero." : ""),
       tolerance: 0.005,
       explanation: steps.join("\n\n"),
       params: { kind, values, format: "decimal" },

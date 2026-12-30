@@ -325,7 +325,7 @@ export function cleanPartMap(v) {
 }
 
 // [{ id, label, correct }] with at most PARTS_MAX entries and unique ids, or null.
-export function cleanParts(list) {
+export function cleanParts(list, answers = null) {
   if (!Array.isArray(list)) return null;
   const out = [];
   const ids = new Set();
@@ -337,7 +337,12 @@ export function cleanParts(list) {
     const close = p.correct ? null : cleanClose(p.close);
     // A part answered with a slider, dial or choice keeps its mode and credit factor (ticket 035).
     const mode = ['choice', 'slider', 'dial'].includes(p.mode) ? cleanMode(p) : {};
-    out.push({ id: p.id, label: isStr(p.label) ? p.label.slice(0, PART_LABEL_MAX) : p.id, correct: p.correct, ...(p.method === true ? { method: true } : {}), ...(close ? { close } : {}), ...mode });
+    const selected = isObj(answers) ? answers[p.id] : null;
+    const why = !p.correct && isStr(selected) && selected.length <= PART_VALUE_MAX && isObj(p.choiceWhy) && p.choiceWhy[selected];
+    out.push({
+      ...(isStr(p.ask) && p.ask ? { ask: p.ask.slice(0, 600) } : {}),
+      ...(isStr(why) && why ? { choiceWhy: { [selected]: why.slice(0, 200) } } : {}),
+      id: p.id, label: isStr(p.label) ? p.label.slice(0, PART_LABEL_MAX) : p.id, correct: p.correct, ...(p.method === true ? { method: true } : {}), ...(close ? { close } : {}), ...mode });
   }
   return out.length ? out : null;
 }
@@ -1161,7 +1166,7 @@ function importObject(incoming, mode) {
       // Optional score weight of a role scenario question (integer 1-6; default 1, so 1 is omitted).
       ...(isWeight(q.weight) && q.weight > 1 ? { weight: q.weight } : {}),
       // Optional per-part results of a multi-part question.
-      ...(cleanParts(q.parts) ? { parts: cleanParts(q.parts) } : {}),
+      ...(cleanParts(q.parts, q.userAnswer) ? { parts: cleanParts(q.parts, q.userAnswer) } : {}),
       // Optional segmented-choice column labels (single question / per multi-part part).
       ...(cleanChoiceCols(q.choiceCols) ? { choiceCols: cleanChoiceCols(q.choiceCols) } : {}),
       ...(cleanPartCols(q.partCols) ? { partCols: cleanPartCols(q.partCols) } : {}),

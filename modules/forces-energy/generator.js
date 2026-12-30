@@ -7,7 +7,7 @@
 const G = 9.8; // N/kg, stated in every question that uses it
 
 // Rounding half away from zero, answer strings (2 dp) and intermediate numbers (up to 4 dp) come from mathutil.
-import { fmtAnswer as fmtAns, fmtNum, round2 } from "../../js/lib/mathutil.js";
+import { fmtAnswer as fmtAns, fmtNum, isHalfStep, round2, roundingInput } from "../../js/lib/mathutil.js";
 const num = (n) => fmtNum(n);
 // Display values: strip binary noise (e.g. 3.6 * 7 = 25.200000000000003).
 const fix = (n) => Math.round(n * 1e6) / 1e6;
@@ -80,7 +80,8 @@ function givenFrom(values, units, unknown, skip = []) {
 function result(exact, rounded, unit) {
   const shown = fmtAns(exact, rounded);
   if (!rounded || Math.abs(exact - Number(shown)) < 1e-9) return `= **${shown} ${unit}**`;
-  return `≈ ${exact.toFixed(4)} ${unit}, which rounds to **${shown} ${unit}**`;
+  if (isHalfStep(exact)) return `= ${exact.toFixed(3)} ${unit}, exactly halfway. Rounding away from zero gives **${shown} ${unit}**`;
+  return `≈ ${roundingInput(exact)} ${unit}, which rounds to **${shown} ${unit}**`;
 }
 
 // 4 unique choices: correct + 3 distractors from common mistakes, topped up with nearby values.
@@ -140,7 +141,7 @@ function single(q, rng) {
 function numPart(id, label, ask, exact, hint, spec) {
   return {
     tie: tie2(exact),
-    part: { id, label, ask, answerType: "number", answer: round2(exact), tolerance: 0.005, hint },
+    part: { id, label, ask: ask + (isHalfStep(exact) ? " Round exact ties away from zero." : ""), answerType: "number", answer: round2(exact), tolerance: 0.005, hint },
     spec: { id, ...spec, rounded: true },
   };
 }

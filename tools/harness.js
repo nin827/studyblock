@@ -424,28 +424,39 @@ function leakIn(ans, hints, context = []) {
 const LEAK_CONSTANTS = new Set(['10', '12', '24', '30', '45', '60', '90', '100', '180', '360', '365', '1000', '3600']);
 const leakKind = (type, a) => (type === 'choice' ? 'hintLeakChoice' : LEAK_CONSTANTS.has(String(a).trim()) ? 'hintLeakConst' : 'hintLeak');
 
-// Rounding half-step heuristic: the explanation shows x with one more decimal ending in 5, and the
-// answer is x rounded to its own decimals (e.g. 1687.5 shown, 1688 stored).
-function halfStepIn(answer, explanation) {
-  if (typeof answer !== 'number' || !Number.isFinite(answer) || typeof explanation !== 'string') return null;
+// Keep incidental matches visible, but separate them from rounding a value
+// to the nearest step. A strong match later in the solution takes priority.
+export function halfStepIn(answer, explanation, ask = '') {
+  if (!Number.isFinite(answer) || typeof explanation !== 'string') return null;
   const s = String(answer);
   if (/e/i.test(s)) return null;
-  const dp = (s.split('.')[1] || '').length;
-  const half = 0.5 * 10 ** -dp;
+  const stored = (s.split('.')[1] || '').length;
+  const places = String(ask).match(/\b(\d+)\s*(?:decimal places?|d\.?\s*p\.?)\b/i);
+  // A stored 1 may mean 1.00. Check the requested precision too.
+  const dp = places && Number(places[1]) <= 10 ? Number(places[1]) : stored;
+  let incidental = null;
   for (const m of explanation.matchAll(/-?\d[\d,]*\.\d+/g)) {
-    const t = m[0].replace(/,/g, '');
-    const dec = t.split('.')[1];
-    if (dec.length !== dp + 1 || !dec.endsWith('5')) continue;
-    const x = Number(t);
-    if (Math.abs(Math.abs(x - answer) - half) >= half * 1e-6) continue;
-    // Only when the explanation rounds it there ("≈ 1687.5, which rounds to …").
+    const shown = m[0].replace(/,/g, '');
+    const dec = shown.split('.')[1].replace(/0+$/, '');
+    const digits = dec.length - 1;
+    if ((digits !== dp && digits !== stored) || !dec.endsWith('5')) continue;
+    const half = 0.5 * 10 ** -digits;
+    if (Math.abs(Math.abs(Number(shown) - answer) - half) >= half * 1e-6) continue;
     const before = explanation.slice(Math.max(0, m.index - 4), m.index);
     const after = explanation.slice(m.index + m[0].length, m.index + m[0].length + 50);
-    // Rounding up or down (ceil/floor: counts, packs, days) is not a half-step.
-    if (/\b(round(s|ed|ing)?|rounding) (it |this |that )?(up|down)\b|\bceil|\bfloor|\bwhole\b/i.test(after)) continue;
-    if (/≈|~/.test(before) || /round|≈|nearest|\bto \d+ (d\.?p|decimal|s\.?f|significant)/i.test(after)) return t;
+    const rounding = /round|≈|nearest|\bto \d+ (d\.?p|decimal|s\.?f|significant)/i;
+    if (!/≈|~/.test(before) && !rounding.test(after)) continue;
+    const clause = after.split(/\n|;|\.(?=\s)/, 1)[0].replace(/\*/g, '');
+    const directed = /\b(?:round(?:s|ed|ing)?\s+(?:(?:it|this|that)\s+)?(?:up|down)|ceil(?:ing)?|floor)\b/i;
+    let reason;
+    if (digits !== dp) reason = 'different requested precision';
+    else if (/round exact ties away from zero/i.test(ask) && /exactly halfway/i.test(clause)) reason = 'explicit tie rule';
+    else if (directed.test(ask) || directed.test(clause)) reason = 'directed rounding';
+    else if (!/≈|~/.test(before) && !rounding.test(clause)) reason = 'rounding belongs to another clause';
+    if (!reason) return { shown };
+    incidental = { shown, reason };
   }
-  return null;
+  return incidental;
 }
 
 const excerpt = (s, n = 160) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n) + '…' : t; };
@@ -461,7 +472,7 @@ function addIssue(rep, kind, ex) {
 
 // Issue kinds that are failures (the rest are informational).
 export const SWEEP_FAILURES = ['throw', 'verifyThrow', 'shape', 'verify', 'selfGrade', 'selfGradeBlocks', 'distractorCredit', 'emptyChoice', 'dupChoices', 'segMix', 'segCount', 'hintLeak', 'givenDropped', 'hintsDropped', 'visualDropped', 'regenerate', 'halfStep'];
-export const SWEEP_INFO = ['dupChoicesNorm', 'hintLeakChoice', 'hintLeakConst', 'verifyAcceptsWrong', 'givenOver'];
+export const SWEEP_INFO = ['halfStepContext', 'dupChoicesNorm', 'hintLeakChoice', 'hintLeakConst', 'verifyAcceptsWrong', 'givenOver'];
 
 function checkChoices(rep, seed, q, where) {
   if (Array.isArray(q.choices)) {
@@ -538,12 +549,12 @@ async function sweepOne(rep, gen, j, seed) {
   // 4. Half-steps (heuristic, from the explanation).
   const expl = typeof raw.explanation === 'string' ? raw.explanation : '';
   if (raw.answerType === 'number') {
-    const x = halfStepIn(raw.answer, expl);
-    if (x) addIssue(rep, 'halfStep', { seed, answer: raw.answer, shown: x });
+    const x = halfStepIn(raw.answer, expl, raw.prompt);
+    if (x) addIssue(rep, x.reason ? 'halfStepContext' : 'halfStep', { seed, answer: raw.answer, ...x });
   } else if (raw.answerType === 'multi' && Array.isArray(raw.parts)) {
     for (const p of raw.parts) if (p?.answerType === 'number') {
-      const x = halfStepIn(p.answer, expl);
-      if (x) addIssue(rep, 'halfStep', { seed, part: p.id, answer: p.answer, shown: x });
+      const x = halfStepIn(p.answer, expl, p.ask);
+      if (x) addIssue(rep, x.reason ? 'halfStepContext' : 'halfStep', { seed, part: p.id, answer: p.answer, ...x });
     }
   }
   // 5. The engine's own path: regenerate (normalise + decorate, which runs the engine's warnings),

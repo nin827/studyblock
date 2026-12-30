@@ -2357,7 +2357,9 @@ export async function runQuiz(root, ctx, opts) {
     const multi = isMulti(q);
     const userAnswer = value === undefined ? (multi ? {} : '')
       : multi ? Object.fromEntries((q.parts || []).map(p => [p.id, String(value?.[p.id] ?? '')])) : String(value ?? '');
-    gResults.push({ q, outcome, tries: gs.tries, hints: hintsUsed(), userAnswer, ...(res?.gradedBy ? { gradedBy: res.gradedBy } : {}) });
+    const parts = multi ? q.parts.map(p => ({ id: p.id, label: p.label,
+      correct: outcome !== 'solution' || !!partEl(p.id)?.classList.contains('is-locked') })) : null;
+    gResults.push({ q, outcome, tries: gs.tries, hints: hintsUsed(), userAnswer, ...(parts ? { parts } : {}), ...(res?.gradedBy ? { gradedBy: res.gradedBy } : {}) });
     applyCalc(q);
     root.querySelectorAll('.answer-form input, .choice, #check, #run-btn, .part-hint-btn, .answer-mode-btn').forEach(el => { el.disabled = true; });
     if (ts) lockTiles();
@@ -2594,6 +2596,7 @@ export async function runQuiz(root, ctx, opts) {
     if (opts.toAttempt && gResults.length) {
       const att = opts.toAttempt(gResults.map(r => ({
         q: r.q, userAnswer: r.userAnswer, correct: r.outcome !== 'solution', credit: r.outcome === 'first' ? 1 : 0,
+        ...(r.parts ? { parts: r.parts } : {}),
         ...(r.gradedBy ? { gradedBy: r.gradedBy } : {}),
       })));
       att.questions = (att.questions || []).map((sq, i) => ({ ...sq, outcome: gResults[i]?.outcome ?? 'solution' }));
@@ -2953,6 +2956,17 @@ export function improveHtml(q, userAnswer, parts = null, live = false) {
   return `<div class="improve"><p class="improve-head">${icon('lightbulb')}<span>What to improve</span><span class="sr-only">: </span></p>${body}</div>`;
 }
 
+// Keep the task and only the reason for the selected distractor, never the whole answer bank.
+function partReviewData(r, result) {
+  const def = r.q.parts?.find(p => p.id === result.id);
+  const selected = ownVal(r.userAnswer, result.id);
+  const why = !result.correct && typeof selected === 'string' && ownVal(def?.choiceWhy, selected);
+  return {
+    ...(def?.ask ? { ask: def.ask.slice(0, 600) } : {}),
+    ...(typeof why === 'string' && why ? { choiceWhy: { [selected]: why.slice(0, 200) } } : {}),
+  };
+}
+
 // Stored question fields for an attempt (mixed quizzes also keep per-question origin).
 export function storedQuestion(r, withOrigin) {
   return {
@@ -2967,7 +2981,7 @@ export function storedQuestion(r, withOrigin) {
     // Role scenario questions: score weight = number of parts (stored only when above 1).
     ...(weightOf(r.q) > 1 ? { weight: weightOf(r.q) } : {}),
     // Multi-part: answer/userAnswer are { [partId]: value } objects, plus per-part results.
-    ...(Array.isArray(r.parts) ? { parts: r.parts.map(p => ({ id: p.id, label: p.label, correct: !!p.correct, ...(p.method ? { method: true } : {}), ...(!p.correct && p.close ? { close: p.close } : {}),
+    ...(Array.isArray(r.parts) ? { parts: r.parts.map(p => ({ id: p.id, label: p.label, ...partReviewData(r, p), correct: !!p.correct, ...(p.method ? { method: true } : {}), ...(!p.correct && p.close ? { close: p.close } : {}),
       ...(['choice', 'slider', 'dial'].includes(p.mode) ? { mode: p.mode, multiplier: p.multiplier } : {}) })) } : {}),
     // Segmented choices: the column labels, so review and History can show the stored string as chips.
     ...(cleanChoiceCols(r.q.choiceCols) ? { choiceCols: cleanChoiceCols(r.q.choiceCols) } : {}),
@@ -3056,7 +3070,7 @@ const ownVal = (o, k) => (isPlainObj(o) && Object.prototype.hasOwnProperty.call(
 
 // Part-by-part results: ✓/✗ with icon + label, the user's value, and the correct value when wrong.
 // `parts` = [{ id, label, correct }] (labels/values may come from imported data: escaped).
-// `defs` (optional) = full part definitions; only their labels are used as a fallback.
+// Review includes each task. Live feedback already has the questions above it.
 // `partCols` (optional) = { [partId]: column labels } for segmented choice parts (values shown as chips).
 export function partListHtml(defs, parts, userAnswer, answer, cls = '', partCols = null) {
   const list = Array.isArray(parts) && parts.length ? parts
@@ -3064,6 +3078,7 @@ export function partListHtml(defs, parts, userAnswer, answer, cls = '', partCols
   return `<ul class="part-results ${cls}">${list.map(p => {
     const ok = p.correct === true;
     const known = typeof p.correct === 'boolean';
+    const ask = cls === 'review-parts' && Array.isArray(defs) ? defs.find(d => d.id === p.id)?.ask : '';
     const close = !ok && p.close && typeof p.close.factor === 'number' ? p.close : null;
     const mine = ownVal(userAnswer, p.id);
     const right = ownVal(answer, p.id);
@@ -3077,6 +3092,7 @@ export function partListHtml(defs, parts, userAnswer, answer, cls = '', partCols
     return `<li class="part-result ${known ? (ok ? 'good' : close ? 'partial' : 'bad') : ''}">
       <span class="part-result-mark">${mark}</span>
       <span class="part-result-body"><span class="part-result-label">${esc(p.label || p.id)}${close || p.method ? ` <span class="part-result-close">${esc(closeText)}</span>` : ''}${pm ? ` <span class="part-result-close">${esc(pm)}</span>` : ''}</span>
+        ${typeof ask === 'string' && ask && ask !== p.label ? `<span class="part-result-ask">${renderInline(ask)}</span>` : ''}
         <span class="part-result-values">${mine === undefined ? '' : `Your answer: <strong>${segsOf(mine, cols) ? answerInline(mine, cols) : esc(String(mine) === '' ? '(blank)' : String(mine))}</strong>`}${!ok && right !== undefined ? `${mine === undefined ? '' : ' · '}Correct: <strong>${answerInline(right, cols)}</strong>` : ''}</span>
         ${typeof p.note === 'string' && p.note ? `<span class="grade-note part-grade-note">${icon('info')}<span>${esc(p.note)}</span></span>` : ''}</span>
     </li>`;

@@ -493,7 +493,7 @@ function genSolving(difficulty, rng) {
       prompt: `Solve \`${logb(b)} x = ${k}\`.${WHOLE}`,
       answerType: "number", answer: b ** k, tolerance: 0,
       explanation: [`\`log_b x = y\` means \`x = bʸ\`.`, `So x = \`${pw(b, k)}\` = **${b ** k}**.`].join("\n\n"),
-      hints: [LOGDEF, `Rewrite it in index form with base ${b}.`],
+      hints: [LOGDEF, "Use the subscript as the base and the right-hand side as its exponent."],
       // The calculator helps evaluate b^k; no rows when the base is also the answer (k = 1).
       ...(k > 1 ? { given: [{ label: "_b", value: b }, { label: "_k", value: k }] } : {}),
       params: { sub: "solving", kind: "log", b, k, c: 0 },

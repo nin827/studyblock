@@ -204,6 +204,53 @@ try {
   prefixes.filter(matches).forEach(box=>box.click());
   root.querySelector('#check').click();
   check('guided correction locks the choices',prefixes.every(box=>box.disabled) && root.querySelector('#next'));
+  cleanup.splice(0).forEach(f=>f());
+  const { importText, snapshot }=await import('./js/lib/storage.js');
+  const { reviewItem, guidedItemHtml }=await import('./js/views/quiz.js');
+  for (const [sub,topic,legacyTopic] of [['case-analyst','transcript','statements'],['fraud-examiner','reconcile','record-patterns']]) {
+    const run=await buildRoleQuiz('investigator',sub,'expert',32,20);
+    check(sub+' uses current scenarios',run.some(q=>q.subtopic===topic) && run.every(q=>q.subtopic!==legacyTopic && questionSeconds(q)===300));
+    const [original,item]=await buildReviewQuiz([legacyTopic,topic].map(subtopic=>({
+      module:'role-investigator',subtopic,difficulty:'expert-plus',seed:1
+    })));
+    check(topic+' original and revised replay separately',original.subtopic===legacyTopic && item.subtopic===topic && original.prompt!==item.prompt);
+    const part=item.parts.find(p=>p.choiceWhy);
+    const wrong=part.choices.find(x=>x!==part.answer);
+    const userAnswer={...item.answer,[part.id]:wrong};
+    const grade=gradeAnswer(item,userAnswer);
+    const stored=storedQuestion({q:item,userAnswer,...grade},true);
+    const selected=stored.parts.find(p=>p.id===part.id);
+    check(topic+' targeted feedback',grade.credit===0.75 && Object.keys(selected.choiceWhy).length===1 && selected.choiceWhy[wrong]===part.choiceWhy[wrong]);
+    const attempt=saveAttempt({module:item.module,subtopic:topic,difficulty:'expert-plus',score:3,total:4,questions:[stored]});
+    const data=snapshot();
+    const record=data.attempts.find(a=>a.id===attempt.id).questions[0];
+    record.parts.find(p=>p.id===part.id).choiceWhy.unused='discard';
+    importText(JSON.stringify(data),'replace');
+    const restored=getAttempts().find(a=>a.id===attempt.id).questions[0];
+    const view=document.createElement('div');
+    view.innerHTML=reviewItem(restored);
+    check(topic+' history preserves tasks and selected reason only',view.querySelectorAll('.part-result-ask').length===4 &&
+      view.querySelector('.improve')?.textContent.includes(part.choiceWhy[wrong]) && !restored.parts.find(p=>p.id===part.id).choiceWhy.unused);
+    view.innerHTML=guidedItemHtml(restored,'solution');
+    check(topic+' guided history includes original tasks',view.querySelectorAll('.part-result-ask').length===4);
+  }
+  const {halfStepIn}=await import('./tools/harness.js');
+  check('ties include trailing zeros and signed decimal answers',
+    halfStepIn(1,'0.9950 rounds to 1.00','Round to 2 decimal places')?.shown==='0.9950' &&
+    halfStepIn(-1.3,'-1.25 rounds to -1.3')?.shown==='-1.25');
+  check('an unrelated midpoint cannot hide a later genuine tie',
+    halfStepIn(3,'2.5 is a midpoint. Next round a length.\n3.5 rounded to 3')?.shown==='3.5');
+  check('directed counts and unrelated figures are still reported',
+    halfStepIn(10,'9.5, up to 10.\nRound trip','Trips (round up)')?.reason==='directed rounding' &&
+    halfStepIn(1,'1.5 times the base. Round the final value.','Round to 2 decimal places')?.reason==='different requested precision');
+  const {roundingInput}=await import('./js/lib/mathutil.js');
+  check('display distinguishes both sides of a rounding tie',roundingInput(41.65502)==='41.65502' &&
+    roundingInput(-41.65498)==='-41.65498' && roundingInput(0.625)==='0.6250');
+  for (const [mid,st,seed] of [['statistics','probability',8],['forces-energy','forces',8]]) {
+    const q=await regenerate(mid,st,'hard',seed);
+    check(mid+' declares tie rule before grading', (q.parts?.find(p=>p.id==='accel')?.ask || q.prompt).includes('ties away from zero') &&
+      q.explanation.includes('exactly halfway') && gradeAnswer(q,q.answer).correct);
+  }
   log.textContent+='DONE';
 } catch(e) { log.textContent+='FAIL '+e.stack; }
 finally { Date.now=now; cleanup.forEach(f=>f()); document.querySelector('main').replaceChildren(); }

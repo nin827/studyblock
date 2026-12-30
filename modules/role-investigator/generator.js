@@ -3,12 +3,14 @@
 // values already drawn (no rng calls), and verify() recomputes every part by another route.
 // All people are made up and named by job only ("the guard"); no real names, no violence. Every rule
 // and figure is stated in the prompt and is for practice only. Verdict parts (Yes/No, Possible/Impossible,
-// Normal/Flagged ...) are decided first and the numbers are then drawn to fit. No answer sits on a rounding
+// Normal/Flagged ...) cover outcomes on both sides of the decision. No answer sits on a rounding
 // half-step, and chained answers are exact, so a rounded earlier answer never changes a later one.
 //
 // Subtopics (tiers medium / hard / expert / expert-plus = 2 / 3 / 4 / 4 parts):
 //   timeline         last-seen times + journeys -> arrival times -> who could have been there        (Case Analyst)
 //   statements       four or five statements, exactly one false -> the liar, the culprit, what follows (Case Analyst)
+//   transcript       compare two accounts and relax the false-statement count (Expert+)
+//   reconcile        remove duplicates before computing strict flag thresholds (Expert+)
 //   record-patterns  a broken arithmetic pattern; first-digit counts against a stated rule           (Fraud Examiner)
 //   flag-odds        true rate, hit rate, false alarms -> counts -> chance a flagged case is real     (Fraud Examiner)
 
@@ -190,6 +192,82 @@ function stText(st, names) {
   return `It was neither ${ref(st.a)} nor ${ref(st.b)}.`;
 }
 
+// Two alternative transcripts. A corrected sentence changes exactly one
+// truth value for every candidate, so the second solution must be recomputed.
+function genTranscript(rng) {
+  const names = pick(rng, 5), ids = names.map((_, i) => i);
+  const wanted = rng.int(1, 4);
+  for (let attempt = 0; attempt < TRY; attempt++) {
+    const sts = ids.map(s => {
+      const [a,b] = shuffled(rng, ids);
+      return { s, t:rng.pick(["is","not","or","nor"]), a, b };
+    });
+    // Don't repeat a claim or its exact opposite.
+    const masks = sts.map(st => ids.reduce((m,i) => m + (holds(st,i) ? 2**i : 0), 0));
+    if (new Set(masks.map(m => Math.min(m,31-m))).size !== 5) continue;
+    const wrong = ids.map(c => ids.filter(i => !holds(sts[i],c)));
+    const exact = ids.filter(i => wrong[i].length === 2);
+    const possible = ids.filter(i => wrong[i].length <= 2);
+    if (exact.length !== 1 || possible.length !== wanted) continue;
+    const original = exact[0];
+    const change = rng.int(0,4);
+    const revised = wrong.map(row => row.includes(change) ? row.filter(i => i !== change) : [...row,change].sort());
+    const next = ids.filter(i => revised[i].length === 2);
+    if (next.length !== 1) continue;
+    const opposite = {is:"not",not:"is",or:"nor",nor:"or"};
+    const replacement = stText({...sts[change],t:opposite[sts[change].t]},names);
+    const lines = sts.map((st,i) => (i+1)+". **"+The(names[i])+'** says "' + stText(st,names) + '"').join("\n");
+    const prompt = "One of these five people took a missing folder. In the original transcript **exactly two statements are false**. A person can tell the truth even if they took the folder.\n\n"+lines;
+    const pair = ([a,b]) => [a+1,b+1].sort().join(" and ");
+    const person = (id,label,ask,c,rows) => ({
+      id,label,ask,answerType:"choice",answer:The(names[c]),choices:shuffled(rng,names.map(The)),
+      hint:"Try each person in turn and record the numbers of the false statements.",
+      choiceWhy:Object.fromEntries(ids.filter(i => i !== c).map(i => [The(names[i]),
+        "If it was "+the(names[i])+", the false statement count would be "+rows[i].length+
+        (rows[i].length ? " (line"+(rows[i].length===1?" ":"s ")+rows[i].map(k=>k+1).join(", ")+")." : ".")+" You need exactly two."]))
+    });
+    // A cycle of five pairs lists each statement twice, including the answer.
+    const cycle = shuffled(rng,wrong[original]).concat(shuffled(rng,ids.filter(i=>!wrong[original].includes(i))));
+    const pairs = cycle.map((i,k) => [i,cycle[(k+1)%5]]);
+    const parts = [
+      person("original","Original account","Who took the folder according to the original transcript?",original,wrong),
+      { id:"pair",label:"False statements",ask:"Which two line numbers are false in the original transcript?",
+        answerType:"choice",answer:pair(wrong[original]),choices:shuffled(rng,pairs.map(pair)),
+        hint:"Find the only row with exactly two false statements. Use the line numbers, not the names mentioned.",
+        choiceWhy:Object.fromEntries(pairs.slice(1).map(row => [pair(row),
+          "Line "+(row.find(i=>!wrong[original].includes(i))+1)+" is true for the person who fits the original rule. Recheck both lines."])) },
+      numPart("possible","Relaxed rule","Using the original transcript, how many people could have taken the folder if at most two statements were false?",possible.length,0,
+        "Include every row with zero, one or two false statements."),
+      person("revised","Revised account",'Replace only line '+(change+1)+' with "'+replacement+'" Restore the rule of exactly two false statements. Who now fits?',next[0],revised)
+    ];
+    const table = ["| Person tested | Original false lines | Revised false lines |","|---|---|---|",
+      ...ids.map(i=>"| "+The(names[i])+" | "+[wrong[i],revised[i]].map(row=>row.map(k=>k+1).join(", ")||"None").join(" | ")+" |")].join("\n");
+    const explanation = "Test each possible person. Reversing line "+(change+1)+" changes only that line in every row.\n\n"+table+
+      "\n\nOnly **"+the(names[original])+"** has exactly two false lines in the original, **"+pair(wrong[original])+"**. Allowing up to two gives **"+possible.length+"** candidates ("+
+      possible.map(i=>the(names[i])).join(", ")+"). After the change only **"+the(names[next[0]])+"** has exactly two false lines.";
+    return finish(prompt,parts,explanation,"inv-transcript",{sts,names,change},[],[
+      "Make a row for each person and a column for each statement.",
+      "The last question changes one column. Recount the false entries after changing it."
+    ]);
+  }
+  return tooMany();
+}
+
+function verifyTranscript({sts,names,change}) {
+  // Independently count true claims by distributing each one to the people it supports.
+  const counts = names.map(()=>0), corrected = counts.slice();
+  const supported = sts.map(({a,b,t},i) => {
+    const set = new Set(t==="is" || t==="not" ? [a] : [a,b]);
+    const yes = names.map((_,j)=>set.has(j) === (t==="is" || t==="or"));
+    yes.forEach((v,j)=>{ if (v) counts[j]++; if (v !== (i===change)) corrected[j]++; });
+    return yes;
+  });
+  if (counts.filter(v=>v===3).length!==1 || corrected.filter(v=>v===3).length!==1) return {};
+  const first = counts.indexOf(3);
+  return {original:The(names[first]),pair:supported.flatMap((s,i)=>s[first]?[]:[i+1]).join(" and "),
+    possible:counts.filter(v=>v>=3).length,revised:The(names[corrected.indexOf(3)])};
+}
+
 function genStatements(rng, tier) {
   const n = tier === "medium" || tier === "hard" ? 4 : 5;
   const wantTruth = rng.next() < 0.5;
@@ -339,6 +417,58 @@ function genRecords(rng, tier) {
     ["Expected counts first, then the 25% bands around them.", "The threshold question works backwards from the band."]);
 }
 
+// The observed counts include duplicates. Thresholds apply only after
+// removing them and must be tested before rounding.
+function genReconciliation(rng) {
+  const N = rng.int(12,36)*10, removed = rng.int(5,20), total = N+removed;
+  const p1 = rng.pick([20,24,25,28,30,32]), p9 = rng.pick([5,7,8,9,10,12]);
+  const limit = rng.pick([10,15,20,25,30]);
+  const d1 = rng.int(1,removed-2), d9 = rng.int(1,removed-d1);
+  function sample(rate) {
+    const lo = Math.ceil(N*rate*(100-limit)/10000);
+    const hi = Math.floor(N*rate*(100+limit)/10000);
+    const count = rng.pick([lo,hi,lo-1,hi+1,rng.int(lo,hi),hi+2]);
+    return {count,expected:N*rate/100,first:hi+1,lo,hi,flag:count<lo || count>hi};
+  }
+  const one = sample(p1), nine = sample(p9);
+  const n1 = one.count+d1, n9 = nine.count+d9;
+  const prompt = "A file contains **"+total+"** invoice rows. The table counts rows by the first digit of the amount. Remove **"+removed+
+    "** duplicate rows in total, including the duplicates shown here. Other digits account for the rest.\n\n"+
+    "| First digit | Rows before cleanup | Duplicates to remove | Expected share |\n|---|---|---|---|\n"+
+    "| 1 | "+n1+" | "+d1+" | "+p1+"% |\n| 9 | "+n9+" | "+d9+" | "+p9+"% |\n\n"+
+    "For this exercise, flag a digit when its cleaned count differs from its expected count by **more than "+limit+
+    "% of that expected count**. Use the cleaned file size and keep exact values until the end. Equality is normal.";
+  const label = v => v ? "Flagged" : "Normal";
+  const verdict = segPart2(rng,"verdict","Review decision","Classify each digit after cleanup.",["Digit 1","Digit 9"],
+    ["Normal","Flagged"],["Normal","Flagged"],[label(one.flag),label(nine.flag)],"Compare each cleaned count with its own range. A value on a boundary is allowed.");
+  const reason = (digit,o) => "Digit "+digit+" has "+o.count+" cleaned rows. The normal range is "+o.lo+" through "+o.hi+".";
+  verdict.choiceWhy = {};
+  for (const [a,b] of verdict.choices) {
+    const why = [a!==verdict.answer[0]?reason(1,one):"",b!==verdict.answer[1]?reason(9,nine):""].filter(Boolean);
+    if (why.length) verdict.choiceWhy[a+" | "+b] = why.join(" ");
+  }
+  const parts = [
+    numPart("size","Cleaned file","How many rows remain after cleanup?",N,0,"Remove the total duplicate count only once."),
+    numPart("expected","Expected 9s","Expected count starting with 9 after cleanup",nine.expected,1,"Apply the expected share to all remaining rows."),
+    numPart("first","Upper threshold","What is the smallest whole count of 9s that would be flagged as too high?",nine.first,0,"Use the first integer strictly above the upper boundary, even when that boundary is an integer."),
+    verdict
+  ];
+  const ex = "After removing "+removed+" rows, **"+N+"** remain. The expected counts are "+one.expected+" for digit 1 and **"+nine.expected+
+    "** for digit 9.\n\nThe upper boundary for digit 9 is "+nine.expected+" times "+(100+limit)+"% = "+(N*p9*(100+limit)/10000)+
+    ". The first integer above it is **"+nine.first+"**.\n\n"+reason(1,one)+" **"+label(one.flag)+"**. "+reason(9,nine)+" **"+label(nine.flag)+"**.";
+  return finish(prompt,parts,ex,"inv-reconcile",{total,removed,p1,p9,d1,d9,n1,n9,limit},
+    [["_rows",total],["_duplicates",removed],["_limit",limit]],["Remove duplicates from the file and each digit group separately.","Use relative differences from the expected counts."]);
+}
+
+function verifyReconciliation({total,removed,p1,p9,d1,d9,n1,n9,limit}) {
+  const size = total-removed;
+  const status = (count,rate) => Math.abs(count*100-size*rate)*100>limit*size*rate ? "Flagged" : "Normal";
+  const expected = size*p9/100;
+  let first = Math.ceil(expected);
+  while (first<=size && status(first,p9)==="Normal") first++;
+  return {size,expected,first,verdict:status(n1-d1,p1)+" | "+status(n9-d9,p9)};
+}
+
 // ---------- flag-odds ----------
 
 function genOdds(rng, tier) {
@@ -417,7 +547,9 @@ function genOdds(rng, tier) {
 export function generate({ subtopic, difficulty, rng }) {
   if (!(difficulty in TIER_PARTS)) throw new Error(`Unsupported difficulty: ${difficulty}`);
   if (subtopic === "timeline") return genTimeline(rng, difficulty);
+  if (subtopic === "transcript") return genTranscript(rng);
   if (subtopic === "statements") return genStatements(rng, difficulty);
+  if (subtopic === "reconcile") return genReconciliation(rng);
   if (subtopic === "record-patterns") return genRecords(rng, difficulty);
   if (subtopic === "flag-odds") return genOdds(rng, difficulty);
   throw new Error(`Unknown subtopic: ${subtopic}`);
@@ -450,6 +582,8 @@ function liarPairs(p) {
 }
 
 const ALT = {
+  "inv-transcript": verifyTranscript,
+  "inv-reconcile": verifyReconciliation,
   "inv-tl1": (p) => {
     const need = p.a.map((x) => x.d), have = p.a.map((x) => p.T - x.t); // minutes available vs journey needed
     const c = have.map((h, i) => h >= need[i]);

@@ -809,7 +809,7 @@ function xArithTermSum(rng) {
       params: { kind: "x-arith-termsum", p, up, n, S, r },
       hints: [
         `Use both facts. The ${ordinal(p)} term gives \`a + (${p} - 1)d = ${up}\`; the sum gives \`${n}/2 × (2a + (${n} - 1)d) = ${S}\`.`,
-        `Divide the sum equation by ${n}/2 so it reads \`2a + ${n - 1}d = …\`, and double the term equation so both start with 2a.`,
+        `Divide the sum equation by ${n}/2 to remove the outer factor. Double the term equation so both start with 2a.`,
         `Subtract one from the other: the a terms cancel and leave one equation in d.`,
       ],
     },

@@ -48,6 +48,16 @@ export const isHalfStep = (x, dp = 2, tol = 1e-6) => {
   return Math.abs(f - Math.floor(f) - 0.5) < tol;
 };
 
+// Show enough digits to distinguish a near miss from a genuine rounding tie.
+// For example, 41.65502 displayed as 41.6550 looks exactly halfway between cents.
+export function roundingInput(n, digits = 4, target = 2) {
+  let shown = n.toFixed(digits);
+  while (digits < 12 && isHalfStep(Number(shown), target) && !isHalfStep(n, target)) {
+    shown = n.toFixed(++digits);
+  }
+  return shown;
+}
+
 export function fmtNum(n, dp = 4) {
   const f = 10 ** dp;
   const r = Math.round(n * f) / f;

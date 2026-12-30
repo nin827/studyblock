@@ -1230,6 +1230,7 @@ body.tiles-dragging, body.tiles-dragging * { cursor: grabbing !important; user-s
 .part-result.bad .part-result-mark { color: var(--wrong-fg); }
 .part-result-body { display: flex; flex-wrap: wrap; column-gap: 8px; min-width: 0; overflow-wrap: anywhere; }
 .part-result-label { font-weight: 700; color: var(--ink); }
+.part-result-ask { flex-basis: 100%; margin-block: .15rem .25rem; color: var(--ink); }
 .part-result-values strong { color: var(--ink); }
 .feedback .part-results { margin: 2px 0; }
 .feedback .part-result { color: var(--ink); }

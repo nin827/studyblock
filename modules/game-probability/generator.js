@@ -12,7 +12,7 @@
 // Shared helpers
 
 // Rounding half away from zero and intermediate numbers (up to 4 dp, never "-0") come from mathutil.
-import { fmtNum, round2 } from "../../js/lib/mathutil.js";
+import { fmtNum, round2, roundingInput } from "../../js/lib/mathutil.js";
 
 function fmt2(n) {
   const r = round2(n);
@@ -41,7 +41,7 @@ function result(exact, rounded = true, suffix = "") {
   if (!rounded) return `= **${exact}${suffix}**`;
   const shown = fmt2(exact);
   if (Math.abs(exact - Number(shown)) < 1e-9) return `= **${shown}${suffix}**`;
-  return `≈ ${exact.toFixed(4)}${suffix}, which rounds to **${shown}${suffix}**`;
+  return `≈ ${roundingInput(exact)}${suffix}, which rounds to **${shown}${suffix}**`;
 }
 
 // 4 distinct numeric choices: the answer + 3 plausible mistakes, topped up with nearby values.

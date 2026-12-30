@@ -10,7 +10,7 @@ const nearTie = (x, k) => {
   const v = Math.abs(x) * 10 ** k;
   return Math.abs(v - Math.floor(v) - 0.5) < 1e-6;
 };
-import { fmtNum } from "../../js/lib/mathutil.js";
+import { fmtNum, roundingInput } from "../../js/lib/mathutil.js";
 const num = (n) => fmtNum(n);
 // "$4.20", "$12" (whole dollars), from dollars.
 function cash(d) {
@@ -18,7 +18,7 @@ function cash(d) {
   return Number.isInteger(r) ? `$${r}` : `$${r.toFixed(2)}`;
 }
 const cash2 = (d) => `$${roundK(d, 2).toFixed(2)}`; // always 2 decimals (results)
-const approx = (x, k = 4) => (Math.abs(x * 10 ** k - Math.round(x * 10 ** k)) < 1e-6 ? `= ${num(x)}` : `≈ ${x.toFixed(k)}`);
+const approx = (x, k = 4) => (Math.abs(x * 10 ** k - Math.round(x * 10 ** k)) < 1e-6 ? `= ${num(x)}` : `≈ ${roundingInput(x, k)}`);
 const EXACT = { fuzzyNumber: 0 };
 const CENTS = " Give your answer in dollars, rounded to the nearest cent.";
 const letters = ["A", "B", "C", "D"];

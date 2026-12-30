@@ -866,7 +866,7 @@ export const MULTI_MAX_PARTS = 4;
 // One part of a multi-part question, normalised like a single question.
 // `hint` (guided mode, optional): one markdown string, sanitised like `hints`.
 // `choiceWhy` (ticket 032): { [choice string]: why that wrong option is tempting } for the
-// "What to improve" box (js/lib/diagnose.js). In memory only; ≤ 10 entries, ≤ 200 chars each.
+// "What to improve" box (js/lib/diagnose.js). Only the chosen reason is saved. ≤ 10 entries, ≤ 200 chars each.
 function cleanChoiceWhy(w) {
   if (!w || typeof w !== 'object' || Array.isArray(w)) return undefined;
   const out = {};
