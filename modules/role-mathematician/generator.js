@@ -1017,7 +1017,64 @@ function verifyTier(question, p, answer) {
 
 // ---------- dispatch ----------
 
+// Keep the original three-part derivations available for exact replay.
+// A final-line slip formerly made the correction and final task identical.
+function extendDerivation(q, rng) {
+  const p = q.params;
+  const value = q.parts[2].answer;
+  const shown = p.shown[p.shown.length - 1];
+  const delta = rng.int(2, 5);
+  let ask, answer, hint, working, label;
+  if (p.kind === "der-linear") {
+    label = "Solution x";
+    const rhs = p.e + p.a * delta;
+    ask = "If the original right-hand side changes to " + rhs + ", what is the new solution x?";
+    answer = value + p.c * delta;
+    hint = "Keep the left-hand side unchanged and isolate x again.";
+    working = "The right side increases by " + (rhs - p.e) + ". Divide the increase by " + p.a + " and multiply by " + p.c + " to get the change in x.";
+  } else if (p.kind === "der-tangent") {
+    label = "Intercept q";
+    const at = p.p + (p.p < 0 ? -delta : delta);
+    ask = "What is the y-value on the corrected tangent at x = " + at + "?";
+    answer = (2 * p.a * p.p + p.b) * at + value;
+    hint = "Evaluate the tangent line, keeping the original point of tangency.";
+    working = "Use the corrected gradient and intercept in the line at x = " + at + ".";
+  } else {
+    label = "Variance";
+    ask = "If each observation x is replaced by " + delta + "x + 3, what is the new population variance?";
+    answer = value * delta ** 2;
+    hint = "How does the transformation affect each distance from the new mean?";
+    working = "The shift cancels when subtracting the mean. Each squared distance scales by " + delta + " squared.";
+  }
+  q.parts.splice(2, 1,
+    { id:"error", label:"Signed error", ask:label + " in the final line minus its correct value. What is this signed difference?",
+      answerType:"number", answer:shown-value, tolerance:0, hint:"Carry the correction through every later step. Subtract the true result from the displayed result." },
+    { id:"apply", label:"Apply the correction", ask, answerType:"number", answer, tolerance:0, hint });
+  q.explanation += "\n\nThe signed error is " + shown + " minus (" + value + ") = **" + (shown-value) + "**.\n\n" + working + " The new result is **" + answer + "**.";
+  p.delta = delta;
+  return q;
+}
+
+function verifyExtension(p, candidate) {
+  const error = partNum(candidate, "error"), applied = partNum(candidate, "apply");
+  if (!Number.isInteger(error) || !Number.isInteger(applied)) return false;
+  const final = p.shown[p.shown.length - 1] - error;
+  if (!verifyDerivation(p, { ...candidate, final })) return false;
+  if (p.kind === "der-linear") return p.a * (applied - p.b) === p.c * (p.e + p.a * p.delta - p.d);
+  if (p.kind === "der-tangent") {
+    const x = p.p + Math.sign(p.p) * p.delta;
+    // The gap between the quadratic and the tangent is a(x-p)^2.
+    return applied === p.a * x * x + p.b * x + p.c - p.a * (x - p.p) ** 2;
+  }
+  const values = p.data.map(x => p.delta * x + 3);
+  const n = values.length;
+  return applied * n * n === n * sum(values.map(x => x * x)) - sum(values) ** 2;
+}
+
 export function generate({ subtopic, difficulty, rng }) {
+  if (subtopic === "derivation-impact" && difficulty === "expert-plus") {
+    return extendDerivation(generate({ subtopic:"check-derivation", difficulty, rng }), rng);
+  }
   if (TIER_IDS.includes(difficulty)) {
     const t = TIER_GENS[subtopic];
     if (!t) throw new Error(`Unknown subtopic: ${subtopic}`);
@@ -1143,7 +1200,7 @@ export function verify(question, answer) {
     return near(partNum(answer, "amount"), A(p.T), 0.05) && timeOk && near(partNum(answer, "rate"), rate, 0.005 + 1e-6);
   }
   if (p.kind && p.kind.endsWith("-t")) { try { return verifyTier(question, p, answer); } catch { return false; } }
-  if (p.kind && p.kind.startsWith("der-")) return verifyDerivation(p, answer);
+  if (p.kind && p.kind.startsWith("der-")) return p.delta ? verifyExtension(p, answer) : verifyDerivation(p, answer);
   return false;
 }
 

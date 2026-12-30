@@ -4,7 +4,94 @@ const choice = (rng,id,label,ask,answer,choices,hint) =>
 
 import { releaseCase, verifyCase } from '../../js/lib/cases.js';
 
+// Expert+ uses distinct IDs so previously saved questions keep their meaning.
+function advanced(topic,rng) {
+  const gate = (ok,ask,hint) => choice(rng,"gate","Decision",ask,ok?"Yes":"No",["Yes","No"],hint);
+  if (topic==="coverage-plan") {
+    const a=rng.int(25,60), b=rng.int(20,50), overlap=rng.int(4,16);
+    const covered=a+b-overlap, total=covered+rng.int(8,30);
+    const target=rng.int(85,99), missing=Math.max(0,Math.ceil(total*target/100)-covered);
+    const rate=rng.int(3,7), hours=Math.ceil(missing/rate), capacity=Math.max(1,hours+rng.int(-2,1));
+    const prompt="**Coverage plan** · Of "+total+" requirements, suite A covers "+a+" and suite B covers "+b+
+      ". They share exactly "+overlap+" requirements. The target is at least "+target+
+      "% of all requirements. Each one-hour session covers up to "+rate+" previously uncovered requirements. Available time is "+capacity+(capacity===1?" hour.":" hours.");
+    return make(prompt,[
+      num("union","Combined coverage","How many distinct requirements are covered?",covered,"Count the common requirements once."),
+      num("missing","Shortfall","How many additional requirements are needed to meet the target?",missing,"Round the target count up before subtracting."),
+      num("hours","Schedule","What is the minimum number of whole sessions needed?",hours,"Allow a session for any remainder."),
+      gate(hours<=capacity,"Can the team meet the target in the time available?","Compare the required sessions with the hours available.")
+    ],{kind:topic,a,b,overlap,total,target,rate,capacity},[
+      a+" + "+b+" minus the shared "+overlap+" gives the distinct count.",
+      "The target requires at least "+Math.ceil(total*target/100)+" covered. Only add what is missing.",
+      "Divide "+missing+" by "+rate+" and round up.",
+      "The team needs "+hours+" sessions and has time for "+capacity+"."
+    ]);
+  }
+  const total=rng.int(65,160), failed=rng.int(6,18), repaired=rng.int(2,failed);
+  const limit=topic==='run-log' ? rng.int(2,9) : rng.int(5,14), left=failed-repaired;
+  const repairText=repaired+" of the original failures now pass.";
+  if (topic==="run-log") {
+    const skipped=rng.int(1,10), ran=total-skipped, duplicates=rng.int(3,12);
+    const rows=ran+duplicates+failed, minimum=total-rng.int(3,10);
+    const prompt="**Release log** · The plan includes "+total+" checks. The log has "+rows+
+      " rows. Each executed check ran once initially. All "+failed+" initial failures were retested once each. The log also includes "+
+      duplicates+" extra runs of checks that already passed. "+repairText+
+      " All other results stayed the same. Shipping requires at least "+minimum+" distinct checks executed and at most "+limit+" unresolved failures.";
+    return make(prompt,[
+      num("ran","Unique checks","How many distinct checks ran?",ran,"Remove both types of repeat run from the log."),
+      num("skipped","Unexecuted","How many planned checks never ran?",skipped,"Compare unique checks with the plan."),
+      num("passes","Final passes","How many distinct checks now pass?",ran-left,"Exclude failures still unresolved."),
+      gate(ran>=minimum && left<=limit,"May this version ship?","Both the coverage and failure limits must hold.")
+    ],{kind:topic,total,rows,duplicates,failed,repaired,minimum,limit},[
+      "Remove "+failed+" retests and "+duplicates+" extra passes from "+rows+" rows.",
+      "Subtract "+ran+" unique checks from "+total+" planned.",
+      "Of "+ran+" executed, the unresolved count is "+left+".",
+      "Compare "+ran+" with the minimum of "+minimum+" and "+left+" with the maximum of "+limit+"."
+    ]);
+  }
+  const regressions=rng.int(1,8), tolerance=rng.int(1,8), now=left+regressions;
+  const prompt="**Regression review** · Both builds ran the same "+total+" checks once each. In the first build "+failed+
+    " failed. In the second, "+repairText+" The total failure count in the second build is "+now+
+    ". Every check either passes or fails. Approval requires at most "+limit+" total failures and at most "+
+    tolerance+" newly failing checks.";
+  return make(prompt,[
+    num("persistent","Persistent failures","How many checks failed in both builds?",left,"Subtract repairs from the original failures."),
+    num("new","Regressions","How many checks changed from pass to fail?",regressions,"Remove persistent failures from the latest total."),
+    num("stable","Stable passes","How many checks passed in both builds?",total-failed-regressions,"Exclude every check that failed in either build."),
+    gate(now<=limit && regressions<=tolerance,"Can the second build be approved?","Test the overall limit and the new-failure limit separately.")
+  ],{kind:topic,total,failed,repaired,now,limit,tolerance},[
+    "Subtract "+repaired+" repairs from "+failed+" initial failures.",
+    "Subtract "+left+" persistent failures from the latest count of "+now+".",
+    "Of "+(total-failed)+" initial passes, "+regressions+" now fail.",
+    "Compare "+now+" with the overall limit of "+limit+" and "+regressions+" with the regression limit of "+tolerance+"."
+  ]);
+}
+
+function verifyAdvanced(p,answer) {
+  const yes = condition => condition ? "Yes" : "No";
+  let expected;
+  if (p.kind==="coverage-plan") {
+    const union=p.a+(p.b-p.overlap);
+    if (!(p.total>0 && p.total<=200 && p.rate>0 && p.target<=100 && union>0)) return false;
+    let missing=0;
+    while ((union+missing)*100<p.target*p.total) missing++;
+    let hours=0;
+    while (hours*p.rate<missing) hours++;
+    expected={union,missing,hours,gate:yes((union+p.capacity*p.rate)*100>=p.total*p.target)};
+  } else if (p.kind==="run-log") {
+    const initialPasses=p.rows-p.duplicates-2*p.failed;
+    const passes=initialPasses+p.repaired, ran=initialPasses+p.failed;
+    expected={ran,skipped:p.total-ran,passes,gate:yes(ran>=p.minimum && ran-passes<=p.limit)};
+  } else {
+    const stable=p.total-p.now-p.repaired;
+    const changed=p.total-p.failed-stable;
+    expected={persistent:p.now-changed,new:changed,stable,gate:yes(changed<=p.tolerance && p.now<=p.limit)};
+  }
+  return Object.entries(expected).every(([k,v])=>String(answer[k])===String(v));
+}
+
 export function generate({rng,subtopic,difficulty}) {
+  if (["run-log","coverage-plan","regression-gate"].includes(subtopic)) return advanced(subtopic,rng);
   if (subtopic.startsWith('case-')) return releaseCase(subtopic, rng);
   const count = {medium:2,hard:3,expert:4,"expert-plus":4}[difficulty];
   const top = difficulty==="expert-plus";
@@ -54,6 +141,7 @@ function make(prompt,parts,params,steps) {
 }
 export function verify(q,answer) {
   if (q.params?.kind === 'release') return verifyCase(q,answer);
+  if (["run-log","coverage-plan","regression-gate"].includes(q.params?.kind)) return verifyAdvanced(q.params,answer);
   const {lo,hi,lower,step,total,skipped,failed,fixed,budget,top}=q.params;
   const valid=lo?Array.from({length:hi-lo+1},(_,i)=>lo+i):[];
   const passed=total-failed-skipped;

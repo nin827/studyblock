@@ -87,6 +87,28 @@ try {
     const run=await buildRoleQuiz('quality-engineer',null,'easy',42,10,style);
     check(style,run.length===10 && run.filter(q=>q.scenario).length===({foundation:2,balanced:5,simulation:10})[style]);
   }
+  for (const [id,pool] of [['release-analyst',['regression-gate','run-log']],['test-analyst',['limits','coverage-plan']]]) {
+    const run=await buildRoleQuiz('quality-engineer',id,'expert',45,20);
+    check(id+' Expert pool',run.length===20 && pool.every(s=>run.some(q=>q.subtopic===s)) &&
+      run.every(q=>pool.includes(q.subtopic) && questionSeconds(q)===300 && gradeAnswer(q,q.answer).correct));
+    const again=await buildReviewQuiz(run);
+    check(id+' exact replay',again.length===run.length && again.every((q,i)=>q.prompt===run[i].prompt));
+  }
+  const old=await buildReviewQuiz(['release','coverage','retest'].map(subtopic=>({
+    module:'role-quality-engineer',subtopic,difficulty:'expert-plus',seed:7932
+  })));
+  check('original QA questions remain replayable',old.length===3 && old.every(q=>q.prompt.includes('124 planned checks') && q.prompt.includes('extra runs')));
+  const derivations=await buildReviewQuiz(['check-derivation','derivation-impact'].map(subtopic=>({
+    module:'role-mathematician',subtopic,difficulty:'expert-plus',seed:7932
+  })));
+  const [legacy,impact]=derivations;
+  check('last-step derivation keeps legacy marks and adds distinct new tasks',legacy.prompt===impact.prompt &&
+    legacy.parts.length===3 && Number(legacy.answer.final)===-29 && Number(impact.answer.error)===120 &&
+    impact.parts.length===4 && gradeAnswer(impact,impact.answer).correct &&
+    gradeAnswer(impact,{...impact.answer,error:-120}).credit===0.75);
+  const math=await buildRoleQuiz('mathematician',null,'expert',50,30);
+  check('new derivations appear in Expert runs',math.some(q=>q.subtopic==='derivation-impact') &&
+    !math.some(q=>q.subtopic==='check-derivation'));
   await buildRoleQuiz('retail-manager',null,'expert',33,5);
   const q=await regenerate('role-retail-manager','restock','expert-plus',11);
   const values={...q.answer,demand:Number(q.answer.demand)+1,need:Number(q.answer.need)+1};

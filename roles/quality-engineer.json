@@ -25,5 +25,32 @@
       "weight": 2
     }
   },
-  "subroles": []
+  "subroles": [
+    {
+      "id": "test-analyst",
+      "title": "Test Analyst",
+      "icon": "clipboard-check",
+      "description": "Check boundaries, identify gaps between test suites and plan the next round of tests.",
+      "mix": {
+        "boolean-logic": { "weight": 3 },
+        "deduction": { "weight": 3 },
+        "code-reviewing": { "weight": 2 },
+        "statistics": { "weight": 1 }
+      },
+      "exclusiveSubtopics": ["limits", "coverage"]
+    },
+    {
+      "id": "release-analyst",
+      "title": "Release Analyst",
+      "icon": "clipboard-check",
+      "description": "Reconcile run logs, distinguish repairs from regressions and decide whether a release passes its checks.",
+      "mix": {
+        "statistics": { "weight": 3 },
+        "ratios-percentages": { "weight": 3 },
+        "code-reviewing": { "weight": 2 },
+        "boolean-logic": { "weight": 1 }
+      },
+      "exclusiveSubtopics": ["release", "retest"]
+    }
+  ]
 }

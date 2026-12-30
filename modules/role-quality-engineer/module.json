@@ -10,6 +10,9 @@
   "questionsPerQuiz": 5,
   "caseTitle": "Release review",
   "subtopics": [
+    { "id": "run-log", "title": "Reconcile a release log", "replaces": "release", "difficulties": ["expert-plus"] },
+    { "id": "coverage-plan", "title": "Plan coverage across suites", "replaces": "coverage", "difficulties": ["expert-plus"] },
+    { "id": "regression-gate", "title": "Assess new regressions", "replaces": "retest", "difficulties": ["expert-plus"] },
     { "id": "case-baseline", "title": "Count the first results", "caseOnly": true, "difficulties": ["medium"] },
     { "id": "case-repair", "title": "Retest failures", "caseOnly": true, "difficulties": ["medium"] },
     { "id": "case-expand", "title": "Expand coverage", "caseOnly": true, "difficulties": ["medium"] },

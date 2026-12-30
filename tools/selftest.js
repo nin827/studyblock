@@ -105,8 +105,23 @@ function renderSweep(r) {
 
 function renderAudit(r) {
   const flagged = r.rows.filter(x => x.flag || x.error);
-  const cols = ['module', 'subtopic', 'pair', 'flag', 'jac', 'len ×', 'Δdig', 'Δnums', 'Δparts', 'Δchoices', 'templates', 'unique prompts', 'explained', 'hints', 'choice feedback'];
-  const row = x => [x.id, x.st, x.pair, x.flag || x.error || '', x.jac, x.dPlen, x.dDig, x.dNums, x.dParts, x.dChoices, x.tpl, ...['unique','explained','hinted','diagnosed'].map(k => x.quality?.map(v => v[k] + '/' + (k === 'diagnosed' ? v.choices : v.samples)).join(' → ') ?? '')];
+  function comparison(x) {
+    if (!x.examples) return x.pair;
+    const body = h('div', {class:'audit-examples'});
+    const details = h('details', {}, h('summary', {}, x.pair), body);
+    details.addEventListener('toggle', () => {
+      if (!details.open || body.childNodes.length) return;
+      body.append(h('p', {}, 'Seed ' + x.examples[0].seed));
+      for (const e of x.examples) {
+        body.append(h('strong', {}, e.topic + ' · ' + e.level), pre(e.prompt));
+        if (e.tasks.length) body.append(h('ol', {}, e.tasks.map(t => h('li', {}, t))));
+        if (e.options.length) body.append(h('p', {}, e.options.join(' · ')));
+      }
+    });
+    return details;
+  }
+  const cols = ['module', 'subtopic', 'pair (expand to compare)', 'flag', 'jac', 'len ×', 'Δdig', 'Δnums', 'Δparts', 'Δchoices', 'templates', 'unique prompts', 'explained', 'hints', 'choice feedback'];
+  const row = x => [x.id, x.st, comparison(x), x.flag || x.error || '', x.jac, x.dPlen, x.dDig, x.dNums, x.dParts, x.dChoices, x.tpl, ...['unique','explained','hinted','diagnosed'].map(k => x.quality?.map(v => v[k] + '/' + (k === 'diagnosed' ? v.choices : v.samples)).join(' → ') ?? '')];
   return [
     h('p', {}, `${r.rows.length} level pairs, ${flagged.length} flagged, ${r.seeds} seeds per level (${r.seedFormula}), ${fmtMs(r.ms)}. Flags are heuristic.`),
     r.loadErrors.length ? pre(r.loadErrors) : '',

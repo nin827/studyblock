@@ -2239,7 +2239,12 @@ export function roleScenarioSubtopics(role, subrole, tier = EXPERT_PLUS) {
   if (!mod) return [];
   const has = st => Array.isArray(st.difficulties) && st.difficulties.includes(tier);
   const pick = subrole && subrole.exclusiveSubtopics.length ? subrole.exclusiveSubtopics : null;
-  return mod.subtopics.filter(st => !st.caseOnly && has(st) && (!pick || pick.includes(st.id)));
+  // A replacement gets its own seed namespace. The previous topic stays
+  // loadable for exact mistake replay, including in older specializations.
+  const pool = mod.subtopics.filter(st => !st.caseOnly && has(st));
+  const retired = new Set(pool.map(st => st.replaces).filter(Boolean));
+  return pool.filter(st => !retired.has(st.id) &&
+    (!pick || pick.includes(st.id) || (st.replaces && pick.includes(st.replaces))));
 }
 
 // How many questions of an n-question run at role `level` are role-only scenarios: all of them at

@@ -52,3 +52,13 @@ Historical source analysis uses fictional archive extracts. Data interpretation 
 Number Bases and Networking now each include four levels of select-all questions. Hard contributes three minutes, Expert four. Learners can change their choices before checking. A complete set earns one point regardless of selection order. Guided practice keeps an incorrect selection editable. Review and imported history retain option labels. Seven earlier full-catalog flags remain across 2,428 combinations at ten seeds. No new failures appeared.
 
 After revising hints about binary place values, carrying and hex digits, all 36 computing combinations passed at 200 seeds, including every single-option change to the correct set. The practice page verified 322 skill links across 81 subjects, saved selections, retry and named controls. Prerequisite links now extend to Algebra, Calculus, Fractions, Geometry, Probability, Sequences, Structures and Trigonometry. All 696 role combinations passed at two seeds.
+
+## Sixth iteration
+
+The developer audit now expands each pair into the actual prompts, tasks and options sampled at the same seed. With role modules and 30 seeds it flagged 81 of 1,382 pairs. The prompt-length heuristic still flags the tangent derivation even though learners now perform two additional calculations. Keep comparing the work involved.
+
+At seed 7932, Archaeologist moves from reading counts to recovering the total, allocating a ratio and updating shares. Surveyor adds a reverse tolerance calculation. Investigator statements changes the third task to removing a false clue. Review the rest of the Investigator question next because the first two tasks and the last decision repeat. In the original Mathematician derivations, correction and final result coincided at 281 of seeds 1 through 1,000. The new Expert+ scenario asks for signed error and a changed equation, tangent evaluation or variance transformation.
+
+Test Analyst and Release Analyst specialize the QA mix. Expert+ now requires reconciling log rows, scheduling coverage with overlap or separating regressions from repairs. The replaces field in a role-only subtopic redirects new draws for the specified tier, including specializations. Keep the earlier IDs and generators for replay. The comparison tool follows replacements while the sweep checks both versions.
+
+Verification covered 41 combinations at 500 seeds across QA and Mathematician, all 704 role runs at two seeds, and the isolated practice checks. A separate 5,000-seed check per new scenario rejected individual changes to every part. The standalone Release Analyst Expert assessment displayed 25 minutes for five four-part questions.

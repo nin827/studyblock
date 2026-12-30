@@ -670,6 +670,8 @@ async function runAudit(params, onProgress) {
         const levels = levelsOf(mod, st).filter(x => order.includes(x) && cells.some(c => c.st.id === st.id && c.level === x));
         const stats = {};
         for (const lv of levels) {
+          const source = mod.subtopics.find(t => t.replaces === st.id && t.difficulties.includes(lv)) || st;
+          let example = null;
           const sk = new Set(); const tpl = new Set();
           const prompts = new Set(), positions = {};
           let explained = 0, hinted = 0, choices = 0, diagnosed = 0;
@@ -677,7 +679,12 @@ async function runAudit(params, onProgress) {
           for (let i = 0; i < params.seeds; i++) {
             const s = params.start + i;
             try {
-              const q = gen.generate(lang ? { subtopic: st.id, difficulty: lv, rng: createRng(s * 7919 + 13), lang } : { subtopic: st.id, difficulty: lv, rng: createRng(s * 7919 + 13) });
+              const seed = s * 7919 + 13;
+              const q = gen.generate({ subtopic: source.id, difficulty: lv, rng: createRng(seed), ...(lang ? {lang} : {}) });
+              // Never present two different draws as a same-seed comparison.
+              if (!i) example = { seed, level: lv, topic: source.id, prompt: String(q.prompt),
+                tasks: (q.parts || []).map(p => p.ask || p.label || p.id),
+                options: q.selectAll || q.choices || [] };
               ok++;
               const p = String(q.prompt); plen += p.length;
               prompts.add(p);
@@ -691,11 +698,11 @@ async function runAudit(params, onProgress) {
                 if (part.choiceWhy && Object.keys(part.choiceWhy).length) diagnosed++;
               }
               const n = nums(p); nd += n.length; nmax += n.length ? Math.max(...n) : 0;
-              parts += q.parts?.length || 1; ch += q.choices?.length || 0;
+              parts += q.parts?.length || 1; ch += q.choices?.length || q.selectAll?.length || 0;
               sk.add(skel(p)); tpl.add(q.meta?.template ?? q.meta?.kind ?? q.params?.kind ?? '');
             } catch { /* counted as not ok */ }
           }
-          stats[lv] = ok ? { ok, quality: { samples: ok, unique: prompts.size, explained, hinted, choices, diagnosed, positions }, plen: plen / ok | 0, nums: +(nd / ok).toFixed(1), dig: +(nmax / ok).toFixed(1), parts: +(parts / ok).toFixed(1), choices: +(ch / ok).toFixed(1), sk, tpl: tpl.size } : { ok: 0 };
+          stats[lv] = ok ? { ok, example, quality: { samples: ok, unique: prompts.size, explained, hinted, choices, diagnosed, positions }, plen: plen / ok | 0, nums: +(nd / ok).toFixed(1), dig: +(nmax / ok).toFixed(1), parts: +(parts / ok).toFixed(1), choices: +(ch / ok).toFixed(1), sk, tpl: tpl.size } : { ok: 0 };
         }
         for (let i = 0; i + 1 < levels.length; i++) {
           const a = stats[levels[i]], b = stats[levels[i + 1]];
@@ -704,6 +711,7 @@ async function runAudit(params, onProgress) {
           const jac = inter / (a.sk.size + b.sk.size - inter);
           const r = {
             id: mod.id, st: st.id, pair: `${levels[i]}>${levels[i + 1]}`,
+            examples: a.example && b.example ? [a.example, b.example] : null,
             quality: [a.quality,b.quality], jac: +jac.toFixed(2), dPlen: +(b.plen / a.plen).toFixed(2), dDig: +(b.dig - a.dig).toFixed(1),
             dNums: +(b.nums - a.nums).toFixed(1), dParts: +(b.parts - a.parts).toFixed(1),
             dChoices: +(b.choices - a.choices).toFixed(1), tpl: `${a.tpl}>${b.tpl}`,
