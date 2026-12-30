@@ -10,4 +10,4 @@ Read the legend before comparing groups. A rate uses the size of its own group a
 
 ## Missing table values
 
-Use the visible row and column totals. For linked blanks, solve the row or column with only one unknown first.
+Use the visible row and column totals. For linked blanks, solve the row or column with only one unknown first. If the morning total is blank, subtract the afternoon total from the full-day count. Then use that morning total to find the missing category.

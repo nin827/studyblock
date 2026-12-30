@@ -34,6 +34,7 @@ export function attemptMistakes(a) {
     if (mod === MIX_MODULE || mod === ROLE_MODULE || !Number.isFinite(q.seed)) continue;
     out.push({
       attemptId: a.id, ts: a.ts, module: mod, subtopic: sub, difficulty: diff, seed: q.seed, credit: creditOf(q),
+      saved: { prompt: q.prompt, visual: q.visual },
       ...(isLang(q.lang) ? { lang: q.lang } : {}),
       ...(weightOf(q) > 1 ? { weight: weightOf(q) } : {}),
       ...(a.module === ROLE_MODULE && isStr(a.subtopic) ? { role: a.subtopic } : {}),

@@ -220,10 +220,10 @@ function genLinearHard(rng) {
   };
 }
 
-function genQuadratic(difficulty, rng) {
+function genQuadratic(difficulty, rng, saved) {
   let R;
   if (difficulty === "medium") R = 9;
-  else if (difficulty === "hard") return genQuadHard(rng);
+  else if (difficulty === "hard") return genQuadHard(rng, saved);
   else throw new Error(`quadratic-roots has no "${difficulty}" level`);
 
   const r1 = rng.int(-R, R);
@@ -276,7 +276,7 @@ function genQuadratic(difficulty, rng) {
 // quadratic-roots / hard: the equation is not in the form x² + px + q = 0, so rearrange or expand first.
 //   form "move":  x² = Bx + C
 //   form "brackets": (x + m)(x + n) = k   (the roots are NOT -m and -n)
-function genQuadHard(rng) {
+function genQuadHard(rng, saved) {
   const r1 = rng.int(-12, 12);
   let r2;
   do {
@@ -307,6 +307,14 @@ function genQuadHard(rng) {
       m = rng.int(-8, 8);
       n = -sum - m;
     } while (m === 0 || n === 0);
+    // Keep both roots and the random stream. If the displayed brackets
+    // already give the roots, shift their constants while preserving the sum.
+    const original = `Find the larger root of \`(x${signedTerm(m)})(x${signedTerm(n)}) = 0\``;
+    if (m * n === prod && saved?.prompt !== original) {
+      const shift = [1, 2, 3, 4].find(t => m + t !== 0 && n - t !== 0 && t !== n - m);
+      m += shift;
+      n -= shift;
+    }
     k = m * n - prod;
     eq = `(x${signedTerm(m)})(x${signedTerm(n)}) = ${k}`;
     steps = [
@@ -314,7 +322,9 @@ function genQuadHard(rng) {
       `Move ${k} across: \`${quadText(-sum, prod)}\`, which factorises as \`${factor(big)}${factor(small)} = 0\`.`,
       `So x = ${big} or x = ${small}. The larger root is **${big}**.`,
     ];
-    hints = [
+    hints = k === 0 ? [
+      "The product is zero. Set each bracket equal to zero, then compare the two roots."
+    ] : [
       `The right side is not 0, so you cannot read the roots straight from the brackets. Expand the left side first.`,
       `Then subtract the number on the right so the equation equals 0.`,
       `Factorise the result (two numbers that multiply to the constant and add to the x coefficient) and give the **larger** root.`,
@@ -424,7 +434,7 @@ function genSimultaneous(rng) {
     answerType: "multi",
     parts: [
       { id: "x", label: "x", ask: "Value of x", answerType: "number", answer: x0, tolerance: 0,
-        hint: `Once you know y, put it into \`${cleared}\` and solve for x.` },
+        hint: "Substitute y into the cleared equation. Subtract the y term from both sides, then divide by the coefficient of x." },
       { id: "y", label: "y", ask: "Value of y", answerType: "number", answer: y0, tolerance: 0,
         hint: `After eliminating x you are left with \`${E}y = …\`: one equation in y only.` },
     ],
@@ -432,7 +442,7 @@ function genSimultaneous(rng) {
     params: { kind: "x-sim", a, b, c, p, q, r },
     given: givenRows([["_a", a], ["_b", b], ["_c", c], ["_p", p], ["_q", q], ["_r", r]]),
     hints: [
-      `Clear the fractions in the first equation: multiply every term by ${a} × ${b} = ${a * b}.`,
+      "Clear the fractions in the first equation by multiplying every term by the product of the two denominators.",
       `Now both equations have whole numbers. Make the x coefficients match (multiply the cleared equation by ${p} and the second by ${b}), then subtract to eliminate x.`,
       "Solve the result for y, then substitute y back into either equation to find x.",
     ],
@@ -544,7 +554,7 @@ function genQuadRearrange(rng) {
   const steps = [
     `Expand and move everything to the left: \`${std}\`.`,
     `Factor: \`${factor(r1)}(${lin(qd, -pn)}) = 0\`${r1 === 0 ? " (x is a common factor)" : ""}.`,
-    `So x = ${r1} or x = ${pn}/${qd} ≈ ${fmtNum(r2)}. Smaller: **${fmtNum(lo)}**, larger: **${fmtNum(hi)}**.`,
+    `So x = ${r1} or x = ${pn}/${qd} ${round2(r2) === r2 ? "=" : "≈"} ${fmtNum(r2)}. Smaller: **${fmtNum(lo)}**, larger: **${fmtNum(hi)}**.`,
   ];
   return {
     prompt: `Solve \`${lhs} = ${rhs}\`. Give both roots, to 2 decimal places where needed.`,
@@ -656,10 +666,10 @@ function genExpert(subtopic, rng) {
   throw new Error(`Unknown subtopic: ${subtopic}`);
 }
 
-export function generate({ subtopic, difficulty, rng }) {
+export function generate({ subtopic, difficulty, rng, saved }) {
   if (difficulty === "expert") return genExpert(subtopic, rng);
   if (subtopic === "linear") return genLinear(difficulty, rng);
-  if (subtopic === "quadratic-roots") return genQuadratic(difficulty, rng);
+  if (subtopic === "quadratic-roots") return genQuadratic(difficulty, rng, saved);
   throw new Error(`Unknown subtopic: ${subtopic}`);
 }
 

@@ -39,15 +39,24 @@ function chart(level,rng) {
   }
   return question(brief,visual,parts,steps,params);
 }
-function missing(level,rng) {
+function missing(level,rng,saved) {
   const [a,b,c,d]=Array.from({length:4},()=>rng.int(11,95));
   const hard=level==='hard'||level==='expert';
   const visual={kind:'table',caption:'Orders by shift',columns:['Shift','Pickup','Delivery','Total'],
     rows:[['AM','?',hard?'?':b,a+b],['PM',c,d,c+d],['Total',a+c,b+d,a+b+c+d]]};
-  if (level==='medium') visual.rows[0][3]=null;
+  // Medium needs a derived subtotal. Leaving a pickup column total visible
+  // would allow the same single subtraction as Easy.
+  const legacy=level==='medium' && saved?.visual?.rows?.[2]?.[1]===a+c;
+  if (level==='medium') {
+    visual.rows[0][3]=null;
+    if (!legacy) {
+      visual.rows[2][1]=null;
+      visual.rows[2][2]=null;
+    }
+  }
   if (hard) visual.rows[2][1]=null;
-  const parts=[numeric('pickup','Morning pickup','How many morning orders were pickups?',a,'Find a total with only one missing value.')];
-  const steps=[level==='easy'?'Subtract '+b+' from '+(a+b)+' to get **'+a+'**.':level==='medium'?'Subtract '+c+' from '+(a+c)+' to get **'+a+'**.':'First find morning deliveries from '+(b+d)+' − '+d+' = '+b+'. Subtract this from '+(a+b)+' to get **'+a+'** pickups.'];
+  const parts=[numeric('pickup','Morning pickup','How many morning orders were pickups?',a,level==='medium'&&!legacy?'Start with the full day and remove the afternoon shift.':'Find a total with only one missing value.')];
+  const steps=[level==='easy'?'Subtract '+b+' from '+(a+b)+' to get **'+a+'**.':legacy?'Subtract '+c+' from '+(a+c)+' to get **'+a+'**.':level==='medium'?'Morning orders total '+(a+b+c+d)+' − '+(c+d)+' = '+(a+b)+'. Remove '+b+' deliveries to get **'+a+'** pickups.':'First find morning deliveries from '+(b+d)+' − '+d+' = '+b+'. Subtract this from '+(a+b)+' to get **'+a+'** pickups.'];
   if (hard) {
     parts.push(numeric('delivery','Morning delivery','How many morning orders were deliveries?',b,'Use the delivery column total.'));
     steps.push('The delivery column balances with **'+b+'** morning orders and '+d+' afternoon orders.');
@@ -60,13 +69,16 @@ function missing(level,rng) {
   }
   return question('Complete the missing values marked ?. Blank cells are omitted totals. Use the original records unless a correction is requested.',visual,parts,steps,{kind:'missing',a,b,c,d,moved});
 }
-export function generate({subtopic,difficulty,rng}) {
-  return subtopic==='comparisons'?chart(difficulty,rng):missing(difficulty,rng);
+export function generate({subtopic,difficulty,rng,saved}) {
+  return subtopic==='comparisons'?chart(difficulty,rng):missing(difficulty,rng,saved);
 }
 export function verify(q,answer) {
   const {a,b,c,d,kind,cutoff,moved,level}=q.params;
   if (q.answerType==='number') {
-    if (kind==='missing') return +answer+b===q.visual.rows[0][3] || (q.visual.rows[0][3]===null && +answer+c===a+c);
+    if (kind==='missing') {
+      const [am,pm,day]=q.visual.rows;
+      return +answer+am[2]+pm[3]===day[3] && (am[3]===null || +answer+am[2]===am[3]);
+    }
     return level==='medium' ? +answer+b+d===a+c : +answer===q.visual.series[1].values[0];
   }
   if (kind==='missing') return +answer.pickup + +answer.delivery===a+b && +answer.delivery+d===b+d &&

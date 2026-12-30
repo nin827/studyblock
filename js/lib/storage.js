@@ -783,6 +783,7 @@ export function getMistakes({ limit = 20, module, keep } = {}) {
       if (typeof keep === 'function' && !keep(mod, sub, diff)) continue;
       out.push({
         attemptId: a.id, ts: a.ts, module: mod, subtopic: sub, difficulty: diff, seed: q.seed, credit,
+        saved: { prompt: q.prompt, visual: q.visual },
         ...(lang ? { lang } : {}),
         ...(weightOf(q) > 1 ? { weight: weightOf(q) } : {}),
         ...(a.module === ROLE_MODULE && isStr(a.subtopic) ? { role: a.subtopic } : {}),

@@ -1,6 +1,6 @@
 # 036 — Timed tests and learning review
 
-**Status:** open (timed tests delivered, further content work listed below)
+**Status:** resolved after nine iterations
 
 ## Timed tests
 
@@ -23,7 +23,7 @@ Run tools/practice-test.html on a separate localhost origin. The page uses in-me
 
 The browser sweep of 2,390 generator cells at seeds 1–10 reported no shape, verification or self-grading failures. Its seven heuristic failures were in unchanged questions. Sequences seed 1 uses 29 as a coefficient and Exponents & Logs seed 5 uses 11 as a base. The numeric matches are Coordinate Geometry seed 3 (exact coordinate), Game Probability seed 3 (minimum damage), Architect seeds 3 and 5 (whole window count) and Event Planner seed 8 (whole trips). Keep these checks enabled. The changed generators passed 100 seeds across 77 cells. All 12 active CSV banks loaded cleanly. The role check covered 696 role, specialization and level combinations at two seeds each.
 
-## Further work
+## Initial review findings
 
 The initial difficulty audit flagged 75 of 1,336 adjacent pairs, including 39 role pairs. A follow-up before the final matching and QA adjustments flagged 76 of 1,359 pairs. These are candidates for human review, not proof of equal difficulty. Linear algebraic equations introduce signs even when the wording stays the same. Business Analyst campaign pricing changes the calculation while retaining the same setup. Arithmetic now offers inverse operations separately to keep existing seed replays stable.
 
@@ -76,3 +76,13 @@ The isolated practice checks passed, including export/import of multipart prompt
 The 40 normalized-choice warnings in the ten-seed run covered 11 groups with meaningful letter case. Keep the values and grading intact. Quiz options now distinguish upper and lower case, including segmented options, alternate choice mode and mixed-case letter positions for screen readers. Enter on help, links and disclosures preserves the current answer. Alt+T updates the live region without moving focus. The minute and 15-second warnings persist across questions.
 
 The browser regression checks cover seven answer-control families, guided part hint names, review, and the pooled deadline through expiry on whole-subject, mix, case, Expert role and four-level mistake routes. On a live characters question the browser exposed distinct names for q and Q. The Alt+T status changed without selecting an answer, and keyboard help closed with the selection intact. Screen reader audio was not tested.
+
+## Ninth iteration
+
+The 30-seed audit flagged 79 of 1,382 difficulty comparisons. Reviewing the examples showed why similar wording can hide additional work. Networking moves from mask length to host counts, timelines require relative dates, and Boolean tables move from one output to counting all eight rows. Role examples include a per-transaction minimum charge in ledger checks and a derivative in growth models. Compare the tasks and data before changing a flagged pair.
+
+Two genuine shortcuts were removed. Medium missing-cell problems now require deriving a subtotal first. Hard bracket equations with a zero right side now require rearrangement while keeping their roots. Earlier attempts retain the displayed totals and equations. Simultaneous equation hints now explain the operations and exact decimal roots use an equals sign.
+
+Question comparisons include visual data, checklist content and multipart tasks. Similar practice can now find new tables even when the instructions repeat. The comparison tool displays the tables and counted 30 distinct datasets in 30 draws at each of Easy and Medium.
+
+Browser checks passed for practice, expiry, fresh questions and legacy replay. Algebra and Data Interpretation passed 15 combinations at 500 seeds with no warnings. The full sweep passed 2,434 combinations at ten seeds with the same informational categories as iteration seven. All 704 role combinations passed at two seeds. The CSV audit covered 12 banks. The rebuilt standalone Medium table quiz opened with 20 minutes for ten questions.

@@ -114,13 +114,15 @@ function renderAudit(r) {
       body.append(h('p', {}, 'Seed ' + x.examples[0].seed));
       for (const e of x.examples) {
         body.append(h('strong', {}, e.topic + ' · ' + e.level), pre(e.prompt));
+        if (e.visual?.kind === 'table') body.append(table(e.visual.columns, e.visual.rows));
+        else if (e.visual) body.append(pre(e.visual));
         if (e.tasks.length) body.append(h('ol', {}, e.tasks.map(t => h('li', {}, t))));
         if (e.options.length) body.append(h('p', {}, e.options.join(' · ')));
       }
     });
     return details;
   }
-  const cols = ['module', 'subtopic', 'pair (expand to compare)', 'flag', 'jac', 'len ×', 'Δdig', 'Δnums', 'Δparts', 'Δchoices', 'templates', 'unique prompts', 'explained', 'hints', 'choice feedback'];
+  const cols = ['module', 'subtopic', 'pair (expand to compare)', 'flag', 'jac', 'len ×', 'Δdig', 'Δnums', 'Δparts', 'Δchoices', 'templates', 'unique questions', 'explained', 'hints', 'choice feedback'];
   const row = x => [x.id, x.st, comparison(x), x.flag || x.error || '', x.jac, x.dPlen, x.dDig, x.dNums, x.dParts, x.dChoices, x.tpl, ...['unique','explained','hinted','diagnosed'].map(k => x.quality?.map(v => v[k] + '/' + (k === 'diagnosed' ? v.choices : v.samples)).join(' → ') ?? '')];
   return [
     h('p', {}, `${r.rows.length} level pairs, ${flagged.length} flagged, ${r.seeds} seeds per level (${r.seedFormula}), ${fmtMs(r.ms)}. Flags are heuristic.`),

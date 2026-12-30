@@ -1548,6 +1548,13 @@ export function allowedCells(mod, subtopic, difficulty) {
   return out;
 }
 
+// Charts and tables often share instructions across every seed. Include
+// the visible data and tasks, but ignore answer keys, hints and option order.
+export function questionKey(q) {
+  if (!q.visual && !q.selectAll && !q.parts?.length) return q.prompt;
+  return JSON.stringify([q.prompt, q.visual, q.selectAll?.slice().sort(), q.parts?.map(p => p.ask || p.label)]);
+}
+
 // Origin fields carried by every question of a whole-module quiz (same as mixed quizzes).
 function annotate(q, mod, st, difficulty) {
   return {
@@ -1612,8 +1619,9 @@ async function buildAllQuiz(mod, subtopic, difficulty, count = null) {
       const s = nextSeed();
       const q = decorate(generateVerified(gen, c.st.id, d, s, langForSeed(langs, s)), mod, d);
       if (!q) { failures++; continue; }
-      if (seen.has(q.prompt) && dupTries < n * 10) { dupTries++; continue; }
-      seen.add(q.prompt);
+      const key = questionKey(q);
+      if (seen.has(key) && dupTries < n * 10) { dupTries++; continue; }
+      seen.add(key);
       questions.push(annotate(q, mod, c.st, d));
     }
   }
@@ -1670,8 +1678,9 @@ export async function buildQuiz(moduleId, subtopic, difficulty, count = null) {
       const s = randomSeed();
       const q = decorate(generateVerified(gen, subtopic, difficulty, s, langForSeed(langs, s)), mod, difficulty);
       if (!q) { failures++; continue; }
-      if (seen.has(q.prompt) && dupTries < n * 10) { dupTries++; continue; }
-      seen.add(q.prompt);
+      const key = questionKey(q);
+      if (seen.has(key) && dupTries < n * 10) { dupTries++; continue; }
+      seen.add(key);
       questions.push(q);
     }
     if (!questions.length) throw new Error('This quiz could not generate any valid questions.');
@@ -1681,7 +1690,7 @@ export async function buildQuiz(moduleId, subtopic, difficulty, count = null) {
 
 // Rebuild a stored question from its seed. `lang` is the stored question's language: for a
 // language-aware module it is used if the module still lists it, else the effective language.
-export async function regenerate(moduleId, subtopic, difficulty, seed, lang) {
+export async function regenerate(moduleId, subtopic, difficulty, seed, lang, saved = null) {
   const mod = await loadModule(moduleId).catch(() => loadRoleOnlyModule(moduleId));
   if (mod.type === 'csv') {
     const rows = await loadCsvRows(moduleId);
@@ -1690,7 +1699,9 @@ export async function regenerate(moduleId, subtopic, difficulty, seed, lang) {
   }
   const gen = await loadGenerator(moduleId);
   const l = isLangModule(mod) ? (isLang(lang) && mod.languages.includes(lang) ? lang : effectiveLang(mod)) : null;
-  const raw = gen.generate(genArgs(subtopic, difficulty, seed, l));
+  // An earlier prompt or table can identify an older presentation. Generators
+  // rebuild the content from the seed, never using stored values as an answer key.
+  const raw = gen.generate({ ...genArgs(subtopic, difficulty, seed, l), saved });
   return decorate(normalizeGenerated(raw, seed, gen, l), mod, difficulty);
 }
 
@@ -1964,7 +1975,7 @@ export async function buildMixQuiz(config, seed = randomSeed()) {
       continue;
     }
     failures.set(mod.id, 0);
-    const key = `${mod.id}|${q.prompt}`;
+    const key = `${mod.id}|${questionKey(q)}`;
     // Avoid duplicate prompts while there is retry budget left.
     if (seen.has(key) && tries < maxTries * 0.75) continue;
     seen.add(key);
@@ -2267,8 +2278,9 @@ async function roleScenarios(role, subs, tier, n, rng, nextSeed, seen, extra = [
     const s = nextSeed();
     const q = decorate(generateVerified(gen, st.id, tier, s, langForSeed(langs, s)), mod, tier);
     if (!q) { failures++; continue; }
-    if (seen.has(q.prompt) && dupTries < n * 10) { dupTries++; continue; }
-    seen.add(q.prompt);
+    const key = questionKey(q);
+    if (seen.has(key) && dupTries < n * 10) { dupTries++; continue; }
+    seen.add(key);
     out.push({ ...annotate(q, mod, st, tier), domainTitle: role.title, weight: scenarioWeight(q), scenario: true });
   }
   return out;
@@ -2382,7 +2394,7 @@ export async function buildRoleQuiz(roleId, subroleId, rawLevel, seed = randomSe
       continue;
     }
     failures.set(mod.id, 0);
-    const key = `${mod.id}|${q.prompt}`;
+    const key = `${mod.id}|${questionKey(q)}`;
     if (seen.has(key) && tries < maxTries * 0.75) continue;
     seen.add(key);
     const d = domainOfId.get(mod.id);
@@ -2461,9 +2473,10 @@ export async function buildReviewQuiz(items, fresh = false) {
     if (!st) { skipped.push(`${where} (subtopic gone)`); continue; }
     if (Array.isArray(st.difficulties) && !st.difficulties.includes(diff)) { skipped.push(`${where} (difficulty gone)`); continue; }
     let q = null;
-    try { q = await regenerate(mid, sid, diff, seed, lang); } catch (e) { q = null; }
+    try { q = await regenerate(mid, sid, diff, seed, lang, it.saved); } catch (e) { q = null; }
     if (!q) { skipped.push(`${where} (could not regenerate)`); continue; }
     if (fresh) {
+      const previous = questionKey(q);
       const gen = mod.type === 'csv' ? null : await loadGenerator(mid);
       const rows = gen ? null : await loadCsvRows(mid);
       for (let i = 0; i < (st.caseOnly ? 1 : 20); i++) {
@@ -2472,7 +2485,9 @@ export async function buildReviewQuiz(items, fresh = false) {
         const s = st.caseOnly ? caseSeeds.get(group) : randomSeed();
         const alt = gen ? generateVerified(gen, sid, diff, s, q.lang)
           : csvQuestion(csvPool(rows, sid, diff), s, csvAnswers(rows, sid));
-        if (alt && (st.caseOnly || (alt.prompt !== q.prompt && !out.some(x => x.prompt === alt.prompt)))) {
+        if (!alt) continue;
+        const candidateKey = questionKey(alt);
+        if (st.caseOnly || (candidateKey !== previous && !out.some(x => questionKey(x) === candidateKey))) {
           q = decorate(alt, mod, diff);
           break;
         }

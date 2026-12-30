@@ -694,11 +694,12 @@ async function runAudit(params, onProgress) {
               const q = gen.generate({ subtopic: source.id, difficulty: lv, rng: createRng(seed), ...(lang ? {lang} : {}) });
               // Never present two different draws as a same-seed comparison.
               if (!i) example = { seed, level: lv, topic: source.id, prompt: String(q.prompt),
+                ...(q.visual ? {visual:sanitizeVisual(q.visual)} : {}),
                 tasks: (q.parts || []).map(p => p.ask || p.label || p.id),
                 options: q.selectAll || q.choices || [] };
               ok++;
               const p = String(q.prompt); plen += p.length;
-              prompts.add(p);
+              prompts.add(engine.questionKey(q));
               if (q.explanation?.trim()) explained++;
               if (q.hints?.length || q.parts?.some(p => p.hint)) hinted++;
               for (const part of q.parts || [q]) {
@@ -770,8 +771,9 @@ async function runRoles(params, onProgress) {
         if (qs.length < want) rep.shortRuns++;
         const prompts = new Set();
         for (const q of qs) {
-          if (prompts.has(q.module + '|' + q.prompt)) rep.dupPrompts++;
-          prompts.add(q.module + '|' + q.prompt);
+          const key = q.module + '|' + engine.questionKey(q);
+          if (prompts.has(key)) rep.dupPrompts++;
+          prompts.add(key);
           if (q.scenario) {
             rep.scenarios++;
             const n = Array.isArray(q.parts) ? q.parts.length : 1;

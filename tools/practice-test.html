@@ -351,6 +351,35 @@ try {
     check(title+' stores its pooled limit at expiry',record?.expired && record.limit===minutes*60 &&
       record.elapsed===record.limit && record.questions.length===questions.length && record.questions.every(q=>q.unanswered));
   }
+  cleanup.splice(0).forEach(f=>f());
+  const {questionKey}=await import('./js/lib/engine.js');
+  const {getMistakes}=await import('./js/lib/storage.js');
+  const {attemptMistakes}=await import('./js/views/mistakes.js');
+  const previousPrompt='Find the larger root of `(x - 7)(x - 2) = 0`';
+  const updated=await regenerate('algebra','quadratic-roots','hard',7932);
+  check('Hard quadratic requires rearrangement',updated.prompt!==previousPrompt && Number(updated.answer)===7 && !updated.prompt.endsWith('= 0`'));
+  const oldAttempt=saveAttempt({module:'algebra',subtopic:'quadratic-roots',difficulty:'hard',score:0,total:1,
+    questions:[{seed:7932,prompt:previousPrompt,answer:7,userAnswer:'2',correct:false}]});
+  for (const list of [attemptMistakes(oldAttempt),getMistakes({module:'algebra'})]) {
+    const [replayed]=await buildReviewQuiz(list);
+    check('legacy zero-product replay keeps the equation with a valid hint',replayed.prompt===previousPrompt &&
+      Number(replayed.answer)===7 && replayed.hints[0].includes('product is zero'));
+  }
+  const tableItem={module:'data-interpretation',subtopic:'missing-cells',difficulty:'medium',seed:7932};
+  const [tableQ]=await buildReviewQuiz([tableItem]);
+  const [am,pm,day]=tableQ.visual.rows;
+  check('Medium table needs a derived subtotal',am[3]===null && day[1]===null && day[2]===null &&
+    day[3]-pm[3]-am[2]===Number(tableQ.answer));
+  const oldTable=JSON.parse(JSON.stringify(tableQ.visual));
+  oldTable.rows[2][1]=Number(tableQ.answer)+pm[1];
+  oldTable.rows[2][2]=am[2]+pm[2];
+  const [oldQ]=await buildReviewQuiz([{...tableItem,saved:{visual:oldTable}}]);
+  check('legacy table keeps its visible totals',oldQ.visual.rows[2][1]===oldTable.rows[2][1] && oldQ.answer===tableQ.answer);
+  const [newQ]=await buildReviewQuiz([tableItem],true);
+  check('fresh table data with a repeated prompt',tableQ.prompt===newQ.prompt && questionKey(newQ)!==questionKey(tableQ));
+  const tables=await buildQuiz('data-interpretation','missing-cells','medium',20);
+  check('twenty distinct datasets with shared instructions',tables.length===20 && new Set(tables.map(questionKey)).size===20);
+  check('checklist identity ignores display order and answers',questionKey(item)===questionKey({...item,answer:'',selectAll:item.selectAll.slice().reverse()}));
   log.textContent+='DONE';
 } catch(e) { log.textContent+='FAIL '+e.stack; }
 finally { Date.now=now; cleanup.forEach(f=>f()); document.querySelector('main').replaceChildren(); }
