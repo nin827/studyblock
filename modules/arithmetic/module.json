@@ -8,6 +8,7 @@
   "questionsPerQuiz": 10,
   "calculator": false,
   "subtopics": [
+    { "id": "missing", "title": "Missing operands", "difficulties": ["easy", "medium", "hard"] },
     { "id": "addition", "title": "Addition", "difficulties": ["easy", "medium", "hard"] },
     { "id": "subtraction", "title": "Subtraction", "difficulties": ["easy", "medium", "hard"] },
     { "id": "multiplication", "title": "Multiplication", "difficulties": ["easy", "medium", "hard"] },

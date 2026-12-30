@@ -1,0 +1,53 @@
+{
+  "id": "role-quality-engineer",
+  "title": "Applied scenarios",
+  "icon": "clipboard-check",
+  "description": "Plan release checks, test boundaries and interpret test results.",
+  "type": "generator",
+  "roleOnly": true,
+  "calculator": true,
+  "fuzzy": false,
+  "questionsPerQuiz": 5,
+  "subtopics": [
+    {
+      "id": "limits",
+      "title": "Boundary tests",
+      "difficulties": [
+        "medium",
+        "hard",
+        "expert",
+        "expert-plus"
+      ]
+    },
+    {
+      "id": "release",
+      "title": "Release decisions",
+      "difficulties": [
+        "medium",
+        "hard",
+        "expert",
+        "expert-plus"
+      ]
+    },
+    {
+      "id": "coverage",
+      "title": "Coverage gaps",
+      "difficulties": [
+        "medium",
+        "hard",
+        "expert",
+        "expert-plus"
+      ]
+    },
+    {
+      "id": "retest",
+      "title": "Regression checks",
+      "difficulties": [
+        "medium",
+        "hard",
+        "expert",
+        "expert-plus"
+      ]
+    }
+  ]
+}

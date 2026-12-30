@@ -1613,6 +1613,12 @@ function medianByCount(data, from, count) {
 export function verify(question, answer) {
   const p = question && question.params;
   if (!p || !p.values) return false;
+  if (p.kind === "deviation") {
+    const n = p.values.length;
+    const mean = p.values.reduce((a,b) => a+b, 0) / n;
+    const variance = p.values.reduce((a,b) => a+b*b, 0) / n - mean*mean;
+    return Math.abs(Math.sqrt(variance) - Number(answer)) < 0.005;
+  }
   if (typeof p.kind === "string" && p.kind.startsWith("x-")) return verifyExpert(p, question, answer);
 
   if (question.answerType === "choice") {
@@ -1898,6 +1904,22 @@ const SLIDERS = {
 };
 const onGrid = (v, step) => Math.abs(v / step - Math.round(v / step)) < 1e-6;
 export function generate(args) {
+  if (args.subtopic === "deviation") {
+    const { rng, difficulty } = args;
+    const medium = difficulty === "medium", expert = difficulty === "expert";
+    const values = Array.from({ length: medium ? 4 : 6 }, () => rng.int(1, medium ? 12 : 50));
+    const mean = values.reduce((a,b) => a+b, 0) / values.length;
+    const variance = values.reduce((a,b) => a+(b-mean)**2, 0) / values.length;
+    const answer = Number(Math.sqrt(variance).toFixed(2));
+    const offset = expert ? rng.int(5, 30) : 0;
+    return {
+      prompt: `The entire population is **${values.join(", ")}**. ${medium ? "Its mean is " + mean + ". " : ""}${expert ? "A calibration adds " + offset + " to every reading. " : ""}Find the population standard deviation${expert ? " after calibration" : ""} to 2 decimal places.`,
+      answer, answerType: "number", tolerance: 0.005, params: { kind: "deviation", values },
+      hints: ["Average the squared distances from the mean.", "Use the population size as the divisor, then take a square root."],
+      explanation: (expert ? "Adding the same amount to every value shifts the mean equally and preserves all distances.\n\n" : "") +
+        `1. The original mean is approximately ${+mean.toFixed(5)}.\n2. Sum the squared differences using the unrounded mean and divide by ${values.length}. The variance is approximately ${+variance.toFixed(5)}.\n3. Take its square root and round to get **${answer.toFixed(2)}**.`
+    };
+  }
   const q = generateDrawn(args);
   if (!q || args.difficulty !== "expert" || q.answerType !== "multi" || !Array.isArray(q.parts)) return q;
   const ok = (p) => {
@@ -1906,4 +1928,15 @@ export function generate(args) {
   };
   if (!q.parts.some(ok)) return q;
   return { ...q, parts: q.parts.map((p) => (ok(p) ? { ...p, inputModes: ["type", "slider"], slider: SLIDERS[p.id] } : p)) };
+}
+
+export function diagnose(q, value) {
+  const match = /entire population is \*\*([0-9, ]+)\*\*/.exec(q.prompt);
+  if (!match) return null;
+  const xs = match[1].split(",").map(Number), n = xs.length;
+  const mean = xs.reduce((a,b)=>a+b,0)/n;
+  const sum = xs.reduce((s,x)=>s+(x-mean)**2,0);
+  if (Math.abs(Number(value)-sum/n)<0.005) return "That is the variance. Take its square root to get standard deviation.";
+  if (Math.abs(Number(value)-Math.sqrt(sum/(n-1)))<0.005) return "That matches the sample formula. These values are the whole population, so divide by the full count.";
+  return null;
 }

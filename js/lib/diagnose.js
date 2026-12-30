@@ -282,7 +282,7 @@ export function diagnoseParts(question, userAnswer, partResults, opts = {}) {
   const live = Array.isArray(question.parts) ? question.parts : [];
   const results = Array.isArray(partResults) && partResults.length ? partResults : live;
   for (const pr of results) {
-    if (!pr || typeof pr.id !== 'string' || pr.correct === true) continue;
+    if (!pr || typeof pr.id !== 'string' || pr.correct === true || pr.method) continue;
     const def = live.find(p => p && p.id === pr.id) || { id: pr.id, label: pr.label };
     const u = Object.prototype.hasOwnProperty.call(userAnswer, pr.id) ? userAnswer[pr.id] : undefined;
     const d = diagnoseAnswer(question, u, { ...opts, part: def });

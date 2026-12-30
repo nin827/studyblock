@@ -17,6 +17,16 @@ import { journalHtml, mountJournal, journalTableHtml, journalReviewHtml } from '
 import { parseJournal } from '../lib/journal.js';
 import { gameOn, gameContext, resultsGameHtml, markSeen, badges as gameBadges } from './game.js';
 
+// A time allowance is independent of the score weight. Pool it once per run.
+export function questionSeconds(q, level = q.difficulty) {
+  let minutes = 2;
+  if (level === 'expert-plus') minutes = 5;
+  else if (level === 'expert' || q.answerType === 'journal') minutes = 4;
+  else if (level === 'hard' && q.runnable) minutes = 3;
+  return 60 * Math.min(5, Math.max(minutes, (q.parts?.length || 1) + 1));
+}
+export const clockText = seconds => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+
 // The calculator sheet survives a reload: only the first quiz after page load, on the same
 // address it was opened on, may restore it from sessionStorage. Every other run starts empty.
 const BOOT_HASH = typeof location !== 'undefined' ? location.hash : '';
@@ -240,6 +250,38 @@ export async function runQuiz(root, ctx, opts) {
   let idx = 0;
   let phase = 'loading'; // loading | answer | feedback | done
   let results = [];
+  let deadline, limit, elapsed, timer, expired, warned;
+  const stopTimer = () => clearInterval(timer);
+  ctx.onCleanup(stopTimer);
+
+  function tick() {
+    if (!ctx.alive() || guided || phase === 'done' || phase === 'loading') return;
+    const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+    const clock = root.querySelector('#test-clock');
+    if (clock && clock.textContent !== clockText(left) + ' left') {
+      clock.textContent = clockText(left) + ' left';
+      clock.classList.toggle('urgent', left <= 60);
+      if (left <= 60 && left > 0 && !warned) {
+        warned = true;
+        root.querySelector('#clock-warning').textContent = 'One minute or less remains. Check your answer before time runs out.';
+      }
+    }
+    if (left) return;
+    expired = true;
+    elapsed = limit;
+    cancelDrag();
+    closeHelp();
+    stopPlayback();
+    runToken++;
+    for (const q of questions.slice(results.length)) {
+      const parts = isMulti(q) ? q.parts.map(p => ({ id: p.id, label: p.label, correct: false })) : null;
+      results.push({ q, unanswered: true, credit: 0, correct: false,
+        userAnswer: parts ? Object.fromEntries(parts.map(p => [p.id, ''])) : '',
+        ...(parts ? { parts } : {}) });
+    }
+    finish();
+  }
+  ctx.onCleanup(() => document.removeEventListener('visibilitychange', tick));
   // ---- guided mode state ----
   const guided = !!opts.guided;
   let gs = null;          // current question: { tries, hintsShown, partHints, hints, source, lastValue }
@@ -478,6 +520,14 @@ export async function runQuiz(root, ctx, opts) {
     results = [];
     gResults = [];
     mountShell(restore);
+    if (!guided) {
+      expired = false;
+      warned = false;
+      limit = questions.reduce((sum, q) => sum + questionSeconds(q, q.difficulty ?? opts.difficulty), 0);
+      deadline = Date.now() + limit * 1000;
+      document.addEventListener('visibilitychange', tick);
+      timer = setInterval(tick, 250);
+    }
     showQuestion();
   }
 
@@ -512,7 +562,8 @@ export async function runQuiz(root, ctx, opts) {
           <a class="quiz-quit" href="${opts.backHref}" aria-label="Quit quiz">${icon('x')}<span class="quiz-quit-label">Quit</span></a>
           <div class="quiz-heading">
             <h1 class="quiz-title">${opts.title}</h1>
-            <p class="quiz-meta">Question <strong>${Math.min(idx + 1, n)}</strong> of ${n}</p>
+            <p class="quiz-meta">Question <strong>${Math.min(idx + 1, n)}</strong> of ${n}
+            ${guided ? '' : ` · <strong id="test-clock" role="timer" title="One shared limit of ${limit / 60} minutes. Check answers before time runs out.">${clockText(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)))} left</strong><span class="sr-only" role="status" id="clock-warning"></span>`}</p>
           </div>
           ${pill}
         </div>
@@ -2361,6 +2412,7 @@ export async function runQuiz(root, ctx, opts) {
 
   function submit(value, choiceIndex) {
     if (guided) { guidedSubmit(value, choiceIndex); return; }
+    if (Date.now() >= deadline) { tick(); return; }
     if (phase !== 'answer') return;
     const q = questions[idx];
     const multi = isMulti(q);
@@ -2381,6 +2433,12 @@ export async function runQuiz(root, ctx, opts) {
     const blocks = inBlocks(q);
     phase = 'feedback';
     const g = gradeAnswer(q, value, mode);
+    if (idx === questions.length - 1) {
+      elapsed = Math.min(limit, Math.ceil(limit - (deadline - Date.now()) / 1000));
+      stopTimer();
+      document.removeEventListener('visibilitychange', tick);
+      root.querySelector('#test-clock').textContent = 'Completed';
+    }
     const { correct, credit } = g;
     const state = resultState(g);
     const partResults = multi ? g.parts : null;
@@ -2499,6 +2557,7 @@ export async function runQuiz(root, ctx, opts) {
 
   function advance() {
     if (phase !== 'feedback') return;
+    if (!guided && results.length < questions.length && Date.now() >= deadline) { tick(); return; }
     stopPlayback();
     idx++;
     if (idx < questions.length) showQuestion();
@@ -2554,13 +2613,15 @@ export async function runQuiz(root, ctx, opts) {
 
   function finish() {
     if (guided) { finishGuided(); return; }
+    stopTimer();
+    document.removeEventListener('visibilitychange', tick);
     phase = 'done';
     teardownCalc();
     // Weighted: score = Σ credit × weight, total = Σ weight (single questions weigh 1).
     const score = scoreSum();
     const total = results.reduce((s, r) => s + weightOf(r.q), 0);
     const before = getAttempts();
-    const saved = saveAttempt({ ...opts.toAttempt(results), score, total });
+    const saved = saveAttempt({ ...opts.toAttempt(results), score, total, limit, elapsed, expired });
     const pct = total ? Math.round((score / total) * 100) : 0;
     const missed = results.filter(r => (r.credit ?? (r.correct ? 1 : 0)) < 1).length;
     // Save failure notice (storage full, or the old data couldn't be read or backed up).
@@ -2584,7 +2645,8 @@ export async function runQuiz(root, ctx, opts) {
     root.innerHTML = `<div class="page-narrow">
       ${opts.crumbs}
       <section class="card result-summary">
-        <p class="eyebrow">Quiz complete</p>
+        <p class="eyebrow">${expired ? 'Time is up' : 'Quiz complete'}</p>
+        <p class="muted">${clockText(elapsed)} of ${clockText(limit)} used${expired ? ' · ' + results.filter(r => r.unanswered).length + ' unanswered' : ''}</p>
         <h1 class="quiz-title">${opts.title}</h1>
         <p class="big-score score ${scoreClass(pct)}">${fmtScore(score)} / ${total} <span>(${pct}%)</span></p>
         <div class="result-meter" aria-hidden="true">${results.map(r => `<span class="${SEG_CLASS[resultState(r)]}"></span>`).join('')}</div>
@@ -2594,7 +2656,7 @@ export async function runQuiz(root, ctx, opts) {
         ${nextHtml}
         <div class="btn-row">
           <button type="button" class="btn btn-primary" id="retry">${icon('rotate-ccw')} Retry</button>
-          ${missed && saved.ok !== false && saved.id ? `<a class="btn" href="#/mistakes?attempt=${hashPart(saved.id)}">${icon('target')} Practise the ${missed} you missed</a>` : ''}
+          ${missed && saved.ok !== false && saved.id ? `<a class="btn" href="#/mistakes?attempt=${hashPart(saved.id)}">${icon('target')} Practise the ${missed} you missed</a><a class="btn" href="#/mistakes?attempt=${hashPart(saved.id)}&amp;fresh=1">Try similar questions</a>` : ''}
           <a class="btn" href="${opts.backHref}">${icon(opts.backIcon || 'layout-grid')} ${esc(opts.backLabel)}</a>
           <a class="btn" href="#/results">${icon('history')} History</a>
         </div>
@@ -2873,13 +2935,16 @@ export function improveHtml(q, userAnswer, parts = null, live = false) {
 // Stored question fields for an attempt (mixed quizzes also keep per-question origin).
 export function storedQuestion(r, withOrigin) {
   return {
+    ...(r.unanswered ? { unanswered: true } : {}),
+    ...(r.q.answerType === 'choice' && typeof r.q.choiceWhy?.[r.userAnswer] === 'string'
+      ? { choiceWhy: { [r.userAnswer]: r.q.choiceWhy[r.userAnswer] } } : {}),
     seed: r.q.seed, prompt: r.q.prompt, answer: r.q.answer, userAnswer: r.userAnswer, correct: r.correct,
     // Partial credit 0–1 (multi-part: parts right / parts total); `correct` stays the strict flag.
     credit: typeof r.credit === 'number' ? roundScore(r.credit) : (r.correct ? 1 : 0),
     // Role scenario questions: score weight = number of parts (stored only when above 1).
     ...(weightOf(r.q) > 1 ? { weight: weightOf(r.q) } : {}),
     // Multi-part: answer/userAnswer are { [partId]: value } objects, plus per-part results.
-    ...(Array.isArray(r.parts) ? { parts: r.parts.map(p => ({ id: p.id, label: p.label, correct: !!p.correct, ...(!p.correct && p.close ? { close: p.close } : {}),
+    ...(Array.isArray(r.parts) ? { parts: r.parts.map(p => ({ id: p.id, label: p.label, correct: !!p.correct, ...(p.method ? { method: true } : {}), ...(!p.correct && p.close ? { close: p.close } : {}),
       ...(['choice', 'slider', 'dial'].includes(p.mode) ? { mode: p.mode, multiplier: p.multiplier } : {}) })) } : {}),
     // Segmented choices: the column labels, so review and History can show the stored string as chips.
     ...(cleanChoiceCols(r.q.choiceCols) ? { choiceCols: cleanChoiceCols(r.q.choiceCols) } : {}),
@@ -2979,7 +3044,7 @@ export function partListHtml(defs, parts, userAnswer, answer, cls = '', partCols
     const mine = ownVal(userAnswer, p.id);
     const right = ownVal(answer, p.id);
     const cols = isPlainObj(partCols) ? ownVal(partCols, p.id) : undefined;
-    const closeText = close ? `Close · ${Math.round(Math.min(1, Math.max(0, close.factor)) * 100)}% credit` : '';
+    const closeText = p.method ? 'Method credit' : close ? `Close · ${Math.round(Math.min(1, Math.max(0, close.factor)) * 100)}% credit` : '';
     // Answered with a slider, dial or choice: the mode and its credit factor ("Choice ×0.85").
     const pm = modeName(p.mode) ? `${modeName(p.mode)}${typeof p.multiplier === 'number' && p.multiplier < 1 ? ` ×${Number(Math.max(0, p.multiplier).toFixed(2))}` : ''}` : '';
     const mark = known
@@ -2987,7 +3052,7 @@ export function partListHtml(defs, parts, userAnswer, answer, cls = '', partCols
       : '';
     return `<li class="part-result ${known ? (ok ? 'good' : close ? 'partial' : 'bad') : ''}">
       <span class="part-result-mark">${mark}</span>
-      <span class="part-result-body"><span class="part-result-label">${esc(p.label || p.id)}${close ? ` <span class="part-result-close">${esc(closeText)}</span>` : ''}${pm ? ` <span class="part-result-close">${esc(pm)}</span>` : ''}</span>
+      <span class="part-result-body"><span class="part-result-label">${esc(p.label || p.id)}${close || p.method ? ` <span class="part-result-close">${esc(closeText)}</span>` : ''}${pm ? ` <span class="part-result-close">${esc(pm)}</span>` : ''}</span>
         <span class="part-result-values">${mine === undefined ? '' : `Your answer: <strong>${segsOf(mine, cols) ? answerInline(mine, cols) : esc(String(mine) === '' ? '(blank)' : String(mine))}</strong>`}${!ok && right !== undefined ? `${mine === undefined ? '' : ' · '}Correct: <strong>${answerInline(right, cols)}</strong>` : ''}</span>
         ${typeof p.note === 'string' && p.note ? `<span class="grade-note part-grade-note">${icon('info')}<span>${esc(p.note)}</span></span>` : ''}</span>
     </li>`;
@@ -3021,7 +3086,7 @@ export function reviewItem(r, showTag = false) {
   const partialText = closeText || (nParts ? `Partly correct · ${nRight} of ${nParts} parts right`
     : jl ? `Partly correct · ${jl.matched} of ${jl.total} lines right` : 'Partly correct');
   const markIcon = state === 'correct' ? 'circle-check' : state === 'partial' ? 'circle-dot' : 'circle-x';
-  const markText = (state === 'correct' ? 'Correct' : state === 'partial' ? partialText : 'Incorrect') + (blocksText ? ` · ${blocksText}` : '');
+  const markText = r.unanswered || q.unanswered ? 'Unanswered' : (state === 'correct' ? 'Correct' : state === 'partial' ? partialText : 'Incorrect') + (blocksText ? ` · ${blocksText}` : '');
   return `<li class="review-item ${state === 'correct' ? 'good' : state === 'partial' ? 'partial' : 'bad'}">
     <div class="review-mark">${icon(markIcon)}<span class="sr-only">${esc(markText)}</span></div>
     <div class="review-body">

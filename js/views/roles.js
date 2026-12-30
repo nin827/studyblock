@@ -23,7 +23,7 @@ const fmtShare = s => {
 // What each level draws, as plain text. `mixed` = how many of the `n` questions are role scenarios.
 function levelNote(level, n, mixed) {
   const qs = `${n} question${n === 1 ? '' : 's'}`;
-  if (level === ROLE_TOP) return `Role-only scenarios across several subjects · ${qs}`;
+  if (mixed === n || level === ROLE_TOP) return `Role-only scenarios across several subjects · ${qs}`;
   const base = `Subjects at ${difficultyLabel(roleSubjectLevel(level))} · ${qs}`;
   return mixed ? `${base}, the last ${mixed} ${mixed === 1 ? 'is a role scenario' : 'are role scenarios'}` : base;
 }
@@ -33,9 +33,12 @@ const countKind = level => (level === ROLE_TOP ? 'expert' : 'std');
 
 const roleHref = (roleId, subroleId) => `#/roles/${hashPart(roleId)}${subroleId ? `/${hashPart(subroleId)}` : ''}`;
 // Quiz route: "~" joins role and subrole (ids never contain it); "?n=<count>" when not the default.
-const runHref = (key, level, mode, n = null) => {
+const runHref = (key, level, mode, n = null, style = 'foundation') => {
+  const query = new URLSearchParams();
   const count = sanitizeRoleCount(n, roleQuestionCount(level));
-  return `#/${mode === GUIDED ? 'rg' : 'rq'}/${hashPart(key).replace(/%7E/gi, '~')}/${hashPart(level)}${count !== roleQuestionCount(level) ? `?n=${count}` : ''}`;
+  if (count !== roleQuestionCount(level)) query.set('n', count);
+  if (style !== 'foundation' && level !== ROLE_TOP) query.set('style', style);
+  return `#/${mode === GUIDED ? 'rg' : 'rq'}/${hashPart(key).replace(/%7E/gi, '~')}/${hashPart(level)}${query.size ? '?' + query : ''}`;
 };
 
 // Scored stats of one role key at one level, counting attempts stored under an old alias id
@@ -207,7 +210,7 @@ export async function render(root, params, ctx) {
         <span class="icon-tile">${icon('briefcase-business')}</span>
         <div><p class="eyebrow">Career mixes</p><h1>Roles</h1></div>
       </div>
-      <p>Each role mixes the subjects that job uses, one level harder than you pick: Easy draws Medium questions, Medium draws Hard, Hard draws Expert, and the last fifth of each run are role scenarios that combine several subjects in one problem. Expert is only role scenarios (Expert+).</p>
+      <p>Each role mixes the subjects that job uses, one level harder than you pick. By default, the last fifth of each run are role scenarios that combine several subjects in one problem. Expert is only role scenarios (Expert+).</p>
     </section>
     ${roles.length ? `<div class="roles-layout">
       <nav class="roles-toc" id="roles-toc" aria-label="Roles on this page"><p class="roles-toc-title">Roles</p>
@@ -336,7 +339,8 @@ export async function renderRole(root, { roleId, subroleId }, ctx) {
     expert: getRoleCount(key, 'expert') ?? roleQuestionCount(ROLE_TOP),
   };
   const countOf = level => counts[countKind(level)];
-  const noteOf = level => levelNote(level, countOf(level), roleScenarioCount(role, subrole, level, countOf(level)));
+  let style = 'foundation';
+  const noteOf = level => levelNote(level, countOf(level), roleScenarioCount(role, subrole, level, countOf(level), style));
 
   const shares = roleShares(mix).map(x => {
     const m = mods.get(x.module);
@@ -427,6 +431,14 @@ export async function renderRole(root, { roleId, subroleId }, ctx) {
       </div>
       ${codeIds.length ? codeLangsHtml({ ids: codeIds, extra: me.roleLangs || [], ctx: 'role', id: 'role-code-langs', label: 'Code languages',
         hint: `Role runs use the industry-standard languages that are on${(me.roleLangs || []).length ? ' (and the ones this role adds)' : ''}, one per code question. Shared with Settings and the code subjects.` }) : ''}
+      <p class="muted small">Practice shares one clock across the test. Allow 2 minutes per question, up to 5 for complex tasks. Only checked answers count. Guided is untimed.</p>
+      <label>Scenario share for Easy to Hard
+        <select id="role-style">
+          <option value="foundation">Foundation · 20%</option>
+          <option value="balanced">Balanced · 50%</option>
+          <option value="simulation">Simulation · 100%</option>
+        </select>
+      </label>
       <div class="role-counts">
         ${countControl('std', 'Questions', levels.includes(ROLE_TOP) ? 'Easy to Hard' : '')}
         ${levels.includes(ROLE_TOP) ? countControl('expert', 'Questions', 'Expert') : ''}
@@ -452,7 +464,7 @@ export async function renderRole(root, { roleId, subroleId }, ctx) {
   // Start links and notes follow the mode and the counts.
   const refreshLevels = () => {
     root.querySelectorAll('.role-levels a[data-level]').forEach(a => {
-      a.href = runHref(key, a.dataset.level, mode, countOf(a.dataset.level));
+      a.href = runHref(key, a.dataset.level, mode, countOf(a.dataset.level), style);
       a.setAttribute('aria-label', `Start ${mode === GUIDED ? 'guided ' : ''}${me.title}, ${difficultyLabel(a.dataset.level)}, ${countOf(a.dataset.level)} questions`);
     });
     root.querySelectorAll('[data-note]').forEach(n => { n.textContent = noteOf(n.dataset.note); });
@@ -466,6 +478,10 @@ export async function renderRole(root, { roleId, subroleId }, ctx) {
     if (h) h.textContent = mode === GUIDED ? 'Guided practice' : 'Practice';
     refreshLevels();
   }));
+  root.querySelector('#role-style').addEventListener('change', e => {
+    style = e.target.value;
+    refreshLevels();
+  });
   // Counts: typing updates live when the value is a whole number in range; blur/Enter clamp it.
   const applyCount = (input, clamp) => {
     const kind = input.dataset.kind;
@@ -505,7 +521,8 @@ export function renderGuidedPlay(root, params, ctx) {
   return playRole(root, params, ctx, true);
 }
 
-async function playRole(root, { roleId, subroleId, level: rawLevel, count: rawCount }, ctx, guided) {
+async function playRole(root, { roleId, subroleId, level: rawLevel, count: rawCount, style: requested }, ctx, guided) {
+  const style = ['balanced', 'simulation'].includes(requested) ? requested : 'foundation';
   let found = null;
   try { found = await findRole(roleId, subroleId); } catch (e) { console.error(e); }
   if (!ctx.alive()) return;
@@ -539,7 +556,7 @@ async function playRole(root, { roleId, subroleId, level: rawLevel, count: rawCo
     root.querySelector('#gate-h')?.focus({ preventScroll: false });
     root.querySelector('[data-gate-ok]')?.addEventListener('click', () => {
       setAcked(role.id);
-      if (ctx.alive()) playRole(root, { roleId, subroleId, level: rawLevel, count: rawCount }, ctx, guided);
+      if (ctx.alive()) playRole(root, { roleId, subroleId, level: rawLevel, count: rawCount, style }, ctx, guided);
     });
     return;
   }
@@ -548,7 +565,7 @@ async function playRole(root, { roleId, subroleId, level: rawLevel, count: rawCo
   // Guided: each question's module "How to solve" notes, loaded once per module after building.
   const guides = new Map();
   const build = async () => {
-    const qs = await buildRoleQuiz(role.id, subrole?.id ?? null, level, undefined, count);
+    const qs = await buildRoleQuiz(role.id, subrole?.id ?? null, level, undefined, count, style);
     if (guided) {
       const ids = [...new Set(qs.map(q => q.module))].filter(id => isValidId(id) && !guides.has(id));
       await Promise.all(ids.map(async id => { guides.set(id, parseGuide(await loadGuide(id).catch(() => null))); }));
@@ -560,7 +577,7 @@ async function playRole(root, { roleId, subroleId, level: rawLevel, count: rawCo
     title: `${esc(me.title)} · ${difficultyHtml(level)}`,
     ...(guided ? {
       guided: { guideFor: q => guideHtml(guides.get(q.module), q.subtopicTitle, q.subtopic) },
-      practiceHref: runHref(key, level, PRACTICE, count),
+      practiceHref: runHref(key, level, PRACTICE, count, style),
     } : {}),
     crumbs,
     backHref: pageHref,
@@ -571,7 +588,7 @@ async function playRole(root, { roleId, subroleId, level: rawLevel, count: rawCo
       <p>${esc(e.message || String(e))}</p>
       <p><a class="btn" href="${pageHref}">${icon('arrow-left')} Back to ${esc(me.title)}</a></p></div></div>`,
     toAttempt: results => ({
-      module: ROLE_MODULE, subtopic: key, difficulty: level,
+      module: ROLE_MODULE, subtopic: key, difficulty: level, style: level === ROLE_TOP ? 'simulation' : style,
       questions: results.map(r => storedQuestion(r, true)),
     }),
   });

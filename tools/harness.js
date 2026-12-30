@@ -652,6 +652,8 @@ async function runAudit(params, onProgress) {
         const stats = {};
         for (const lv of levels) {
           const sk = new Set(); const tpl = new Set();
+          const prompts = new Set(), positions = {};
+          let explained = 0, hinted = 0, choices = 0, diagnosed = 0;
           let plen = 0, nd = 0, nmax = 0, parts = 0, ch = 0, ok = 0;
           for (let i = 0; i < params.seeds; i++) {
             const s = params.start + i;
@@ -659,12 +661,22 @@ async function runAudit(params, onProgress) {
               const q = gen.generate(lang ? { subtopic: st.id, difficulty: lv, rng: createRng(s * 7919 + 13), lang } : { subtopic: st.id, difficulty: lv, rng: createRng(s * 7919 + 13) });
               ok++;
               const p = String(q.prompt); plen += p.length;
+              prompts.add(p);
+              if (q.explanation?.trim()) explained++;
+              if (q.hints?.length || q.parts?.some(p => p.hint)) hinted++;
+              for (const part of q.parts || [q]) {
+                if (part.answerType !== 'choice' || !Array.isArray(part.choices)) continue;
+                choices++;
+                const pos = part.choices.findIndex(c => String(c) === String(part.answer));
+                positions[pos] = (positions[pos] || 0) + 1;
+                if (part.choiceWhy && Object.keys(part.choiceWhy).length) diagnosed++;
+              }
               const n = nums(p); nd += n.length; nmax += n.length ? Math.max(...n) : 0;
               parts += q.parts?.length || 1; ch += q.choices?.length || 0;
               sk.add(skel(p)); tpl.add(q.meta?.template ?? q.meta?.kind ?? q.params?.kind ?? '');
             } catch { /* counted as not ok */ }
           }
-          stats[lv] = ok ? { ok, plen: plen / ok | 0, nums: +(nd / ok).toFixed(1), dig: +(nmax / ok).toFixed(1), parts: +(parts / ok).toFixed(1), choices: +(ch / ok).toFixed(1), sk, tpl: tpl.size } : { ok: 0 };
+          stats[lv] = ok ? { ok, quality: { samples: ok, unique: prompts.size, explained, hinted, choices, diagnosed, positions }, plen: plen / ok | 0, nums: +(nd / ok).toFixed(1), dig: +(nmax / ok).toFixed(1), parts: +(parts / ok).toFixed(1), choices: +(ch / ok).toFixed(1), sk, tpl: tpl.size } : { ok: 0 };
         }
         for (let i = 0; i + 1 < levels.length; i++) {
           const a = stats[levels[i]], b = stats[levels[i + 1]];
@@ -673,7 +685,7 @@ async function runAudit(params, onProgress) {
           const jac = inter / (a.sk.size + b.sk.size - inter);
           const r = {
             id: mod.id, st: st.id, pair: `${levels[i]}>${levels[i + 1]}`,
-            jac: +jac.toFixed(2), dPlen: +(b.plen / a.plen).toFixed(2), dDig: +(b.dig - a.dig).toFixed(1),
+            quality: [a.quality,b.quality], jac: +jac.toFixed(2), dPlen: +(b.plen / a.plen).toFixed(2), dDig: +(b.dig - a.dig).toFixed(1),
             dNums: +(b.nums - a.nums).toFixed(1), dParts: +(b.parts - a.parts).toFixed(1),
             dChoices: +(b.choices - a.choices).toFixed(1), tpl: `${a.tpl}>${b.tpl}`,
           };

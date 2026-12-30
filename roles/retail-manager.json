@@ -40,7 +40,7 @@
         "ratios-percentages": { "weight": 1, "subtopics": ["percentages"] },
         "accounting-terms": { "weight": 1, "subtopics": ["terms"] }
       },
-      "exclusiveSubtopics": ["markup-margin", "deal-compare", "stock-shrinkage"]
+      "exclusiveSubtopics": ["markup-margin", "deal-compare", "stock-shrinkage", "restock"]
     },
     {
       "id": "retail-buyer",

@@ -1,7 +1,7 @@
 {
   "id": "capitals",
   "title": "World Capitals",
-  "description": "Name the capital cities of countries in Europe, Asia and the Americas.",
+  "description": "Name the capital cities of countries in Europe, Asia, the Americas, Africa and Oceania.",
   "icon": "globe",
   "type": "csv",
   "fuzzyNumber": 1,
@@ -9,6 +9,8 @@
   "subtopics": [
     { "id": "europe", "title": "Europe", "difficulties": ["easy", "medium", "hard"] },
     { "id": "asia", "title": "Asia", "difficulties": ["easy", "medium", "hard"] },
-    { "id": "americas", "title": "Americas", "difficulties": ["easy", "medium", "hard"] }
+    { "id": "americas", "title": "Americas", "difficulties": ["easy", "medium", "hard"] },
+    { "id": "africa", "title": "Africa", "difficulties": ["easy", "medium", "hard"] },
+    { "id": "oceania", "title": "Oceania", "difficulties": ["easy", "medium", "hard"] }
   ]
 }

@@ -46,3 +46,6 @@ Example: `72 - 38`. Ones: 2 is less than 8, so borrow: 12 - 8 = 4. Tens: 6 - 3 =
 4. Put a decimal point, bring down a 0, and keep dividing. Work out 3 decimal places, then round to 2.
 
 **Watch out:** round to 2 decimal places from the third decimal digit (5 or more rounds up), not by cutting the digits off.
+
+## Missing operands
+Reverse the operations in order. Subtract the added amount before dividing by the multiplier. Check by substitution.

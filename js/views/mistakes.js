@@ -7,9 +7,9 @@
 // its own origin. A question answered right here stops being a mistake, because getMistakes keeps
 // only the newest answer to each question.
 
-import { buildReviewQuiz, loadModule, loadRoleOnlyModule, isValidId } from '../lib/engine.js';
+import { loadArchived, buildReviewQuiz, loadModule, loadRoleOnlyModule, isValidId } from '../lib/engine.js';
 import {
-  getMistakes, getAttempts, creditOf, weightOf, isComposite, isGuided, isRoleOnlyModuleId,
+  dueSkills, getMistakes, getAttempts, creditOf, weightOf, isComposite, isGuided, isRoleOnlyModuleId,
   MIX_MODULE, ROLE_MODULE, ALL_ID,
 } from '../lib/storage.js';
 import { isLang } from '../lib/languages.js';
@@ -90,12 +90,22 @@ export async function render(root, params, ctx) {
     itemsOf = () => getMistakes({ limit: MISTAKES_LIMIT });
   }
 
-  const crumbs = crumbsHtml([{ href: '#/', label: 'Home' }, { label: 'Practise mistakes' }]);
-  const empty = () => emptyHtml(crumbs, label, 'No mistakes to practise. Nice work.');
+  if (params.daily) {
+    const archived = await loadArchived();
+    if (!ctx.alive()) return;
+    itemsOf = () => dueSkills(getAttempts()).filter(x => !archived.has(x.module)).slice(0, 10);
+    label = 'Daily review';
+    backHref = '#/';
+    backLabel = 'Home';
+    backIcon = 'house';
+  } else if (params.fresh) label = 'Similar questions';
+  const build = () => buildReviewQuiz(itemsOf(), params.fresh || params.daily);
+  const crumbs = crumbsHtml([{ href: '#/', label: 'Home' }, { label }]);
+  const empty = () => emptyHtml(crumbs, label, params.daily ? 'No reviews due today.' : 'No mistakes to practise. Nice work.');
 
   root.innerHTML = `<div class="page-narrow quiz-page">${crumbs}<div class="card"><p class="muted">${icon('loader')} Building quiz…</p></div></div>`;
   icons();
-  let first = await buildReviewQuiz(itemsOf());
+  let first = await build();
   if (!ctx.alive()) return;
   if (!first.length) {
     root.innerHTML = empty();
@@ -107,7 +117,7 @@ export async function render(root, params, ctx) {
   await runQuiz(root, ctx, {
     // The first run uses the questions built above; Retry rebuilds from the current mistakes.
     build: async () => {
-      const qs = first ?? await buildReviewQuiz(itemsOf());
+      const qs = first ?? await build();
       first = null;
       if (!qs.length) throw emptyError();
       return qs;
@@ -122,7 +132,7 @@ export async function render(root, params, ctx) {
       <p>${esc(e?.message || String(e))}</p>
       <p><a class="btn" href="#/results">${icon('history')} History</a></p></div></div>`),
     toAttempt: results => ({
-      module: MIX_MODULE, subtopic: MISTAKES_SUBTOPIC, difficulty: 'any',
+      module: MIX_MODULE, subtopic: params.daily ? 'daily' : params.fresh ? 'similar' : MISTAKES_SUBTOPIC, difficulty: 'any',
       questions: results.map(r => storedQuestion(r, true)),
     }),
   });

@@ -263,11 +263,12 @@
       "id": "language",
       "title": "Language",
       "icon": "languages",
-      "description": "English vocabulary, word roots and grammar.",
+      "description": "English vocabulary, word roots, grammar and reading comprehension.",
       "modules": [
         "vocabulary",
         "word-roots",
-        "grammar"
+        "grammar",
+          "reading"
       ]
     },
     {
@@ -310,6 +311,7 @@
       "description": "Knights and knaves, ordering puzzles, whodunits, syllogisms and if-then arguments, and number, letter and shape patterns.",
       "modules": [
         "logic-puzzles",
+          "deduction",
         "syllogisms",
         "number-patterns"
       ]

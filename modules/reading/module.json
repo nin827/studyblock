@@ -1,0 +1,21 @@
+{
+  "id": "reading",
+  "title": "Reading comprehension",
+  "icon": "book-open",
+  "description": "Use short notices to identify eligibility, exceptions and the evidence behind a conclusion.",
+  "type": "generator",
+  "calculator": false,
+  "fuzzy": false,
+  "questionsPerQuiz": 10,
+  "subtopics": [
+    {
+      "id": "evidence",
+      "title": "Rules and exceptions",
+      "difficulties": [
+        "easy",
+        "medium",
+        "hard"
+      ]
+    }
+  ]
+}

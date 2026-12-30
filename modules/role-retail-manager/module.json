@@ -8,6 +8,7 @@
   "fuzzyNumber": 1,
   "questionsPerQuiz": 5,
   "subtopics": [
+    { "id": "restock", "title": "Restock before a delayed delivery", "difficulties": ["medium", "hard", "expert", "expert-plus"] },
     { "id": "footfall-staffing", "title": "Footfall and staffing", "difficulties": ["medium", "hard", "expert", "expert-plus"] },
     { "id": "markup-margin", "title": "Markup and margin", "difficulties": ["medium", "hard", "expert", "expert-plus"] },
     { "id": "deal-compare", "title": "Deals and sale prices", "difficulties": ["medium", "hard", "expert", "expert-plus"] },

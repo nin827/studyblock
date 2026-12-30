@@ -95,3 +95,63 @@ americas,hard,What is the capital of Saint Lucia?,Castries,Castries|Soufrière|V
 americas,hard,What is the capital of Dominica?,Roseau,Roseau|Portsmouth|Marigot|Soufrière,"Roseau lies on the west coast of the island of Dominica, which is not the same country as the Dominican Republic.",,,,,
 americas,hard,What is the capital of Saint Kitts and Nevis?,Basseterre,Basseterre|Charlestown|Sandy Point Town|Frigate Bay,Basseterre lies on the island of Saint Kitts. Charlestown is the main town of Nevis.,,,,,
 asia,hard,What is the capital of Turkmenistan?,Ashgabat,Ashgabat|Turkmenabat|Dashoguz|Mary,Ashgabat lies between the Karakum Desert and the Kopet Dag mountains.,,,,,
+africa,easy,What is the capital of Egypt?,Cairo,,Cairo is the capital of Egypt in Africa.,,,,,type|choice
+africa,easy,What is the capital of Kenya?,Nairobi,,Nairobi is the capital of Kenya in Africa.,,,,,type|choice
+africa,easy,What is the capital of Ghana?,Accra,,Accra is the capital of Ghana in Africa.,,,,,type|choice
+africa,easy,What is the capital of Ethiopia?,Addis Ababa,,Addis Ababa is the capital of Ethiopia in Africa.,,,,,type|choice
+africa,easy,What is the capital of Algeria?,Algiers,,Algiers is the capital of Algeria in Africa.,,,,,type|choice
+africa,easy,What is the capital of Morocco?,Rabat,,Rabat is the capital of Morocco in Africa.,,,,,type|choice
+africa,easy,What is the capital of Nigeria?,Abuja,,Abuja is the capital of Nigeria in Africa.,,,,,type|choice
+africa,easy,What is the capital of Tunisia?,Tunis,,Tunis is the capital of Tunisia in Africa.,,,,,type|choice
+africa,easy,What is the capital of Zimbabwe?,Harare,,Harare is the capital of Zimbabwe in Africa.,,,,,type|choice
+africa,easy,What is the capital of Uganda?,Kampala,,Kampala is the capital of Uganda in Africa.,,,,,type|choice
+africa,medium,What is the capital of Senegal?,Dakar,,Dakar is the capital of Senegal in Africa.,,,,,type|choice
+africa,medium,What is the capital of Rwanda?,Kigali,,Kigali is the capital of Rwanda in Africa.,,,,,type|choice
+africa,medium,What is the capital of Zambia?,Lusaka,,Lusaka is the capital of Zambia in Africa.,,,,,type|choice
+africa,medium,What is the capital of Angola?,Luanda,,Luanda is the capital of Angola in Africa.,,,,,type|choice
+africa,medium,What is the capital of Botswana?,Gaborone,,Gaborone is the capital of Botswana in Africa.,,,,,type|choice
+africa,medium,What is the capital of Namibia?,Windhoek,,Windhoek is the capital of Namibia in Africa.,,,,,type|choice
+africa,medium,What is the capital of Malawi?,Lilongwe,,Lilongwe is the capital of Malawi in Africa.,,,,,type|choice
+africa,medium,What is the capital of Libya?,Tripoli,,Tripoli is the capital of Libya in Africa.,,,,,type|choice
+africa,medium,What is the capital of Tanzania?,Dodoma,,Dodoma is the capital of Tanzania in Africa.,,,,,type|choice
+africa,medium,What is the capital of Mozambique?,Maputo,,Maputo is the capital of Mozambique in Africa.,,,,,type|choice
+africa,hard,What is the capital of Lesotho?,Maseru,,Maseru is the capital of Lesotho in Africa.,,,,,type|choice
+africa,hard,What is the capital of Mauritius?,Port Louis,,Port Louis is the capital of Mauritius in Africa.,,,,,type|choice
+africa,hard,What is the capital of Liberia?,Monrovia,,Monrovia is the capital of Liberia in Africa.,,,,,type|choice
+africa,hard,What is the capital of Sierra Leone?,Freetown,,Freetown is the capital of Sierra Leone in Africa.,,,,,type|choice
+africa,hard,What is the capital of Mali?,Bamako,,Bamako is the capital of Mali in Africa.,,,,,type|choice
+africa,hard,What is the capital of Niger?,Niamey,,Niamey is the capital of Niger in Africa.,,,,,type|choice
+africa,hard,What is the capital of Mauritania?,Nouakchott,,Nouakchott is the capital of Mauritania in Africa.,,,,,type|choice
+africa,hard,What is the capital of Madagascar?,Antananarivo,,Antananarivo is the capital of Madagascar in Africa.,,,,,type|choice
+africa,hard,What is the capital of Somalia?,Mogadishu,,Mogadishu is the capital of Somalia in Africa.,,,,,type|choice
+africa,hard,What is the capital of Eritrea?,Asmara,,Asmara is the capital of Eritrea in Africa.,,,,,type|choice
+oceania,easy,What is the capital of Australia?,Canberra,,Canberra is the capital of Australia in Oceania.,,,,,type|choice
+oceania,easy,What is the capital of New Zealand?,Wellington,,Wellington is the capital of New Zealand in Oceania.,,,,,type|choice
+oceania,easy,What is the capital of Fiji?,Suva,,Suva is the capital of Fiji in Oceania.,,,,,type|choice
+oceania,easy,What is the capital of Samoa?,Apia,,Apia is the capital of Samoa in Oceania.,,,,,type|choice
+oceania,medium,What is the capital of Papua New Guinea?,Port Moresby,,Port Moresby is the capital of Papua New Guinea in Oceania.,,,,,type|choice
+oceania,medium,What is the capital of the Solomon Islands?,Honiara,,Honiara is the capital of the Solomon Islands in Oceania.,,,,,type|choice
+oceania,medium,What is the capital of Vanuatu?,Port Vila,,Port Vila is the capital of Vanuatu in Oceania.,,,,,type|choice
+oceania,medium,What is the capital of Tonga?,Nuku’alofa,,Nuku’alofa is the capital of Tonga in Oceania.,Nuku'alofa|Nukualofa,,,,type|choice
+oceania,hard,What is the capital of Tuvalu?,Funafuti,,Funafuti is the capital of Tuvalu in Oceania.,,,,,type|choice
+oceania,hard,What is the capital of the Marshall Islands?,Majuro,,Majuro is the capital of the Marshall Islands in Oceania.,,,,,type|choice
+oceania,hard,What is the capital of the Federated States of Micronesia?,Palikir,,Palikir is the capital of the Federated States of Micronesia in Oceania.,,,,,type|choice
+oceania,hard,What is the capital of Kiribati?,South Tarawa,,South Tarawa is the capital of Kiribati in Oceania.,,,,,type|choice
+oceania,easy,Which country has Canberra as its capital?,Australia,Australia|New Zealand|Fiji|Samoa,Match Canberra with Australia.,,,,,
+oceania,easy,Which country has Wellington as its capital?,New Zealand,Australia|New Zealand|Fiji|Samoa,Match Wellington with New Zealand.,,,,,
+oceania,easy,Which country has Suva as its capital?,Fiji,Australia|New Zealand|Fiji|Samoa,Match Suva with Fiji.,,,,,
+oceania,easy,Which country has Apia as its capital?,Samoa,Australia|New Zealand|Fiji|Samoa,Match Apia with Samoa.,,,,,
+oceania,easy,Which capitals belong to Australia and New Zealand in that order?,Canberra and Wellington,Canberra and Wellington|Wellington and Canberra|Suva and Apia|Apia and Suva,Australia pairs with Canberra. New Zealand pairs with Wellington.,,,,,
+oceania,easy,Which capitals belong to Fiji and Samoa in that order?,Suva and Apia,Suva and Apia|Apia and Suva|Canberra and Wellington|Wellington and Canberra,Fiji pairs with Suva. Samoa pairs with Apia.,,,,,
+oceania,medium,Which country has Port Moresby as its capital?,Papua New Guinea,Papua New Guinea|Solomon Islands|Vanuatu|Tonga,Match Port Moresby with Papua New Guinea.,,,,,
+oceania,medium,Which country has Honiara as its capital?,Solomon Islands,Papua New Guinea|Solomon Islands|Vanuatu|Tonga,Match Honiara with Solomon Islands.,,,,,
+oceania,medium,Which country has Port Vila as its capital?,Vanuatu,Papua New Guinea|Solomon Islands|Vanuatu|Tonga,Match Port Vila with Vanuatu.,,,,,
+oceania,medium,Which country has Nuku’alofa as its capital?,Tonga,Papua New Guinea|Solomon Islands|Vanuatu|Tonga,Match Nuku’alofa with Tonga.,,,,,
+oceania,medium,Which capitals belong to Papua New Guinea and Solomon Islands in that order?,Port Moresby and Honiara,Port Moresby and Honiara|Honiara and Port Moresby|Port Vila and Nuku’alofa|Nuku’alofa and Port Vila,Papua New Guinea pairs with Port Moresby. Solomon Islands pairs with Honiara.,,,,,
+oceania,medium,Which capitals belong to Vanuatu and Tonga in that order?,Port Vila and Nuku’alofa,Port Vila and Nuku’alofa|Nuku’alofa and Port Vila|Port Moresby and Honiara|Honiara and Port Moresby,Vanuatu pairs with Port Vila. Tonga pairs with Nuku’alofa.,,,,,
+oceania,hard,Which country has Funafuti as its capital?,Tuvalu,Tuvalu|Marshall Islands|Federated States of Micronesia|Kiribati,Match Funafuti with Tuvalu.,,,,,
+oceania,hard,Which country has Majuro as its capital?,Marshall Islands,Tuvalu|Marshall Islands|Federated States of Micronesia|Kiribati,Match Majuro with Marshall Islands.,,,,,
+oceania,hard,Which country has Palikir as its capital?,Federated States of Micronesia,Tuvalu|Marshall Islands|Federated States of Micronesia|Kiribati,Match Palikir with Federated States of Micronesia.,,,,,
+oceania,hard,Which country has South Tarawa as its capital?,Kiribati,Tuvalu|Marshall Islands|Federated States of Micronesia|Kiribati,Match South Tarawa with Kiribati.,,,,,
+oceania,hard,Which capitals belong to Tuvalu and Marshall Islands in that order?,Funafuti and Majuro,Funafuti and Majuro|Majuro and Funafuti|Palikir and South Tarawa|South Tarawa and Palikir,Tuvalu pairs with Funafuti. Marshall Islands pairs with Majuro.,,,,,
+oceania,hard,Which capitals belong to Federated States of Micronesia and Kiribati in that order?,Palikir and South Tarawa,Palikir and South Tarawa|South Tarawa and Palikir|Funafuti and Majuro|Majuro and Funafuti,Federated States of Micronesia pairs with Palikir. Kiribati pairs with South Tarawa.,,,,,

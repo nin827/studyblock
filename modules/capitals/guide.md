@@ -32,3 +32,9 @@ Watch out: Shanghai, Mumbai and Istanbul are huge, but none of them is a capital
 5. For the long or unusual ones (Tegucigalpa, Paramaribo), say them out loud in syllables: Te-gu-ci-gal-pa.
 
 Watch out: Mexico's capital shares the country's name, Mexico City; don't overthink it.
+
+## Africa
+Group nearby countries and quiz yourself in both directions. Keep Niger and Nigeria separate.
+
+## Oceania
+Make country and capital pairs. When a prompt names two countries, keep their order.

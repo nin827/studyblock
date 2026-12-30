@@ -1,7 +1,7 @@
 import { loadAllModules, loadDomains, loadArchived, titleLookup, loadRoles, parseRoleKey, normalizeRoleLevel } from '../lib/engine.js';
 import { getAttempts, deleteAttempt, getModuleRecords, percent, isGuided, MIX_MODULE, ROLE_MODULE } from '../lib/storage.js';
 import { esc, icon, cap, fmtDate, scoreClass, hashPart, domClass, tag, fmtScore, difficultyHtml, subtopicLabel, icons } from './ui.js';
-import { reviewItem, moduleBreakdown, cellTag, questionTag, guidedItemHtml, codeLangsUsedHtml } from './quiz.js';
+import { clockText, reviewItem, moduleBreakdown, cellTag, questionTag, guidedItemHtml, codeLangsUsedHtml } from './quiz.js';
 import { gameOn } from './game.js';
 
 const PAGE = 25;
@@ -175,7 +175,7 @@ export async function render(root, params, ctx) {
       <details>
         <summary>
           <span class="attempt-title">${chip}${guided ? guidedTag : ''}<span>${title}</span></span>
-          <span class="attempt-meta"><span class="muted">${esc(fmtDate(a.ts))}</span>
+          <span class="attempt-meta"><span class="muted">${esc(fmtDate(a.ts))}${a.style ? ' · ' + esc(a.style) : ''}${Number.isInteger(a.limit) && Number.isInteger(a.elapsed) ? ` · ${clockText(a.elapsed)} / ${clockText(a.limit)}${a.expired ? ' · Time up' : ''}` : ''}</span>
           ${guided
             ? `<span class="guided-score">${fmtScore(a.score)}/${a.total} first try</span>`
             : `<span class="score ${scoreClass(p)}">${fmtScore(a.score)}/${a.total} (${p}%)</span>`}${icon('chevron-down', 'chev')}</span>

@@ -1,5 +1,5 @@
 import { loadDomains, loadModulesOf, loadOfficialPresets, normalizeMixConfig, mixShares, loadArchived, titleLookup, loadRoles, loadRoleIndustries, parseRoleKey, normalizeRoleLevel } from '../lib/engine.js';
-import { getStatsForModules, getCookie, loadMixDraft, getPresets, getAttempts, getCellStats, getMistakes, isGuided, MIX_MODULE, ROLE_MODULE } from '../lib/storage.js';
+import { dueSkills, getStatsForModules, getCookie, loadMixDraft, getPresets, getAttempts, getCellStats, getMistakes, isGuided, MIX_MODULE, ROLE_MODULE } from '../lib/storage.js';
 import * as pwa from '../lib/pwa.js';
 import { gameOn, gameContext, summary, seenForNotice, progressCardHtml } from './game.js';
 import { esc, icon, icons, cap, fmtDate, errorBox, hashPart, domClass, domVars, domStyle, tag, fmtScore, difficultyLabel, difficultyHtml, subtopicLabel } from './ui.js';
@@ -227,6 +227,7 @@ export async function render(root, params, ctx) {
   // A known module whose subtopic or level is gone (e.g. World History's old eras) can't be rebuilt.
   const mistakeN = getMistakes({ limit: Infinity, keep: (m, s, d) => { const mo = modById.get(m); if (!mo) return true;
     const st = mo.subtopics.find(x => x.id === s); return !!st && (st.difficulties || ['medium']).includes(d); } }).length;
+  const due = dueSkills(attempts).filter(x => modById.has(x.module) || x.module.startsWith('role-'));
   const mistakeCard = mistakeN ? `<a class="tool-card" href="#/mistakes">
       <span class="icon-tile">${icon('rotate-ccw')}</span>
       <span class="tool-card-text">
@@ -246,6 +247,11 @@ export async function render(root, params, ctx) {
       ${continueCard}
     </section>
     ${gameCard}
+    ${due.length ? `<a class="tool-card" href="#/mistakes?daily=1">
+      <span class="icon-tile">${icon('calendar-check')}</span>
+      <span class="tool-card-text"><span class="tool-card-title">Daily review · ${Math.min(due.length, 10)} due</span>
+      <span class="tool-card-sub">Fresh examples from skills you missed or last practised 1, 3, 7, 14 or 30 days ago</span></span>
+      ${icon('chevron-right')}</a>` : ''}
     ${mistakeCard}
     ${weakCard}
     <section class="card" id="home-install" aria-label="Install app" hidden></section>

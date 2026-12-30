@@ -1,12 +1,13 @@
 {
   "id": "statistics",
   "title": "Statistics",
-  "description": "Mean, median and mode, range and interquartile range, probability and weighted averages.",
+  "description": "Mean, median and mode, range and interquartile range, probability weighted averages and population standard deviation.",
   "icon": "chart-column",
   "type": "generator",
   "fuzzyNumber": 1,
   "questionsPerQuiz": 10,
   "subtopics": [
+    { "id": "deviation", "title": "Population standard deviation", "difficulties": ["medium", "hard", "expert"] },
     { "id": "mean-median-mode", "title": "Mean, median and mode", "difficulties": ["easy", "medium", "hard", "expert"] },
     { "id": "range-iqr", "title": "Range and IQR", "difficulties": ["medium", "hard", "expert"] },
     { "id": "probability", "title": "Probability", "difficulties": ["easy", "medium", "hard", "expert"] },

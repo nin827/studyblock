@@ -1,0 +1,29 @@
+{
+  "id": "quality-engineer",
+  "title": "Quality Assurance Engineer",
+  "description": "Test product limits, assess regression results and decide whether a release meets its stated criteria.",
+  "icon": "clipboard-check",
+  "flags": [
+    "tool_heavy",
+    "experience_heavy"
+  ],
+  "exclusive": "role-quality-engineer",
+  "mix": {
+    "code-reviewing": {
+      "weight": 3
+    },
+    "boolean-logic": {
+      "weight": 2
+    },
+    "deduction": {
+      "weight": 2
+    },
+    "statistics": {
+      "weight": 1
+    },
+    "ratios-percentages": {
+      "weight": 2
+    }
+  },
+  "subroles": []
+}

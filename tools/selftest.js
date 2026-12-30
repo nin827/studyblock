@@ -105,8 +105,8 @@ function renderSweep(r) {
 
 function renderAudit(r) {
   const flagged = r.rows.filter(x => x.flag || x.error);
-  const cols = ['module', 'subtopic', 'pair', 'flag', 'jac', 'len ×', 'Δdig', 'Δnums', 'Δparts', 'Δchoices', 'templates'];
-  const row = x => [x.id, x.st, x.pair, x.flag || x.error || '', x.jac, x.dPlen, x.dDig, x.dNums, x.dParts, x.dChoices, x.tpl];
+  const cols = ['module', 'subtopic', 'pair', 'flag', 'jac', 'len ×', 'Δdig', 'Δnums', 'Δparts', 'Δchoices', 'templates', 'unique prompts', 'explained', 'hints', 'choice feedback'];
+  const row = x => [x.id, x.st, x.pair, x.flag || x.error || '', x.jac, x.dPlen, x.dDig, x.dNums, x.dParts, x.dChoices, x.tpl, ...['unique','explained','hinted','diagnosed'].map(k => x.quality?.map(v => v[k] + '/' + (k === 'diagnosed' ? v.choices : v.samples)).join(' → ') ?? '')];
   return [
     h('p', {}, `${r.rows.length} level pairs, ${flagged.length} flagged, ${r.seeds} seeds per level (${r.seedFormula}), ${fmtMs(r.ms)}. Flags are heuristic.`),
     r.loadErrors.length ? pre(r.loadErrors) : '',

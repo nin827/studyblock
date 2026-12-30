@@ -394,7 +394,40 @@ function genStock(rng, tier) {
 
 // ---------- entry ----------
 
+// A linked case. Each numeric step can earn method credit from the preceding answer.
+function restock(rng, tier) {
+  const days = rng.int(3, 8), rate = rng.int(14, 45), stock = rng.int(5, 30);
+  const pack = rng.int(4, 12), cost = rng.int(15, 55), delay = tier === "expert-plus" ? rng.int(1, 3) : 0;
+  const demand = (days + delay) * rate, need = demand - stock, boxes = Math.ceil(need / pack);
+  const prompt = `A shop expects to sell **${rate} units per day** for ${days} days before its next regular delivery. ` +
+    (delay ? `The supplier now reports a delay of ${delay} extra days. Demand continues at the same rate. ` : "") +
+    `There are ${stock} units on hand.` + (TIER_PARTS[tier] >= 3 ? ` Emergency packs contain ${pack} units and arrive immediately.` : "") +
+    (TIER_PARTS[tier] === 4 ? ` Each pack costs $${cost}.` : "") + " Use your earlier results in later steps.";
+  const parts = [
+    numPart("demand","Forecast","How many units will sell before delivery?",demand,0,"Count all days before delivery."),
+    numPart("need","Shortfall","How many extra units are needed?",need,0,"Use the stock on hand first."),
+    numPart("boxes","Order","What is the smallest whole number of packs to buy?",boxes,0,"Round up to cover all demand."),
+    numPart("bill","Cost","How much will the order cost in dollars?",boxes*cost,0,"Use the price per pack.")
+  ].slice(0,TIER_PARTS[tier]);
+  const steps = [`Demand = ${days+delay} × ${rate} = ${demand}.`,`Shortfall = ${demand} − ${stock} = ${need}.`,
+    `Divide ${need} by ${pack} and round up to ${boxes} packs.`,`Order cost = ${boxes} × ${cost} = $${boxes*cost}.`];
+  const data = { days, rate, stock, pack, cost, delay };
+  return { ...finish(prompt,parts,steps.slice(0,parts.length).map((s,i)=> (i+1)+". "+s).join("\n"),
+    "restock",data,[],["Work in units until the supplier requires whole packs."]), meta: { restock: data } };
+}
+
+export function followsThrough(q, id, values) {
+  const d = q.meta?.restock;
+  if (!d) return false;
+  const rules = { need: ["demand", n => n-d.stock], boxes: ["need", n => Math.ceil(n/d.pack)], bill: ["boxes", n => n*d.cost] };
+  const rule = rules[id];
+  if (!rule) return false;
+  const n = values[rule[0]];
+  return Number.isSafeInteger(n) && n > 0 && n <= 10000 && values[id] > 0 && values[id] === rule[1](n);
+}
+
 export function generate({ subtopic, difficulty, rng }) {
+  if (subtopic === "restock") return restock(rng,difficulty);
   if (!(difficulty in TIER_PARTS)) throw new Error(`Unsupported difficulty: ${difficulty}`);
   if (subtopic === "footfall-staffing") return genStaff(rng, difficulty);
   if (subtopic === "markup-margin") return genMargin(rng, difficulty);
@@ -432,6 +465,11 @@ function basketCents(d, n, pc) {
 const bestOf = (cents) => { let b = 0; cents.forEach((v, k) => { if (v < cents[b]) b = k; }); return b; };
 
 const ALT = {
+  restock: p => {
+    const demand = p.days*p.rate + p.delay*p.rate, need = demand-p.stock;
+    const boxes = Math.floor((need+p.pack-1)/p.pack);
+    return { demand, need, boxes, bill: boxes*p.cost };
+  },
   "ret-ff1": (p) => { const t = (p.F / 100) * p.c; return { t, sales: t * p.B }; },
   "ret-ff2": (p) => { const t = (p.F / 100) * p.c, sales = t * p.B, sph = sales / p.H; return { t, sph, staff: staffFor(sph, p.R) }; },
   "ret-ff3": (p) => {

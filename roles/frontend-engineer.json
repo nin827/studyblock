@@ -2,17 +2,115 @@
   "id": "frontend-engineer",
   "title": "Frontend Engineer",
   "icon": "layout-template",
-  "flags": ["experience_heavy", "tool_heavy", "tool_specific"],
+  "flags": [
+    "experience_heavy",
+    "tool_heavy",
+    "tool_specific"
+  ],
   "description": "Writes and reviews the code behind a web page, and works out responsive layouts, page weight and load time, frame budgets for long lists, and colour contrast, with every rule stated.",
   "exclusive": "role-frontend-engineer",
   "mix": {
-    "code-writing": { "weight": 3 },
-    "code-reviewing": { "weight": 3 },
-    "algorithms": { "weight": 2, "subtopics": ["searching", "sorting", "complexity", "data-structures"] },
-    "data-representation": { "weight": 2, "subtopics": ["images", "characters", "compression"] },
-    "networking": { "weight": 1, "subtopics": ["data-transfer"] },
-    "ratios-percentages": { "weight": 2, "subtopics": ["proportion", "percentages"] },
-    "unit-conversion": { "weight": 1, "subtopics": ["time-speed"] }
+    "code-writing": {
+      "weight": 3
+    },
+    "code-reviewing": {
+      "weight": 3
+    },
+    "algorithms": {
+      "weight": 2,
+      "subtopics": [
+        "searching",
+        "sorting",
+        "complexity",
+        "data-structures"
+      ]
+    },
+    "data-representation": {
+      "weight": 2,
+      "subtopics": [
+        "images",
+        "characters",
+        "compression"
+      ]
+    },
+    "networking": {
+      "weight": 1,
+      "subtopics": [
+        "data-transfer"
+      ]
+    },
+    "ratios-percentages": {
+      "weight": 2,
+      "subtopics": [
+        "proportion",
+        "percentages"
+      ]
+    },
+    "unit-conversion": {
+      "weight": 1,
+      "subtopics": [
+        "time-speed"
+      ]
+    }
   },
-  "subroles": []
+  "subroles": [
+    {
+      "id": "ui-engineer",
+      "title": "UI Engineer",
+      "description": "Build responsive interfaces and check contrast.",
+      "exclusiveSubtopics": [
+        "responsive-layout",
+        "colour-contrast"
+      ],
+      "mix": {
+        "code-writing": {
+          "weight": 3
+        },
+        "code-reviewing": {
+          "weight": 3
+        },
+        "ratios-percentages": {
+          "weight": 2,
+          "subtopics": [
+            "proportion",
+            "percentages"
+          ]
+        }
+      }
+    },
+    {
+      "id": "web-performance",
+      "title": "Web Performance Engineer",
+      "description": "Balance transfer time and rendering budgets.",
+      "exclusiveSubtopics": [
+        "page-weight",
+        "frame-budget"
+      ],
+      "mix": {
+        "algorithms": {
+          "weight": 2,
+          "subtopics": [
+            "searching",
+            "sorting",
+            "complexity",
+            "data-structures"
+          ]
+        },
+        "networking": {
+          "weight": 1,
+          "subtopics": [
+            "data-transfer"
+          ]
+        },
+        "data-representation": {
+          "weight": 2,
+          "subtopics": [
+            "images",
+            "characters",
+            "compression"
+          ]
+        }
+      }
+    }
+  ]
 }

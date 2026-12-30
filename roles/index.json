@@ -2,6 +2,7 @@
   "roles": [
     "business-analyst",
     "software-engineer",
+    "quality-engineer",
     "mathematician",
     "data-analyst",
     "physicist",
@@ -59,6 +60,7 @@
       "icon": "cpu",
       "roles": [
         "software-engineer",
+        "quality-engineer",
         "data-analyst",
         "data-scientist",
         "network-engineer",

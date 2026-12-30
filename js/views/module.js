@@ -135,6 +135,7 @@ export async function render(root, { moduleId }, ctx) {
           <label class="seg"><input type="radio" name="quiz-mode" value="${PRACTICE}" ${mode === GUIDED ? '' : 'checked'}><span>${icon('target')}Practice</span></label>
           <label class="seg"><input type="radio" name="quiz-mode" value="${GUIDED}" ${mode === GUIDED ? 'checked' : ''}><span>${icon('compass')}Guided</span></label>
         </div>
+        <p class="muted small">Practice shares one clock across the test. Allow 2 minutes per question, up to 5 for complex tasks. Only checked answers count. Guided is untimed.</p>
         <p class="muted small mode-note guided-only">${icon('lightbulb')}Guided: hints, unlimited tries, not scored (saved in History).</p>
       </div>
       <div class="field-row module-count">

@@ -12,6 +12,16 @@ export function generate({ subtopic, difficulty, rng }) {
   let tolerance = 0;
   let rounded = false;
 
+  if (subtopic === "missing") {
+    const x = rng.int(2, 40), m = difficulty === "easy" ? 1 : rng.int(2, 12);
+    const offset = difficulty === "medium" ? 0 : rng.int(2, 50);
+    const total = x*m + offset;
+    return { prompt: `Find the missing number. **${m === 1 ? "□" : m+" × □"}${offset ? " + "+offset : ""} = ${total}**`,
+      answer: x, answerType: "number", fuzzyNumber: 0, params: { m, offset, total },
+      hints: [offset ? "Undo the addition first." : "Undo the multiplication."],
+      explanation: numbered([...(offset ? [`Subtract ${offset} from ${total} to get ${x*m}.`] : []),
+        ...(m>1 ? [`Divide ${x*m} by ${m} to get ${x}.`] : []),`Put ${x} back into the expression to check the total of ${total}.`]) };
+  }
   switch (subtopic) {
     case "addition": {
       const range = RANGES.addition[difficulty];
@@ -407,6 +417,7 @@ export function verify(question, answer) {
   const p = operandsOf(question);
   const x = Number(answer);
   if (!p || answer === "" || answer === null || !Number.isFinite(x)) return false;
+  if (p.m) return x*p.m+p.offset === p.total;
   const { a, b, op, rounded } = p;
   switch (op) {
     case "+":
@@ -426,4 +437,15 @@ export function verify(question, answer) {
     default:
       return false;
   }
+}
+
+export function diagnose(q, value) {
+  const match = /^Find the missing number\. \*\*(?:(\d+) × )?□(?: \+ (\d+))? = (\d+)\*\*/.exec(q.prompt);
+  if (!match) return null;
+  const m = Number(match[1] || 1), b = Number(match[2] || 0), total = Number(match[3]);
+  const x = Number(value);
+  if (m > 1 && x === total - b) return "You isolated the product. Divide by the multiplier to find the missing factor.";
+  if (b && x === (total + b) / m) return "Undo addition by subtracting the added number on both sides.";
+  if (b && x === total / m) return "Remove the added amount before you divide.";
+  return null;
 }

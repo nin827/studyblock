@@ -2,17 +2,129 @@
   "id": "cloud-engineer",
   "title": "Cloud Engineer",
   "icon": "cloud-cog",
-  "flags": ["experience_heavy", "tool_heavy"],
+  "flags": [
+    "experience_heavy",
+    "tool_heavy"
+  ],
   "description": "Uptime targets and error budgets, autoscaling fleets, the monthly cloud bill, and storage growth and backups, with every rule and price stated.",
   "exclusive": "role-cloud-engineer",
   "mix": {
-    "data-representation": { "weight": 3, "subtopics": ["images", "sound", "compression"] },
-    "networking": { "weight": 2, "subtopics": ["data-transfer"] },
-    "statistics": { "weight": 2, "subtopics": ["mean-median-mode", "range-iqr", "probability"] },
-    "business-math": { "weight": 2, "subtopics": ["percentages", "interest"] },
-    "ratios-percentages": { "weight": 2, "subtopics": ["proportion", "percentages"] },
-    "unit-conversion": { "weight": 1, "subtopics": ["time-speed", "mass-volume"] },
-    "algorithms": { "weight": 1, "subtopics": ["complexity"] }
+    "data-representation": {
+      "weight": 3,
+      "subtopics": [
+        "images",
+        "sound",
+        "compression"
+      ]
+    },
+    "networking": {
+      "weight": 2,
+      "subtopics": [
+        "data-transfer"
+      ]
+    },
+    "statistics": {
+      "weight": 2,
+      "subtopics": [
+        "mean-median-mode",
+        "range-iqr",
+        "probability"
+      ]
+    },
+    "business-math": {
+      "weight": 2,
+      "subtopics": [
+        "percentages",
+        "interest"
+      ]
+    },
+    "ratios-percentages": {
+      "weight": 2,
+      "subtopics": [
+        "proportion",
+        "percentages"
+      ]
+    },
+    "unit-conversion": {
+      "weight": 1,
+      "subtopics": [
+        "time-speed",
+        "mass-volume"
+      ]
+    },
+    "algorithms": {
+      "weight": 1,
+      "subtopics": [
+        "complexity"
+      ]
+    }
   },
-  "subroles": []
+  "subroles": [
+    {
+      "id": "site-reliability",
+      "title": "Site Reliability Engineer",
+      "description": "Manage availability and service capacity.",
+      "exclusiveSubtopics": [
+        "error-budget",
+        "autoscaling"
+      ],
+      "mix": {
+        "statistics": {
+          "weight": 2,
+          "subtopics": [
+            "mean-median-mode",
+            "range-iqr",
+            "probability"
+          ]
+        },
+        "ratios-percentages": {
+          "weight": 2,
+          "subtopics": [
+            "proportion",
+            "percentages"
+          ]
+        },
+        "networking": {
+          "weight": 2,
+          "subtopics": [
+            "data-transfer"
+          ]
+        }
+      }
+    },
+    {
+      "id": "cloud-architect",
+      "title": "Cloud Architect",
+      "description": "Plan capacity, storage and cost.",
+      "exclusiveSubtopics": [
+        "cloud-bill",
+        "storage-backup",
+        "autoscaling"
+      ],
+      "mix": {
+        "business-math": {
+          "weight": 2,
+          "subtopics": [
+            "percentages",
+            "interest"
+          ]
+        },
+        "unit-conversion": {
+          "weight": 1,
+          "subtopics": [
+            "time-speed",
+            "mass-volume"
+          ]
+        },
+        "data-representation": {
+          "weight": 3,
+          "subtopics": [
+            "images",
+            "sound",
+            "compression"
+          ]
+        }
+      }
+    }
+  ]
 }

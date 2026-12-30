@@ -2013,7 +2013,7 @@ export function sanitizeRoleCount(v, fallback = ROLE_COUNT) {
   return Math.min(ROLE_MAX_COUNT, Math.max(ROLE_MIN_COUNT, n));
 }
 // Easy/Medium/Hard runs end with this many role-only scenario questions: ceil(20% of the count).
-export const roleMixedSlots = n => Math.ceil(n * 0.2);
+export const roleMixedSlots = (n, style) => Math.ceil(n * (style === 'simulation' ? 1 : style === 'balanced' ? 0.5 : 0.2));
 // Weight of a role-only (mixed) question in the attempt score: its number of parts (1-6).
 export const MAX_QUESTION_WEIGHT = 6;
 function scenarioWeight(q) {
@@ -2230,9 +2230,9 @@ export function roleScenarioSubtopics(role, subrole, tier = EXPERT_PLUS) {
 
 // How many questions of an n-question run at role `level` are role-only scenarios: all of them at
 // Expert, else the last ceil(20% × n), or 0 when the module has no scenarios at that tier.
-export function roleScenarioCount(role, subrole, level, n) {
+export function roleScenarioCount(role, subrole, level, n, style) {
   if (normalizeRoleLevel(level) === ROLE_TOP) return n;
-  return roleScenarioSubtopics(role, subrole, roleScenarioTier(level)).length ? Math.min(n, roleMixedSlots(n)) : 0;
+  return roleScenarioSubtopics(role, subrole, roleScenarioTier(level)).length ? Math.min(n, roleMixedSlots(n, style)) : 0;
 }
 
 // Draws up to `n` role-only scenario questions at `tier` (seeded via `rng`/`nextSeed`), each with
@@ -2265,7 +2265,7 @@ async function roleScenarios(role, subs, tier, n, rng, nextSeed, seen, extra = [
  * warning). Expert: only role-only scenarios, stored difficulty "expert-plus". Scenario questions carry `weight` = their part count.
  * Every question carries module/subtopic/difficulty (+ titles), as in mixes.
  */
-export async function buildRoleQuiz(roleId, subroleId, rawLevel, seed = randomSeed(), count = null) {
+export async function buildRoleQuiz(roleId, subroleId, rawLevel, seed = randomSeed(), count = null, style = 'foundation') {
   const level = normalizeRoleLevel(rawLevel);
   if (!level) throw new Error('Unknown role level.');
   const found = await findRole(roleId, subroleId);
@@ -2293,8 +2293,13 @@ export async function buildRoleQuiz(roleId, subroleId, rawLevel, seed = randomSe
     warnRole(`tier|${role.id}|${subrole?.id ?? ''}|${tier}`,
       `role ${roleKey(role.id, subrole?.id)}: role-only module ${role.exclusiveModule.id} has no "${tier}" scenarios${subrole ? ' for this subrole' : ''}; ${level} runs have no mixed questions`);
   }
-  const nMixed = scenarioSubs.length ? Math.min(n, roleMixedSlots(n)) : 0;
+  const nMixed = scenarioSubs.length ? Math.min(n, roleMixedSlots(n, style)) : 0;
   const nSubject = n - nMixed;
+  if (!nSubject) {
+    const cases = await roleScenarios(role, scenarioSubs, tier, n, rng, nextSeed, seen, roleExtra);
+    if (!cases.length) throw new Error('No scenarios available.');
+    return cases;
+  }
 
   const target = roleSubjectLevel(level);
   const mix = (subrole ? subrole.mix : role.mix);
@@ -2377,7 +2382,7 @@ export async function buildRoleQuiz(roleId, subroleId, rawLevel, seed = randomSe
  * fail to regenerate are skipped (one console.warn for the lot). Duplicates are dropped.
  * Returns [] when nothing is left (the view shows its empty state).
  */
-export async function buildReviewQuiz(items) {
+export async function buildReviewQuiz(items, fresh = false) {
   const list = Array.isArray(items) ? items : [];
   const domains = await loadDomains();
   const domainOfId = new Map(domains.flatMap(d => d.modules.map(mid => [mid, d])));
@@ -2426,6 +2431,19 @@ export async function buildReviewQuiz(items) {
     let q = null;
     try { q = await regenerate(mid, sid, diff, seed, lang); } catch (e) { q = null; }
     if (!q) { skipped.push(`${where} (could not regenerate)`); continue; }
+    if (fresh) {
+      const gen = mod.type === 'csv' ? null : await loadGenerator(mid);
+      const rows = gen ? null : await loadCsvRows(mid);
+      for (let i = 0; i < 20; i++) {
+        const s = randomSeed();
+        const alt = gen ? generateVerified(gen, sid, diff, s, q.lang)
+          : csvQuestion(csvPool(rows, sid, diff), s, csvAnswers(rows, sid));
+        if (alt && alt.prompt !== q.prompt && !out.some(x => x.prompt === alt.prompt)) {
+          q = decorate(alt, mod, diff);
+          break;
+        }
+      }
+    }
     const d = domainOfId.get(mid);
     const roleTitle = roleOnly ? await roleTitleOf(mid) : null;
     out.push({
@@ -2715,8 +2733,15 @@ export function checkAnswer(question, userAnswer, modes = null) {
       const close = has && !correct && !g ? closeOf(p, given[p.id], question) : null;
       return { id: p.id, label: p.label, correct, ...(close ? { close } : {}), ...gradeExtras(g) };
     });
+    const follows = loadedGenerators.get(question.srcModule)?.followsThrough;
+    if (typeof follows === 'function' && question.meta) {
+      const values = Object.fromEntries(question.parts.map(p => [p.id, parseNumberAnswer(given[p.id])]));
+      for (const part of parts) {
+        if (!part.correct && follows(question, part.id, values)) part.method = true;
+      }
+    }
     const right = parts.filter(p => p.correct).length;
-    const sum = parts.reduce((s, p) => s + (p.correct ? (typeof p.multiplier === 'number' ? p.multiplier : 1) : p.close ? p.close.factor : 0), 0);
+    const sum = parts.reduce((s, p) => s + (p.correct ? (typeof p.multiplier === 'number' ? p.multiplier : 1) : p.method ? 1 : p.close ? p.close.factor : 0), 0);
     return { correct: parts.length > 0 && right === parts.length, credit: parts.length ? sum / parts.length : 0, parts };
   }
   return checkSingle(question, userAnswer);

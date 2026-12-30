@@ -30,3 +30,10 @@ Compare the totals and take the lowest. The shop's margin on a sale = (amount pa
 Expected closing stock = opening + purchases − sales (all at cost). Shrinkage = expected − counted. Shrinkage % = shrinkage ÷ sales × 100. Average stock = (opening + closing) ÷ 2, and stock turn = sales ÷ average stock.
 
 Working backwards: shrinkage = sales × shrinkage % ÷ 100, then counted stock = opening + purchases − sales − shrinkage. For a tolerance, "within" means no more than it; for a target turn, "met" means at least it.
+
+## Restock before a delayed delivery
+1. Add any delay to the original waiting time. Multiply by daily demand.
+2. Subtract available stock.
+3. Divide by pack size and round up. Multiply whole packs by the price per pack.
+
+A later step can earn method credit when it follows your previous answer consistently.

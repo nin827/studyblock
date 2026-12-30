@@ -1,0 +1,77 @@
+<!doctype html>
+<meta charset="utf-8">
+<base href="../">
+<title>Practice regression checks</title>
+<pre id="log"></pre>
+<main></main>
+<script type="module">
+// Developer-only page. Isolate the quiz runner from saved progress.
+const memory = new Map();
+Object.defineProperty(window, 'localStorage', { value: {
+  getItem: key => memory.get(key) ?? null,
+  setItem: (key,v) => memory.set(key,v),
+  removeItem: key => memory.delete(key),
+  get length() { return memory.size; }, key: i => [...memory.keys()][i]
+}});
+const log = document.querySelector('#log');
+const check = (name, ok) => { if (!ok) throw Error(name); log.textContent += 'PASS '+name+'\n'; };
+const cleanup = [];
+const now = Date.now;
+try {
+  const { runQuiz, storedQuestion, questionSeconds } = await import('./js/views/quiz.js');
+  const { buildRoleQuiz, buildQuiz, gradeAnswer, regenerate, buildReviewQuiz } = await import('./js/lib/engine.js');
+  const { getAttempts, dueSkills } = await import('./js/lib/storage.js');
+  const root = document.querySelector('main');
+  const qs = await buildQuiz('arithmetic','addition','easy',10);
+  const ctx = { alive:()=>true, onCleanup:f=>cleanup.push(f) };
+  await runQuiz(root,ctx,{title:'Test',crumbs:'',backHref:'#/',backLabel:'Home',calculator:false,
+    build:async()=>qs, toAttempt:rs=>({module:'arithmetic',subtopic:'addition',difficulty:'easy',questions:rs.map(r=>storedQuestion(r,false))})});
+  const clock=()=>root.querySelector('#test-clock')?.textContent;
+  check('10 questions share 20 minutes',clock()==='20:00 left');
+  const input=root.querySelector('#answer');
+  input.value=String(qs[0].answer);
+  input.form.requestSubmit();
+  Date.now=()=>now()+90000;
+  document.dispatchEvent(new Event('visibilitychange'));
+  check('clock runs through feedback',clock()==='18:30 left'||clock()==='18:29 left');
+  Date.now=()=>now()+1201000;
+  document.dispatchEvent(new Event('visibilitychange'));
+  document.dispatchEvent(new Event('visibilitychange'));
+  const [a]=getAttempts();
+  check('expiry preserves checked score and counts all blanks once',getAttempts().length===1 && a.expired && a.total===10 && a.score===1 && a.questions.filter(q=>q.unanswered).length===9);
+  check('missed skill is due immediately',dueSkills([a]).length===1);
+  const fresh=await buildReviewQuiz(dueSkills([a]),true);
+  check('fresh skill variant',fresh.length===1 && fresh[0].seed!==a.questions[9].seed);
+  Date.now=now;
+  root.querySelector('#retry').click();
+  await new Promise(resolve=>setTimeout(resolve,50));
+  check('retry resets clock',clock()==='20:00 left');
+  for (const q of qs) {
+    const field=root.querySelector('#answer');
+    field.value=String(q.answer);
+    field.form.requestSubmit();
+    if (q === qs.at(-1)) {
+      Date.now=()=>now()+1500000;
+      document.dispatchEvent(new Event('visibilitychange'));
+      check('final check freezes the timer',clock()==='Completed');
+      Date.now=now;
+    }
+    root.querySelector('#next').click();
+  }
+  const completed=getAttempts().find(x=>!x.expired);
+  check('ordinary completion records elapsed time',completed.score===10 && completed.limit===1200 && completed.elapsed<=1200);
+  check('one-day spacing after successful practice',dueSkills([completed],completed.ts).length===0 &&
+    dueSkills([completed],completed.ts+86400000).length===1);
+  for(const style of ['foundation','balanced','simulation']) {
+    const run=await buildRoleQuiz('quality-engineer',null,'easy',42,10,style);
+    check(style,run.length===10 && run.filter(q=>q.scenario).length===({foundation:2,balanced:5,simulation:10})[style]);
+  }
+  await buildRoleQuiz('retail-manager',null,'expert',33,5);
+  const q=await regenerate('role-retail-manager','restock','expert-plus',11);
+  const values={...q.answer,demand:Number(q.answer.demand)+1,need:Number(q.answer.need)+1};
+  check('case follow-through',gradeAnswer(q,values).credit===0.75);
+  check('complex case capped at five minutes',questionSeconds(q)===300);
+  log.textContent+='DONE';
+} catch(e) { log.textContent+='FAIL '+e.stack; }
+finally { Date.now=now; cleanup.forEach(f=>f()); document.querySelector('main').replaceChildren(); }
+</script>

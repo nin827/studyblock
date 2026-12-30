@@ -1,0 +1,34 @@
+# 036 — Timed tests and learning review
+
+**Status:** open (timed tests delivered, further content work listed below)
+
+## Timed tests
+
+All scored routes use one deadline set after question generation. Each ordinary question contributes two minutes. Hard runnable code contributes at least three, Expert and journals at least four, and Expert+ five. Multipart questions get at least one minute per part plus one, capped at five minutes. Time is shared freely across the run.
+
+The clock continues during feedback and backgrounding. The last checked answer freezes the clock. Expiry records checked work and marks every unchecked question unanswered, including the current draft. Guided practice remains untimed. History preserves timing and role mix. Retry builds a new test and resets the deadline.
+
+## Delivered in this pass
+
+- Three role mixes, including fully scenario-based runs on Easy through Hard. Expert remains scenario-only.
+- A Quality Assurance Engineer role, two specializations each for Cloud Engineer, Frontend Engineer and Journalist, and a Retail Manager restocking case with follow-through credit.
+- Reading comprehension, ordering and matching puzzles, missing operands, population standard deviation, and 60 new World Capitals prompts. Geography references include [Africa](https://www.nationsonline.org/oneworld/capitals_africa.htm) and [Oceania](https://www.nationsonline.org/oneworld/capitals_australia.htm).
+- Choice-specific feedback for reading, diagnostics for missing operands, deviation and ordering. Review can replay the original seed or look for a new prompt in the same skill. After 20 unsuccessful draws the original is retained.
+- Daily review uses the most recent performance per subject, subtopic, difficulty and language. Any miss in a quiz resets the interval. Success moves through 1, 3, 7, 14 and 30 days.
+- The developer audit now shows prompt variety, explanation and hint coverage and choice feedback counts. JSON includes option positions before any engine reshuffling.
+
+## Regression checks
+
+Run tools/practice-test.html on a separate localhost origin. The page uses in-memory storage and a simulated clock. It covers elapsed time, expiry during feedback, score persistence, retry, spacing, role mixes and method credit.
+
+The browser sweep of 2,390 generator cells at seeds 1–10 reported no shape, verification or self-grading failures. Its seven heuristic failures were in unchanged questions. Sequences seed 1 uses 29 as a coefficient and Exponents & Logs seed 5 uses 11 as a base. The numeric matches are Coordinate Geometry seed 3 (exact coordinate), Game Probability seed 3 (minimum damage), Architect seeds 3 and 5 (whole window count) and Event Planner seed 8 (whole trips). Keep these checks enabled. The changed generators passed 100 seeds across 77 cells. All 12 active CSV banks loaded cleanly. The role check covered 696 role, specialization and level combinations at two seeds each.
+
+## Further work
+
+The initial difficulty audit flagged 75 of 1,336 adjacent pairs, including 39 role pairs. A follow-up before the final matching and QA adjustments flagged 76 of 1,359 pairs. These are candidates for human review, not proof of equal difficulty. Linear algebraic equations introduce signs even when the wording stays the same. Business Analyst campaign pricing changes the calculation while retaining the same setup. Arithmetic now offers inverse operations separately to keep existing seed replays stable.
+
+1. Review remaining flagged families against the reasoning required. Start with binary and hexadecimal conversions, networking, and the Expert to Expert+ scenario transitions. Compare examples with the same seed before changing difficulty.
+2. Extend targeted feedback and misconception coverage, especially in Code Reviewing. Add prerequisite recommendations and a skill mastery view.
+3. Extend the single multipart retail case to shared data across questions and add more connected cases. Expand interaction types beyond ordering and matching.
+4. Continue the wider catalog proposals, including more specializations, data interpretation, history source analysis and visual engineering problems. Retain the prior archive decisions unless explicitly revisited.
+5. Add automated accessibility checks and more tests of distractor quality. Keep the current audit separate from factual content review.

@@ -1,0 +1,22 @@
+{
+  "id": "deduction",
+  "title": "Ordering and matching",
+  "icon": "list-ordered",
+  "description": "Reconstruct schedules and match deliveries to lockers by eliminating contradictions.",
+  "type": "generator",
+  "calculator": false,
+  "fuzzy": false,
+  "questionsPerQuiz": 10,
+  "subtopics": [
+    { "id": "lockers", "title": "Match the deliveries", "difficulties": ["easy", "medium", "hard"] },
+    {
+      "id": "sequence",
+      "title": "Order the tasks",
+      "difficulties": [
+        "easy",
+        "medium",
+        "hard"
+      ]
+    }
+  ]
+}

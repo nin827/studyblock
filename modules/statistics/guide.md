@@ -63,3 +63,8 @@ Example: 80 (weight 60%) and 70 (weight 40%) → `(4800 + 2800) ÷ 100 = 76`.
 **Watch out:** don't take a plain average of the scores. Heavier weights count more.
 
 **Expert: weighted averages backwards.** For groups, work with totals: group B's total = combined mean × everyone - group A's total. For an unknown weight w%, write `score1 × (100 - w) + score2 × w = 100 × overall` and solve for w. For a mixture, `mass1 × price1 + mass2 × price2 = mixture price × total mass`.
+
+## Population standard deviation
+1. Compute the mean without rounding.
+2. Square each difference from the mean and average those squares over the entire population.
+3. Take the square root. Adding a constant to all observations leaves the spread unchanged.

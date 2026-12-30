@@ -69,7 +69,7 @@ function match(hash) {
     const params = att !== null ? (ATTEMPT_ID_RE.test(att) ? { attempt: att } : null)
       : mod !== null ? (ID_RE.test(mod) ? { module: mod } : null)
       : {};
-    return params ? { view: mistakes, nav: 'home', params } : null;
+    return params ? { view: mistakes, nav: 'home', params: { ...params, fresh: query.get('fresh') === '1', daily: query.get('daily') === '1' } } : null;
   }
   if (parts[0] === 'domains' && parts.length === 1) return { view: domainsView, nav: 'domains', params: {} };
   // Roles: #/roles, #/roles/<role>, #/roles/<role>/<subrole>.
@@ -89,7 +89,7 @@ function match(hash) {
       return {
         view: { render: parts[0] === 'rg' ? roles.renderGuidedPlay : roles.renderPlay },
         nav: 'roles',
-        params: { roleId: ids[0], subroleId: ids[1] ?? null, level: parts[2], count: n && /^\d{1,3}$/.test(n) ? Number(n) : null },
+        params: { roleId: ids[0], subroleId: ids[1] ?? null, level: parts[2], style: query.get('style'), count: n && /^\d{1,3}$/.test(n) ? Number(n) : null },
       };
     }
   }

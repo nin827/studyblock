@@ -337,7 +337,7 @@ export function cleanParts(list) {
     const close = p.correct ? null : cleanClose(p.close);
     // A part answered with a slider, dial or choice keeps its mode and credit factor (ticket 035).
     const mode = ['choice', 'slider', 'dial'].includes(p.mode) ? cleanMode(p) : {};
-    out.push({ id: p.id, label: isStr(p.label) ? p.label.slice(0, PART_LABEL_MAX) : p.id, correct: p.correct, ...(close ? { close } : {}), ...mode });
+    out.push({ id: p.id, label: isStr(p.label) ? p.label.slice(0, PART_LABEL_MAX) : p.id, correct: p.correct, ...(p.method === true ? { method: true } : {}), ...(close ? { close } : {}), ...mode });
   }
   return out.length ? out : null;
 }
@@ -714,6 +714,30 @@ export function cellReadiness(module, subtopic, difficulty, levels) {
  *   `module` keeps only questions from that module.
  * @returns {{ attemptId: string, ts: number, module: string, subtopic: string, difficulty: string, seed: number, credit: number, lang?: string, weight?: number, role?: string, roleOnly?: true }[]}
  */
+// Schedule one new example per skill. Count a quiz once even if it contains several
+// questions on that skill. One miss restarts the interval.
+export function dueSkills(attempts, now = Date.now()) {
+  const skills = new Map();
+  for (const a of attempts.slice().sort((a, b) => a.ts - b.ts)) {
+    if (isGuided(a)) continue;
+    const batch = new Map();
+    for (const q of a.questions || []) {
+      const module = q.module || a.module, subtopic = q.subtopic || a.subtopic;
+      const difficulty = q.difficulty || a.difficulty;
+      if (!module || !subtopic || !difficulty || isCompositeId(module) ||
+          subtopic === ALL_ID || difficulty === ALL_ID || !isNum(q.seed)) continue;
+      const key = [module, subtopic, difficulty, q.lang || ''].join('|');
+      if (!batch.has(key) || !q.correct) batch.set(key, { module, subtopic, difficulty,
+        lang: q.lang, seed: q.seed, correct: q.correct });
+    }
+    for (const [key, item] of batch) {
+      const streak = item.correct ? Math.min(5, (skills.get(key)?.streak || 0) + 1) : 0;
+      skills.set(key, { ...item, streak, due: a.ts + [0, 1, 3, 7, 14, 30][streak] * 86400000 });
+    }
+  }
+  return [...skills.values()].filter(x => x.due <= now).sort((a, b) => a.streak - b.streak || a.due - b.due);
+}
+
 export function getMistakes({ limit = 20, module, keep } = {}) {
   const max = Number(limit);
   if (!(max > 0)) return [];
@@ -1099,6 +1123,8 @@ function importObject(incoming, mode) {
   validate(incoming);
   // Keep only known fields (data only).
   const clean = incoming.attempts.map(a => ({
+    ...(Number.isInteger(a.limit) && a.limit > 0 && a.limit <= 86400 && Number.isInteger(a.elapsed) && a.elapsed >= 0 && a.elapsed <= a.limit ? { limit: a.limit, elapsed: a.elapsed, expired: a.expired === true } : {}),
+    ...(['foundation','balanced','simulation'].includes(a.style) ? { style: a.style } : {}),
     id: a.id, ts: a.ts, module: a.module, subtopic: a.subtopic, difficulty: a.difficulty,
     score: a.score, total: a.total,
     // Optional: a guided run (shown in History, never scored).
@@ -1107,6 +1133,9 @@ function importObject(incoming, mode) {
       seed: isNum(q.seed) ? q.seed : null,
       prompt: q.prompt,
       answer: cleanAnswer(q.answer),
+      ...(isStr(q.userAnswer) && isObj(q.choiceWhy) && isStr(q.choiceWhy[q.userAnswer])
+        ? { choiceWhy: { [q.userAnswer]: q.choiceWhy[q.userAnswer].slice(0, 200) } } : {}),
+      ...(q.unanswered === true ? { unanswered: true } : {}),
       userAnswer: isStr(q.userAnswer) ? q.userAnswer : isObj(q.userAnswer) ? (cleanPartMap(q.userAnswer) ?? '') : String(q.userAnswer ?? ''),
       correct: q.correct,
       // Optional partial credit (0–1); older data has none and falls back to `correct`.
