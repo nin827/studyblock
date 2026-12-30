@@ -7,10 +7,10 @@
   "fuzzyNumber": 1,
   "questionsPerQuiz": 10,
   "subtopics": [
-    { "id": "deviation", "title": "Population standard deviation", "difficulties": ["medium", "hard", "expert"] },
+    { "id": "deviation", "prerequisite": "mean-median-mode", "title": "Population standard deviation", "difficulties": ["medium", "hard", "expert"] },
     { "id": "mean-median-mode", "title": "Mean, median and mode", "difficulties": ["easy", "medium", "hard", "expert"] },
     { "id": "range-iqr", "title": "Range and IQR", "difficulties": ["medium", "hard", "expert"] },
     { "id": "probability", "title": "Probability", "difficulties": ["easy", "medium", "hard", "expert"] },
-    { "id": "weighted-average", "title": "Weighted average", "difficulties": ["medium", "hard", "expert"] }
+    { "id": "weighted-average", "prerequisite": "mean-median-mode", "title": "Weighted average", "difficulties": ["medium", "hard", "expert"] }
   ]
 }

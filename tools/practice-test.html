@@ -7,6 +7,7 @@
 <script type="module">
 // Developer-only page. Isolate the quiz runner from saved progress.
 const memory = new Map();
+Object.defineProperty(document, 'cookie', {get:()=>'', set:()=>{}});
 Object.defineProperty(window, 'localStorage', { value: {
   getItem: key => memory.get(key) ?? null,
   setItem: (key,v) => memory.set(key,v),
@@ -15,6 +16,7 @@ Object.defineProperty(window, 'localStorage', { value: {
 }});
 const log = document.querySelector('#log');
 const check = (name, ok) => { if (!ok) throw Error(name); log.textContent += 'PASS '+name+'\n'; };
+Object.defineProperty(window, 'sessionStorage', {value: {getItem:()=>null, setItem:()=>{}, removeItem:()=>{}}});
 const cleanup = [];
 const now = Date.now;
 try {
@@ -71,6 +73,47 @@ try {
   const values={...q.answer,demand:Number(q.answer.demand)+1,need:Number(q.answer.need)+1};
   check('case follow-through',gradeAnswer(q,values).credit===0.75);
   check('complex case capped at five minutes',questionSeconds(q)===300);
+  const { subjectReadiness } = await import('./js/lib/storage.js');
+  const runs = [90,80,40].map((score,i)=>({...completed, score, total:100, ts:100-i}));
+  const ready = list=>subjectReadiness('arithmetic', list)('addition','easy',['easy','medium']);
+  check('mastery uses latest two scored tests',ready([...runs].reverse()).ready && ready(runs).nextLevel==='medium');
+  check('guided and mixed scores excluded',!ready([runs[0],{...runs[1],guided:true},{...runs[2],module:'mix'}]).ready);
+  check('review threshold uses unrounded scores',ready([{...runs[0],score:79.9}]).needsReview);
+  const { diagnose } = await import('./modules/code-reviewing/generator.js');
+  const bug = await regenerate('code-reviewing','find-the-bug','hard',1,'python');
+  check('diagnosis distinguishes expected vs actual',diagnose({meta:{...bug.meta, want:17, actual:16}},'17',{id:'actual'})?.includes('specification') &&
+    !diagnose({meta:{...bug.meta, want:17, actual:16}},'16',{id:'actual'}));
+  const fix = await regenerate('code-reviewing','fix-the-bug','expert',2,'python');
+  const edit = fix.parts.find(p=>p.id==='fix');
+  check('expert distractors explain failing examples',Object.keys(edit.choiceWhy).length>=1 && !edit.choiceWhy[edit.answer]);
+  const { loadIndex, loadModule } = await import('./js/lib/engine.js');
+  const { render } = await import('./js/views/module.js');
+  const { saveAttempt } = await import('./js/lib/storage.js');
+  saveAttempt({module:'statistics',subtopic:'deviation',difficulty:'medium',score:1,total:5,questions:[]});
+  const modules = await loadIndex();
+  let links=0;
+  for (const moduleId of modules) {
+    const mod = await loadModule(moduleId);
+    await render(root,{moduleId},ctx);
+    const bars=root.querySelectorAll('.skill-progress progress');
+    if (!bars.length || bars.length !== mod.subtopics.length) throw Error(moduleId+' missing mastery rows');
+    for (const bar of bars) if (!bar.getAttribute('aria-label') || !bar.max) throw Error(moduleId+' unnamed progress');
+    for (const el of root.querySelectorAll('.skill-progress a, .matrix a, .module-count button')) {
+      if (!el.getAttribute('aria-label')) throw Error(moduleId+' unnamed control');
+    }
+    for (const link of root.querySelectorAll('[data-skill]')) {
+      const topic=mod.subtopics.find(st=>st.id===link.dataset.skill);
+      if (!topic?.difficulties.includes(link.dataset.level)) throw Error(moduleId+' broken skill destination');
+      links++;
+    }
+    if (moduleId==='statistics') {
+      const link=root.querySelector('.skill-progress a');
+      check('review points to guided prerequisite',link.hash==='#/g/statistics/mean-median-mode/easy');
+      root.querySelector('[data-count-step="1"]').click();
+      check('prerequisite link tracks count',link.hash.endsWith('?n=11'));
+    }
+  }
+  check('named mastery controls and valid recommendations across '+modules.length+' subjects ('+links+' links)',links>=modules.length);
   log.textContent+='DONE';
 } catch(e) { log.textContent+='FAIL '+e.stack; }
 finally { Date.now=now; cleanup.forEach(f=>f()); document.querySelector('main').replaceChildren(); }

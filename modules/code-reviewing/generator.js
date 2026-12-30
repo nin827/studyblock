@@ -1520,10 +1520,13 @@ function presentFixTrap(p, L) {
   const exs = p.shown.map(a => `${exampleText(tpl, c, a, L)} should return **${tpl.ref(c, a)}**`);
   const spec = `${sig(tpl, c, L)} should return ${tpl.desc(c, L)}. For example, ${exs.slice(0, -1).join('; ')}; and ${exs[exs.length - 1]}.`;
   const bugLine = w.ln(p.slot), fixAns = '`' + lineAt(w.Rg, p.slot) + '`';
+  const choiceWhy = {};
   const trapWhy = p.traps.map(k => {
     const prog = fnProg(tpl, c, { [p.slot]: k });
     const j = p.shown.findIndex(a => { const r = exec(prog, c.f, a); return !(r.ok && r.value === tpl.ref(c, a)); });
     const r = exec(prog, c.f, p.shown[j]);
+    choiceWhy[w.fixChoices[p.fixKeys.indexOf(k)]] =
+      `Your edit passes example 1. On example ${j + 1} it returns ${r.ok ? r.value : 'nothing'} instead of ${tpl.ref(c, p.shown[j])}. Trace the first step where those inputs behave differently.`;
     return `${w.fixChoices[p.fixKeys.indexOf(k)]} fixes the first example but returns ${r.ok ? r.value : 'nothing'} for ${exampleText(tpl, c, p.shown[j], L)}, which should be ${tpl.ref(c, p.shown[j])}.`;
   });
   const isRange = w.bad.fns[0].body.some(function f(s) { return (s.id === p.slot && s.k === 'forRange') || (s.body || []).some(f); });
@@ -1538,7 +1541,7 @@ function presentFixTrap(p, L) {
     parts: [
       { id: 'line', label: 'Bug line', ask: 'Which line has the bug?', answerType: 'choice', answer: `Line ${bugLine}`, choices: w.lineChoices,
         hint: `Trace the first example, ${exampleText(tpl, c, p.ex, L)}, writing down ${nameList(vars, L)} as they change. The first line where the trace stops matching the spec is the bug.` },
-      { id: 'fix', label: 'Fix', ask: 'Which replacement line makes the function right for all three examples?', answerType: 'choice', answer: fixAns, choices: w.fixChoices,
+      { id: 'fix', label: 'Fix', ask: 'Which replacement line makes the function right for all three examples?', answerType: 'choice', answer: fixAns, choices: w.fixChoices, choiceWhy,
         hint: `Several replacements may fix the first example. Put each one in and run all three examples; the right fix also has to make sense for any input, not just these.` },
     ],
     meta: { mode: 'fix2', ask: 'multi', parts: ['line', 'fix'], ...p } };
@@ -1883,6 +1886,38 @@ function verifyPredict(q, m, answer) {
   if ('one' in exp) return q.answerType === 'number' && eq(answer, exp.one);
   const a = answer && typeof answer === 'object' ? answer : {};
   return q.answerType === 'multi' && Object.keys(exp).length === q.parts.length && Object.entries(exp).every(([k, e]) => eq(a[k], e));
+}
+
+// Use the same independent reference trace as verify. Only diagnose a
+// particular misconception when the submitted number supports it.
+export function diagnose(q, value, part) {
+  const m = q.meta;
+  if (!m || !String(value).trim()) return null;
+  const ask = part?.id || m.ask;
+  const n = Number(String(value).trim().replace(/−/g, '-'));
+  if (ask === 'actual' && Number.isFinite(m.want) && n === m.want && m.actual !== m.want)
+    return 'That is the result the specification asks for. Trace the buggy version as written and record each update before it returns.';
+  if (m.mode === 'predict' && Number.isFinite(n)) {
+    const lines = predictRef(m);
+    if (lines.length < 2) return null;
+    const last = lines[lines.length - 1], sum = lines.reduce((a,b) => a + b, 0);
+    if (ask === 'total' && n === last && last !== sum)
+      return 'You entered the last line. Keep a running total of every printed value, including repeated values.';
+    if (ask === 'last' && n === sum && last !== sum)
+      return 'Your answer matches the sum. Record the output in order and take only the last line.';
+    if (ask === 'count' && n === last && last !== lines.length)
+      return 'That matches the final value. Count how many times the print statement runs.';
+    const index = ['first','second','third'].indexOf(ask);
+    if (index >= 0 && lines[index] !== n && lines.includes(n))
+      return 'That value appears on a different line. Number the printed lines as you trace the program.';
+  }
+  if (ask === 'type' && m.kind && value !== CAT[m.kind]) {
+    if (value === CAT.infinite && Number.isFinite(m.actual)) return 'The example terminates and returns a value. Check how that value was computed.';
+    if (m.kind === 'off-by-one') return 'Write out the first and last iteration. Compare the visited values with the required range.';
+    if (m.kind === 'start') return 'Check the value before the first iteration. Trace the smallest allowed input.';
+    if (m.kind === 'early') return 'Mark the first return statement the program reaches. Which values still need processing at that point?';
+  }
+  return null;
 }
 
 export function verify(question, answer) {

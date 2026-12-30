@@ -12,6 +12,7 @@ Everything happens in your browser. There's no account and no server-side databa
 
 - **Take a timed test.** Scored quizzes share one countdown. Ten ordinary questions give you 20 minutes. Two, three and four parts allow at least 3, 4 and 5 minutes respectively. Expert questions and journals allow at least 4 minutes. Expert+ allows 5. Hard runnable code allows at least 3. The maximum is 5 per question. The timer runs during feedback and in background tabs until the last answer is checked. At expiry, unchecked questions earn zero. Guided practice is untimed.
 - **Choose a scenario mix.** Foundation, Balanced and Simulation reserve 20%, 50% and 100% of role questions for applied scenarios, rounded up. Expert always uses scenarios.
+- **Track skill mastery.** Expand Skill mastery under Your stats on a subject page. Two consecutive scores of at least 80% on a specific topic and level mark it mastered. The suggested links start a scored quiz or guide you through a skill to review first.
 - **Review a skill.** Retry an exact mistake or try similar questions with new seeds. The Home page offers up to ten due skills. A miss makes a skill due immediately. Success spaces reviews by 1, 3, 7, 14 and then 30 days.
 
 - **Pick a domain and drill down.** Start from one of 12 broad areas (Math, Science, Computing, Business, Music, Biology, Engineering and more), or open the **Domains** tab to see every subject at once, sorted into sections. Open a subdomain such as Algebra or Kinematics, then choose a subtopic and a difficulty.

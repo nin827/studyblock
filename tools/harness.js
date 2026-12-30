@@ -460,12 +460,20 @@ function addIssue(rep, kind, ex) {
 }
 
 // Issue kinds that are failures (the rest are informational).
-export const SWEEP_FAILURES = ['throw', 'verifyThrow', 'shape', 'verify', 'selfGrade', 'selfGradeBlocks', 'dupChoices', 'segMix', 'segCount', 'hintLeak', 'givenDropped', 'hintsDropped', 'visualDropped', 'regenerate', 'halfStep'];
+export const SWEEP_FAILURES = ['throw', 'verifyThrow', 'shape', 'verify', 'selfGrade', 'selfGradeBlocks', 'distractorCredit', 'emptyChoice', 'dupChoices', 'segMix', 'segCount', 'hintLeak', 'givenDropped', 'hintsDropped', 'visualDropped', 'regenerate', 'halfStep'];
 export const SWEEP_INFO = ['dupChoicesNorm', 'hintLeakChoice', 'hintLeakConst', 'verifyAcceptsWrong', 'givenOver'];
 
 function checkChoices(rep, seed, q, where) {
   if (Array.isArray(q.choices)) {
     const cs = q.choices.map(String);
+    if (q.answerType === 'choice') {
+      for (const choice of cs) {
+        if (!choice.trim()) addIssue(rep, 'emptyChoice', { seed, where });
+        if (choice === String(q.answer)) continue;
+        const result = gradeAnswer(q, choice);
+        if (result.correct || result.credit !== 0) addIssue(rep, 'distractorCredit', { seed, where, choice, credit: result.credit });
+      }
+    }
     if (new Set(cs).size !== cs.length) addIssue(rep, 'dupChoices', { seed, where, choices: cs.slice(0, 8) });
     else if (new Set(cs.map(normT)).size !== cs.length) addIssue(rep, 'dupChoicesNorm', { seed, where, choices: cs.slice(0, 8) });
   }

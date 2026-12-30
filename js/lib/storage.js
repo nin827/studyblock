@@ -688,15 +688,31 @@ export function getCellStats({ includeRoleOnly = false } = {}) {
  * @returns {{ ready: boolean, runs: number, nextLevel: string | null, lastPcts: number[] }}
  */
 export function cellReadiness(module, subtopic, difficulty, levels) {
-  const runs = scoredOnly(load().attempts)
-    .filter(a => !isComposite(a) && a.module === module && a.subtopic === subtopic && a.difficulty === difficulty)
-    .sort((a, b) => b.ts - a.ts);
+  return subjectReadiness(module)(subtopic, difficulty, levels);
+}
+
+// Read and sort once for the entire subject, including its practice matrix.
+export function subjectReadiness(module, attempts = getAttempts()) {
+  const groups = new Map();
+  for (const a of scoredOnly(attempts)) {
+    if (isComposite(a) || a.module !== module) continue;
+    const key = a.subtopic + '|' + a.difficulty;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(a);
+  }
+  for (const runs of groups.values()) runs.sort((a, b) => b.ts - a.ts);
+  return (subtopic, difficulty, levels) =>
+    summarizeReadiness(groups.get(subtopic + '|' + difficulty) || [], difficulty, levels);
+}
+
+function summarizeReadiness(runs, difficulty, levels) {
   const latest = runs.slice(0, READY_RUNS);
   const ready = latest.length === READY_RUNS && latest.every(a => a.total > 0 && a.score / a.total >= READY_RATIO - 1e-9);
   let nextLevel = null;
   const i = LEVEL_ORDER.indexOf(difficulty);
   if (i >= 0 && Array.isArray(levels)) nextLevel = LEVEL_ORDER.slice(i + 1).find(l => levels.includes(l)) ?? null;
-  return { ready, runs: runs.length, nextLevel, lastPcts: latest.map(pct) };
+  const needsReview = latest.length > 0 && latest[0].total > 0 && latest[0].score / latest[0].total < READY_RATIO - 1e-9;
+  return { ready, needsReview, runs: runs.length, nextLevel, lastPcts: latest.map(pct) };
 }
 
 /**

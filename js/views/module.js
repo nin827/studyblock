@@ -1,6 +1,6 @@
 import { loadModule, loadIntro, domainOf, ALL, isLangModule, DIFFICULTY_ORDER } from '../lib/engine.js';
 import { crumbsHtml } from './quiz.js';
-import { getModuleCellStats, getStatsForModules, cellReadiness, getMistakes, getCookie, setCookie } from '../lib/storage.js';
+import { getModuleCellStats, getStatsForModules, subjectReadiness, getMistakes, getCookie, setCookie } from '../lib/storage.js';
 import { renderMarkdown } from '../lib/markdown.js';
 import { codeLangsHtml, bindCodeLangs } from './codelangs.js';
 import { esc, icon, cap, fmtPct, scoreClass, errorBox, hashPart, domClass, domStyle, difficultyLabel, difficultyHtml } from './ui.js';
@@ -48,6 +48,7 @@ export async function render(root, { moduleId }, ctx) {
   const domain = await domainOf(mod.id).catch(() => null);
   if (!ctx.alive()) return;
   const stats = getModuleCellStats(mod.id);
+  const readiness = subjectReadiness(mod.id);
   const diffCols = difficultyColumns(mod.subtopics);
   // Whole-module options: an "All" difficulty column (when there is more than one difficulty) and an
   // "All topics" row (when there is more than one subtopic). "all" is a reserved id (see engine.js).
@@ -68,12 +69,46 @@ export async function render(root, { moduleId }, ctx) {
     const st = mod.subtopics.find(x => x.id === s); return !!st && (st.difficulties || ['medium']).includes(d); } }).length;
   const cellLabel = (stTitle, d, m = mode) => `Start ${m === GUIDED ? 'guided ' : ''}${stTitle}, ${difficultyLabel(d).toLowerCase()}`;
 
+  // Recommend the closest unfinished foundation for a missed skill. Every
+  // subject can step down a level, and some declare related starter topics.
+  let mastered = 0, available = 0;
+  const skills = mod.subtopics.map(st => {
+    const levels = ORDER.filter(d => st.difficulties?.includes(d));
+    const records = levels.map(d => readiness(st.id, d, levels));
+    const completed = records.filter(r => r.ready).length;
+    mastered += completed;
+    available += levels.length;
+    const review = records.findIndex(r => r.needsReview);
+    const next = review >= 0 ? review : records.findIndex(r => !r.ready);
+    let target = st, level = levels[next], action = 'Practise';
+    if (review >= 0) {
+      action = 'Guided review';
+      const prior = mod.subtopics.find(x => x.id === st.prerequisite);
+      const starter = ORDER.find(d => prior?.difficulties?.includes(d));
+      if (review > 0 && !records[review - 1].ready) {
+        level = levels[review - 1];
+        action = 'Build up from';
+      } else if (starter && !readiness(prior.id, starter, prior.difficulties).ready) {
+        target = prior;
+        level = starter;
+        action = 'Review first';
+      }
+    }
+    const last = records[next]?.lastPcts[0];
+    const destination = review >= 0 ? GUIDED : PRACTICE;
+    return `<li><div><strong>${esc(st.title ?? st.id)}</strong>
+      <div class="small muted">${completed} of ${levels.length} levels mastered${last == null ? '' : ' · Latest ' + esc(difficultyLabel(levels[next])) + ' ' + last + '%'}</div>
+      <progress value="${completed}" max="${levels.length}" aria-label="${esc(st.title ?? st.id)} levels mastered"></progress></div>
+      ${level ? `<a class="btn btn-small" href="${cellHref(target.id, level, destination)}" data-skill="${esc(target.id)}" data-level="${esc(level)}" data-mode="${destination}"
+        aria-label="${esc(action + ' ' + (target.title || target.id) + ', ' + difficultyLabel(level) + (target === st ? '' : ' for ' + st.title))}">${action} ${target === st ? '' : esc(target.title) + ' · '}${esc(difficultyLabel(level))}</a>` : '<strong>Mastered</strong>'}</li>`;
+  }).join('');
+
   const cell = (stId, stTitle, d, levels) => {
     const s = stats[`${stId}|${d}`];
     const best = s ? s.best : null;
     let ready = '';
     if (stId !== ALL && d !== ALL) {
-      const r = cellReadiness(mod.id, stId, d, levels);
+      const r = readiness(stId, d, levels);
       if (r.ready && r.nextLevel) ready = `<div class="cell-ready practice-only" title="Your last ${r.runs >= 2 ? 'runs were' : 'run was'} all 80% or better">${icon('trending-up')}<span>Ready for ${esc(difficultyLabel(r.nextLevel))}</span></div>`;
     }
     return `<td class="${d === preferred ? 'preferred' : ''} ${d === ALL ? 'all-col' : ''}">
@@ -121,6 +156,9 @@ export async function render(root, { moduleId }, ctx) {
         <div><dt>Average</dt><dd>${fmtPct(sum.overall)}</dd></div>
         <div><dt>Best</dt><dd>${fmtPct(sum.best)}</dd></div>
       </dl>` : '<p class="muted">No scored attempts yet. Start one below.</p>'}
+      ${available ? `<details class="skill-progress"><summary>Skill mastery · ${mastered} of ${available} levels</summary>
+        <p class="muted small">Score at least 80% on your last two scored quizzes for the same topic and level. Guided practice, mixes, role tests and all-topic runs do not count toward mastery.</p>
+        <ul>${skills}</ul></details>` : ''}
       ${mistakeCount ? `<a class="btn btn-small" href="#/mistakes?module=${encodeURIComponent(mod.id)}">${icon('rotate-ccw')} Practise mistakes in this subject (${mistakeCount})</a>` : ''}
     </section>
     <section class="card practice ${mode === GUIDED ? 'is-guided' : ''}" id="practice-card">
@@ -181,6 +219,9 @@ export async function render(root, { moduleId }, ctx) {
     count = clampCount(v, count);
     if (countInput) countInput.value = count;
     writeCount(mod.id, count);
+    root.querySelectorAll('[data-skill]').forEach(a => {
+      a.href = cellHref(a.dataset.skill, a.dataset.level, a.dataset.mode);
+    });
     refreshLinks();
   };
   countInput?.addEventListener('change', () => setCount(countInput.value));
