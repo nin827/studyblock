@@ -523,7 +523,7 @@ function hintsFromDec(v, base) {
   const out = [
     base === 2
       ? `Divide ${v} by 2 again and again, writing down each remainder (0 or 1). Stop when you reach 0.`
-      : `Divide ${v} by 16 again and again, writing down each remainder (0–15, with 10–15 written as A–F). Stop when you reach 0.`,
+      : `Divide ${v} by 16 again and again, writing down each remainder (use A through F for remainders above nine). Stop when you reach 0.`,
   ];
   // Show at most the first one or two divisions, and only while the quotient left over still needs
   // more divisions (otherwise the shown rows would spell out the whole answer).
@@ -589,7 +589,7 @@ function hintsAdd(A, B) {
   }
   return [
     `Line the numbers up on the right, padding with zeros: \`${pa}\` + \`${pb}\`.`,
-    "Add column by column from the right: 0 + 0 = 0, 0 + 1 = 1, 1 + 1 = 10 (write 0, carry 1), and 1 + 1 + carry 1 = 11 (write 1, carry 1).",
+    "Start at the right. Write 0 for an even column total and 1 for an odd total. Carry 1 to the next column if the total is two or three.",
     `${cols.length > 1 ? "The rightmost columns" : "The rightmost column"}: ${cols.join("; then ")}. Keep going to the left. A carry left over at the end becomes a new leftmost 1.`,
   ];
 }
@@ -748,6 +748,10 @@ function expectation(p) {
 export function verify(question, answer) {
   const p = question && question.params;
   if (!p) return false;
+  if (p.kind==="equivalents") {
+    const matches=question.selectAll.filter(x=>optionValue(x)===p.target);
+    return matches.length>=1 && matches.length<question.selectAll.length && matches.join(", ")===answer;
+  }
   if (typeof p.kind === "string" && p.kind.startsWith("x-")) return verifyExpert(p, question, answer);
   const exp = expectation(p);
   if (!exp) return false;
@@ -823,14 +827,14 @@ function xBitwise(rng) {
       { id: "res", label: "Result", ask: `The 8-bit result. ${BYTE_FMT}`, answerType: "text", answer: R,
         hint: `Do one column at a time: ${BIT_RULE[op]}. Keep all 8 bits, including leading zeros.` },
       { id: "dec", label: "Decimal", ask: "The result as a decimal number.", answerType: "number", answer: r, tolerance: 0,
-        hint: "Write the place values 128, 64, 32, 16, 8, 4, 2, 1 above your result and add the ones that sit over a 1." },
+        hint: "Start at 1 on the right and double the place value at each step to the left. Add only the places marked 1." },
     ],
     explanation: lines.join("\n\n"),
     params: { kind: "x-bitwise", op, a: A, b: B },
     hints: [
       `${BIT_RULE[op]}. Each column is worked out separately: no carries.`,
       `Write \`${A}\` above \`${B}\` so the columns line up, then go left to right through all 8 columns.`,
-      "For the decimal value, add the place values (128, 64, …, 1) of the columns where your result has a 1.",
+      "For the decimal value, add the powers of two at the positions where your result has a 1.",
     ],
   };
 }
@@ -1014,7 +1018,7 @@ function xColour(rng) {
       params: { kind: "x-colour", code },
       hints: [
         `Split \`${code}\` after the # into three pairs: red, green, blue.`,
-        "Each pair is a 2-digit hex number: left digit × 16 + right digit, with A = 10 … F = 15.",
+        "Multiply the left digit of each pair by sixteen and add the right digit. A through F follow nine.",
       ],
     };
   }
@@ -1310,7 +1314,62 @@ function verifyExpert(p, question, answer) {
 // prompt fixes the width ("exactly 8 bits, keeping any leading zeros") go into an 8-bit field.
 // Conversions "without leading zeros" keep a plain field: their length would give hints away.
 const fixedBits = (p, ctx) => p.answerType === "text" && typeof p.answer === "string" && /^[01]{8}$/.test(p.answer) && /exactly 8 bits/.test(`${p.ask || ""} ${ctx || ""}`);
+// Pick every expression equal to the target. A separate parser in verify
+// computes each option's value from the displayed digits.
+function equivalents(level, rng) {
+  const tier = ["easy","medium","hard","expert"].indexOf(level);
+  const target = rng.int([3,16,32,64][tier], [31,63,127,255][tier]);
+  const labels = ["Binary", "Hex", "Decimal"];
+  const formats = [toBin, toHex, String];
+  const format = (v,i) => labels[i] + " " + formats[i](v);
+  const count = [4,5,6,7][tier];
+  const positions = rng.shuffle(Array.from({length:count},(_,i)=>i));
+  const matches = new Set(positions.slice(0,rng.int(tier===0?1:2, [2,3,4,4][tier])));
+  if (!tier && matches.size===2 && positions[0]%2===positions[1]%2) {
+    matches.delete(positions[1]);
+    matches.add(positions[2]);
+  }
+  const alternatives = rng.shuffle([target-1,target+1,target+2,target-2,target+8,target+16]);
+  const terms = rng.shuffle([1,2,3,4,5,6,7]);
+  const entries = rng.shuffle(positions.map(i=>{
+    const value = matches.has(i) ? target : alternatives.pop();
+    let text;
+    if (i<2) text=format(value,tier===1 && i===1 ? 2 : i);
+    else if (!tier) text=format(value,i%2);
+    else {
+      const other=terms[i], subtract=tier===3 && i%2===0;
+      const first=subtract?value+other:value-other;
+      text=format(first,tier===1?0:i%2)+(subtract?" − ":" + ")+format(other,tier===3?1-i%2:2);
+    }
+    return {text,value};
+  }));
+  const prompt = tier===1 ? "A counter displays **"+toHex(target)+"** in hexadecimal. Select every equivalent value."
+    : "Select every value equal to **"+format(target,2)+"**. Treat all digits as unsigned.";
+  return {prompt,answerType:"text",fuzzy:false,selectAll:entries.map(e=>e.text),
+    answer:entries.filter(e=>e.value===target).map(e=>e.text).join(", "),
+    hints:["Use place values to convert each term to decimal before comparing."],
+    explanation:"Target in decimal: **"+target+"**.\n\n"+entries.map((e,i)=>
+      (i+1)+". "+e.text+" = "+e.value+(e.value===target?" ✓":"")).join("\n"),
+    params:{kind:"equivalents",target}};
+}
+
+function optionValue(text) {
+  const [base,digits,op,base2,digits2] = text.split(" ");
+  const bases = {Binary:2,Hex:16,Decimal:10};
+  const a = parseDigits(digits,bases[base]);
+  return op ? a+(op==="+"?1:-1)*parseDigits(digits2,bases[base2]) : a;
+}
+
+export function diagnose(q, value) {
+  if (!q.selectAll) return null;
+  const selected = value.split(", ");
+  const wrong = selected.find(x=>!q.answer.split(", ").includes(x));
+  if (wrong) return wrong+" evaluates to "+optionValue(wrong)+". Check the base of each term before comparing.";
+  return "The selected values match. Check the unselected options for another way to write the same number.";
+}
+
 export function generate(args) {
+  if (args.subtopic==="equivalent-values") return equivalents(args.difficulty,args.rng);
   const q = generateDrawn(args);
   if (!q) return q;
   if (q.answerType === "multi" && Array.isArray(q.parts)) {

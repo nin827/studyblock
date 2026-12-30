@@ -55,3 +55,7 @@ Example: `11111011` = −128 + 64 + 32 + 16 + 8 + 2 + 1 = −5.
 **Expert: overflow.** Add the 8-bit patterns as ordinary binary and drop any carry out of the 8th bit. Overflow happens only when both inputs have the same sign and the result's sign is different; a carry out on its own is not overflow.
 
 **Expert: subtraction.** To work out A − B, negate B (invert, add 1) and add it to A, keeping 8 bits.
+
+## Equivalent representations
+
+Convert each term separately before adding or subtracting. Binary 1010 and Hex A both mean ten. Binary 1000 plus Hex 2 also makes ten. Mark every match, then check each remaining option once.

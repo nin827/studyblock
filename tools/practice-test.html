@@ -152,6 +152,36 @@ try {
     }
   }
   check('named mastery controls and valid recommendations across '+modules.length+' subjects ('+links+' links)',links>=modules.length);
+  cleanup.splice(0).forEach(f=>f());
+  const item=await regenerate('number-bases','equivalent-values','hard',23);
+  await runQuiz(root,ctx,{title:'Checklist',difficulty:'hard',crumbs:'',backHref:'#/',backLabel:'Home',calculator:false,
+    build:async()=>[item],toAttempt:rs=>({module:'number-bases',subtopic:'equivalent-values',difficulty:'hard',questions:rs.map(r=>storedQuestion(r,false))})});
+  const boxes=[...root.querySelectorAll('.checklist input')];
+  const button=root.querySelector('#check');
+  check('checklist starts empty with three minutes',boxes.length===6 && boxes.every(b=>b.labels[0]?.textContent===b.value) && button.disabled && clock()==='3:00 left');
+  boxes[0].click();
+  boxes[0].click();
+  check('empty selection disables Check',button.disabled);
+  for (const box of boxes.reverse()) if (item.answer.split(', ').includes(box.value)) box.click();
+  check('checklist uses display order',!button.disabled && root.querySelector('#answer').value===item.answer);
+  button.click();
+  root.querySelector('#next').click();
+  const saved=getAttempts().find(x=>x.subtopic==='equivalent-values');
+  check('checklist score and choices survive review',saved?.score===1 && saved.questions[0].selectAll.join()===item.selectAll.join());
+  cleanup.splice(0).forEach(f=>f());
+  const subnet=await regenerate('networking','capacity','expert',12);
+  await runQuiz(root,ctx,{title:'Practice',crumbs:'',backHref:'#/',backLabel:'Home',calculator:false,
+    guided:{guideFor:()=>''},build:async()=>[subnet]});
+  const prefixes=[...root.querySelectorAll('.checklist input')];
+  const matches=box=>subnet.answer.split(', ').includes(box.value);
+  const extra=prefixes.find(box=>!matches(box));
+  extra.click();
+  root.querySelector('#check').click();
+  check('guided retry retains editable choices without a timer',!clock() && extra.checked && !extra.disabled && root.querySelector('.guided-retry'));
+  extra.click();
+  prefixes.filter(matches).forEach(box=>box.click());
+  root.querySelector('#check').click();
+  check('guided correction locks the choices',prefixes.every(box=>box.disabled) && root.querySelector('#next'));
   log.textContent+='DONE';
 } catch(e) { log.textContent+='FAIL '+e.stack; }
 finally { Date.now=now; cleanup.forEach(f=>f()); document.querySelector('main').replaceChildren(); }

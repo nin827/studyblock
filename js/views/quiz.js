@@ -22,7 +22,7 @@ export function questionSeconds(q, level = q.difficulty) {
   let minutes = 2;
   if (level === 'expert-plus') minutes = 5;
   else if (level === 'expert' || q.answerType === 'journal') minutes = 4;
-  else if (level === 'hard' && q.runnable) minutes = 3;
+  else if (level === 'hard' && (q.runnable || q.selectAll)) minutes = 3;
   return 60 * Math.min(5, Math.max(minutes, (q.parts?.length || 1) + 1));
 }
 export const clockText = seconds => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
@@ -403,7 +403,7 @@ export async function runQuiz(root, ctx, opts) {
     if (phase === 'answer' && fc) { fc.focus(); return; }
     const q = questions[idx];
     const blockTile = phase === 'answer' && (inBlocks(q) || inBuild(q)) ? root.querySelector('.tiles-form .tile:not(:disabled):not([hidden])') : null;
-    const target = blockTile || root.querySelector('#answer:not(:disabled)') || root.querySelector('#next') || root.querySelector('.choice:not(:disabled)')
+    const target = blockTile || root.querySelector('.checklist input:not(:disabled)') || root.querySelector('#answer:not(:disabled)') || root.querySelector('#next') || root.querySelector('.choice:not(:disabled)')
       || root.querySelector('.tiles-form .tile:not(:disabled)');
     target?.focus();
   }
@@ -471,7 +471,7 @@ export async function runQuiz(root, ctx, opts) {
     // Formats, masks, sliders, dials and choice modes: Use fills only a plain typed field.
     const field = isMulti(q) ? pfc.get(lastPart) || null : fc;
     const typed = isJournal(q) ? !!jr?.canUse()
-      : isMulti(q) ? kind !== 'choice' && !isDate && (!field || field.canUse()) : q.answerType !== 'choice' && !isDate && !inBlocks(q) && (!field || field.canUse());
+      : isMulti(q) ? kind !== 'choice' && !isDate && (!field || field.canUse()) : !q.selectAll && q.answerType !== 'choice' && !isDate && !inBlocks(q) && (!field || field.canUse());
     calc.setUseEnabled(on && typed && phase === 'answer',
       field && !field.canUse() && phase === 'answer' ? field.useNote()
       : isJournal(q) && phase === 'answer' ? 'Use fills amounts. Click a Debit or Credit cell first.'
@@ -479,6 +479,7 @@ export async function runQuiz(root, ctx, opts) {
         : inBuild(q) ? 'Use fills typed answers. For this question, place the blocks.'
         : isSegQ(q) ? 'Use fills typed answers. For this question, pick an option.'
         : isDate ? 'Use fills number answers. For this question, type a date.'
+        : q.selectAll ? 'Use fills typed answers. Select every matching option for this question.'
         : !typed ? 'Use fills typed answers. For this question, pick one of the choices.'
         : phase !== 'answer' ? 'Use fills the answer on the next question.' : '');
   }
@@ -1800,6 +1801,10 @@ export async function runQuiz(root, ctx, opts) {
   const runButton = q => (q?.runnable ? `<button type="button" class="btn run-btn" id="run-btn" title="Run (${isMac() ? '⌘' : 'Ctrl'}+Enter)">${icon('play')}<span>Run</span></button>` : '');
 
   function inputHtml(q) {
+    if (q.selectAll) return `<form class="answer-form" id="answer-form" autocomplete="off">
+      <fieldset class="checklist"><legend>Select all that apply</legend>
+      ${q.selectAll.map(value => `<label><input type="checkbox" value="${esc(value)}"><span>${esc(value)}</span></label>`).join('')}
+      </fieldset><input type="hidden" id="answer"></form>`;
     if (isMulti(q)) {
       const n = (q.parts || []).length;
       return `<form class="answer-form multi-form" id="answer-form" autocomplete="off" novalidate>
@@ -1846,6 +1851,8 @@ export async function runQuiz(root, ctx, opts) {
   }
 
   function actionBar(q) {
+    if (q.selectAll) return `<p class="action-hint" id="selection-count" role="status">Choose one or more answers</p>
+      ${calcButton(q)}<button type="submit" form="answer-form" class="btn btn-primary" id="check" disabled>${icon('check')} Check</button>`;
     if (isMulti(q)) {
       return `<p class="action-hint desktop-only"><span class="action-hint-key">Press <kbd>Enter</kbd> for the next part</span></p>
         ${calcButton(q)}<button type="submit" form="answer-form" class="btn btn-primary" id="check" disabled>${icon('check')} Check</button>`;
@@ -2058,6 +2065,18 @@ export async function runQuiz(root, ctx, opts) {
     const form = root.querySelector('.answer-form');
     if (form) {
       form.addEventListener('submit', e => { e.preventDefault(); submit(root.querySelector('#answer').value); });
+      if (q.selectAll) {
+        const sync = () => {
+          const selected = [...form.querySelectorAll('input:checked')].map(el => el.value);
+          form.querySelector('#answer').value = selected.join(', ');
+          root.querySelector('#check').disabled = !selected.length;
+          root.querySelector('#selection-count').textContent = selected.length + ' selected';
+        };
+        form.addEventListener('change', sync);
+        sync();
+        focusAnswer();
+        return;
+      }
       if (q.answerType === 'date') {
         // Live "Read as" line; Check needs a value that reads as a date.
         const input = root.querySelector('#answer');
@@ -2169,7 +2188,7 @@ export async function runQuiz(root, ctx, opts) {
     } else if (fc) {
       if (!fc.ready()) { fc.focus(); return; }
     } else if (!String(value ?? '').trim() || (q.answerType === 'date' && !parseDate(value))) {
-      root.querySelector('#answer')?.focus();
+      focusAnswer();
       return;
     }
     const res = gradeAnswer(q, value, modeFor(q));
@@ -2235,6 +2254,8 @@ export async function runQuiz(root, ctx, opts) {
       root.querySelector('.choices .choice:not(:disabled)')?.focus();
     } else if (blocks) {
       root.querySelector('#tiles-answer .tile')?.focus();
+    } else if (q.selectAll) {
+      focusAnswer();
     } else if (fc) {
       fc.focus();
       if (fc.mode === 'type') fc.typedInput()?.select();
@@ -2426,7 +2447,7 @@ export async function runQuiz(root, ctx, opts) {
       fc.focus();
       return;
     } else if (q.answerType !== 'choice' && (!String(value ?? '').trim() || (q.answerType === 'date' && !parseDate(value)))) {
-      if (!inBlocks(q)) root.querySelector('#answer')?.focus();
+      if (!inBlocks(q)) focusAnswer();
       return;
     }
     const mode = modeFor(q);
@@ -2938,7 +2959,9 @@ export function storedQuestion(r, withOrigin) {
     ...(r.unanswered ? { unanswered: true } : {}),
     ...(r.q.answerType === 'choice' && typeof r.q.choiceWhy?.[r.userAnswer] === 'string'
       ? { choiceWhy: { [r.userAnswer]: r.q.choiceWhy[r.userAnswer] } } : {}),
-    seed: r.q.seed, prompt: r.q.prompt, answer: r.q.answer, userAnswer: r.userAnswer, correct: r.correct,
+    seed: r.q.seed, prompt: r.q.prompt,
+    ...(r.q.selectAll ? { selectAll: r.q.selectAll } : {}),
+    answer: r.q.answer, userAnswer: r.userAnswer, correct: r.correct,
     // Partial credit 0–1 (multi-part: parts right / parts total); `correct` stays the strict flag.
     credit: typeof r.credit === 'number' ? roundScore(r.credit) : (r.correct ? 1 : 0),
     // Role scenario questions: score weight = number of parts (stored only when above 1).
@@ -2987,6 +3010,7 @@ export function guidedItemHtml(q, outcome, tagHtml = '', extra = []) {
         ${tagHtml}
         <p class="guided-outcome">${esc(o.label)}${extra.length ? ` <span class="muted">· ${esc(extra.join(', '))}</span>` : ''}</p>
         <div class="prose">${renderPrompt(q.prompt)}</div>
+        ${checklistReview(q)}
         ${visualHtml(q.visual)}
         ${answers}
         ${solutionHtml(q.explanation, { single: 'details' })}
@@ -3061,6 +3085,10 @@ export function partListHtml(defs, parts, userAnswer, answer, cls = '', partCols
 
 // `showTag`: true = questionTag(), or a function (q) -> tag HTML (already escaped).
 // `r.credit` (or the stored question's `credit`) picks the state: correct, partly correct or incorrect.
+function checklistReview(q) {
+  return Array.isArray(q.selectAll) ? `<p class="muted small">Options · ${q.selectAll.map(x => esc(String(x))).join(' · ')}</p>` : '';
+}
+
 export function reviewItem(r, showTag = false) {
   const q = r.q ?? r;
   const credit = typeof r.credit === 'number' ? Math.min(1, Math.max(0, r.credit)) : creditOf({ credit: q.credit, correct: r.correct ?? q.correct });
@@ -3096,6 +3124,7 @@ export function reviewItem(r, showTag = false) {
       ${r.note ? `<p class="grade-note">${icon('info')}<span>${esc(r.note)}</span></p>`
         : correctFlag === true && (r.gradedBy ?? q.gradedBy) === 'output' ? `<p class="grade-note">${icon('info')}<span>Accepted: the output matches the expected result</span></p>` : ''}
       <div class="prose">${renderPrompt(q.prompt)}</div>
+      ${checklistReview(q)}
       ${visualHtml(q.visual)}
       ${answers}
       ${state === 'correct' ? '' : improveHtml(q, r.userAnswer, r.parts ?? q.parts, !!r.q?.srcModule)}

@@ -1240,7 +1240,50 @@ function formatFor(p) {
   if (p.id === "hex" && /^[0-9A-F]{8}$/.test(a)) return FMT_HEX8;
   return null;
 }
+// Abstract IPv4 capacity exercises. Every group uses one equal-sized subnet.
+function capacity(level, rng) {
+  const tier = ["easy","medium","hard","expert"].indexOf(level);
+  const bits=rng.int(4, tier===0 ? 7 : 10);
+  const base=32-bits;
+  const hosts=rng.int(2**(bits-1),2**bits-2);
+  const extra=tier>0 ? rng.int(1,Math.floor(hosts/3)) : 0;
+  const width=rng.int(1,3);
+  const parent=base-width-3;
+  const groups=rng.int(5,8);
+  const spare=tier===3 ? rng.int(1,3) : 0;
+  const current=hosts-extra;
+  const start=base-rng.int(tier>=2?width+1:1,4);
+  const sizes=rng.shuffle(Array.from({length:6},(_,i)=>start+i));
+  const prefix=tier>=2 ? "A /"+parent+" block must hold "+(groups-spare)+" equal subnets. "+
+    (spare ? "Keep space for "+spare+" more "+(spare===1?"subnet":"subnets")+" of the same size. " : "") : "";
+  const reserve = tier===0 ? "" : tier===3 ? " Reserve "+extra+" extra usable "+(extra===1?"address":"addresses")+" for growth in each subnet." :
+    " Also allow "+extra+" additional "+(extra===1?"device":"devices")+" per subnet.";
+  const prompt=prefix+"Each subnet must support "+current+" devices."+reserve+
+    " Set aside two addresses per subnet for network and broadcast. Select all IPv4 prefixes that meet every requirement.";
+  const options=sizes.map(n=>{
+    const usable=2**(32-n)-2;
+    const available=tier>=2 ? 2**(n-parent) : null;
+    return {label:"/"+n,usable,available,ok:usable>=hosts && (available===null || available>=groups)};
+  });
+  return {prompt,answerType:"text",fuzzy:false,selectAll:options.map(o=>o.label),
+    answer:options.filter(o=>o.ok).map(o=>o.label).join(", "),
+    hints:["Subtract the prefix from 32 for the host bits. Reserve two addresses in every block.",
+      ...(tier>=2?["Count how many blocks of that size fit in the parent."]:[])],
+    explanation:"Each group needs **"+hosts+"** usable addresses."+(tier>=2?" The parent must fit "+groups+" subnets.":"")+"\n\n"+options.map((o,i)=>
+      (i+1)+". "+o.label+" gives "+o.usable+" usable addresses"+(o.available===null?"":" and "+o.available+" subnets")+(o.ok?" ✓":".")).join("\n"),
+    params:{kind:"capacity",current,extra,groups:tier>=2?groups:1,parent:tier>=2?parent:0}};
+}
+
+export function diagnose(q,value) {
+  if (!q.selectAll) return null;
+  const wrong=value.split(", ").find(x=>!q.answer.split(", ").includes(x));
+  if (!wrong) return "Your choices fit. Test the other prefix lengths too, including those with spare capacity.";
+  const hosts=2**(32-Number(wrong.slice(1)))-2;
+  return wrong+" provides "+hosts+" usable addresses per subnet. Check the per-group demand and any limit on the number of subnets.";
+}
+
 export function generate(args) {
+  if (args.subtopic==="capacity") return capacity(args.difficulty,args.rng);
   const q = generateDrawn(args);
   if (!q) return q;
   if (q.answerType === "multi" && Array.isArray(q.parts)) {
@@ -1277,6 +1320,13 @@ export function verify(question, answer) {
   if (!p || !p.kind) return false; // regenerate from the seed to get params back
   if (answer === "" || answer === null || answer === undefined) return false;
   try {
+    if (p.kind==="capacity") {
+      const matches=question.selectAll.filter(label=>{
+        const block=2**(32-Number(label.slice(1)));
+        return block>=p.current+p.extra+2 && block*p.groups<=2**(32-p.parent);
+      });
+      return matches.length>0 && matches.length<question.selectAll.length && matches.join(", ")===answer;
+    }
     if (p.kind.startsWith("x-")) return verifyExpert(p, question, answer);
     if (["oct2bin", "bin2oct", "class", "classbin", "ip2bin", "bin2ip", "classify"].includes(p.kind) || (p.kind === "multi" && p.idx !== undefined)) return verifyIpBinary(question, answer);
     if (["cidr2mask", "wildcard", "mask2cidr", "hosts", "count", "fit", "borrow", "hostmask", "subnetmask", "hostsplit"].includes(p.kind)) return verifyMasks(question, answer);

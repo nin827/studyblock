@@ -9,6 +9,6 @@
   "subtopics": [
     { "id": "arithmetic", "title": "Arithmetic sequences", "difficulties": ["easy", "medium", "hard", "expert"] },
     { "id": "geometric", "title": "Geometric sequences", "difficulties": ["easy", "medium", "hard", "expert"] },
-    { "id": "series", "title": "Series", "difficulties": ["easy", "medium", "hard", "expert"] }
+    { "id": "series", "prerequisite": "arithmetic", "title": "Series", "difficulties": ["easy", "medium", "hard", "expert"] }
   ]
 }

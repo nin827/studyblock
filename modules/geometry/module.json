@@ -10,6 +10,6 @@
     { "id": "perimeter-area", "title": "Perimeter and area", "difficulties": ["easy", "medium", "hard", "expert"] },
     { "id": "angles", "title": "Angles", "difficulties": ["easy", "medium", "hard", "expert"] },
     { "id": "pythagoras", "title": "Pythagoras", "difficulties": ["easy", "medium", "hard", "expert"] },
-    { "id": "volume", "title": "Volume", "difficulties": ["medium", "hard", "expert"] }
+    { "id": "volume", "prerequisite": "perimeter-area", "title": "Volume", "difficulties": ["medium", "hard", "expert"] }
   ]
 }

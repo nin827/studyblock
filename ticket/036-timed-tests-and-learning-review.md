@@ -4,7 +4,7 @@
 
 ## Timed tests
 
-All scored routes use one deadline set after question generation. Each ordinary question contributes two minutes. Hard runnable code contributes at least three, Expert and journals at least four, and Expert+ five. Multipart questions get at least one minute per part plus one, capped at five minutes. Time is shared freely across the run.
+All scored routes use one deadline set after question generation. Each ordinary question contributes two minutes. Hard runnable code and Hard select-all questions contribute at least three, Expert and journals at least four, and Expert+ five. Multipart questions get at least one minute per part plus one, capped at five minutes. Time is shared freely across the run.
 
 The clock continues during feedback and backgrounding. The last checked answer freezes the clock. Expiry records checked work and marks every unchecked question unanswered, including the current draft. Guided practice remains untimed. History preserves timing and role mix. Retry builds a new test and resets the deadline.
 
@@ -46,3 +46,9 @@ Retail Manager and Quality Assurance Engineer each offer a five-question case wi
 ## Fourth iteration
 
 Historical source analysis uses fictional archive extracts. Data interpretation introduces grouped completion charts, missing table cells and corrections. Structures now includes beam load charts. The Historian and Data Analyst role mixes incorporate the new subjects. All 320 skill links across 81 subjects passed, as did 696 role combinations at two seeds. A 300-seed sweep across 36 cells flagged 13 possible rounding cases in pre-existing factor-of-safety levels. The medium cable-count rule explicitly rounds up and the hard whole-mass rule explicitly rounds down. All new cells passed. Both chart families expose the series values through SVG labels. Interrupted catalog reads retry once, with separate tests for 404, recovery and persistent failure.
+
+## Fifth iteration
+
+Number Bases and Networking now each include four levels of select-all questions. Hard contributes three minutes, Expert four. Learners can change their choices before checking. A complete set earns one point regardless of selection order. Guided practice keeps an incorrect selection editable. Review and imported history retain option labels. Seven earlier full-catalog flags remain across 2,428 combinations at ten seeds. No new failures appeared.
+
+After revising hints about binary place values, carrying and hex digits, all 36 computing combinations passed at 200 seeds, including every single-option change to the correct set. The practice page verified 322 skill links across 81 subjects, saved selections, retry and named controls. Prerequisite links now extend to Algebra, Calculus, Fractions, Geometry, Probability, Sequences, Structures and Trigonometry. All 696 role combinations passed at two seeds.

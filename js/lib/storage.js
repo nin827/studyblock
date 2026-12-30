@@ -1148,6 +1148,8 @@ function importObject(incoming, mode) {
     questions: a.questions.map(q => ({
       seed: isNum(q.seed) ? q.seed : null,
       prompt: q.prompt,
+      ...(Array.isArray(q.selectAll) && q.selectAll.length <= 8 && q.selectAll.every(s => isStr(s) && s.length <= 100)
+        ? { selectAll: q.selectAll.slice() } : {}),
       answer: cleanAnswer(q.answer),
       ...(isStr(q.userAnswer) && isObj(q.choiceWhy) && isStr(q.choiceWhy[q.userAnswer])
         ? { choiceWhy: { [q.userAnswer]: q.choiceWhy[q.userAnswer].slice(0, 200) } } : {}),

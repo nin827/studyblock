@@ -9,7 +9,7 @@
   "subtopics": [
     { "id": "exact-values", "title": "Exact values", "difficulties": ["easy"] },
     { "id": "right-sides", "title": "Right triangles: sides", "difficulties": ["easy", "medium", "hard", "expert"] },
-    { "id": "right-angles", "title": "Right triangles: angles", "difficulties": ["easy", "medium", "hard", "expert"] },
-    { "id": "non-right", "title": "Sine and cosine rules", "difficulties": ["medium", "hard", "expert"] }
+    { "id": "right-angles", "prerequisite": "right-sides", "title": "Right triangles: angles", "difficulties": ["easy", "medium", "hard", "expert"] },
+    { "id": "non-right", "prerequisite": "right-angles", "title": "Sine and cosine rules", "difficulties": ["medium", "hard", "expert"] }
   ]
 }

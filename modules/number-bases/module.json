@@ -11,6 +11,7 @@
   "subtopics": [
     { "id": "binary", "title": "Binary and decimal", "difficulties": ["easy", "medium", "hard", "expert"] },
     { "id": "hexadecimal", "prerequisite": "binary", "title": "Hexadecimal", "difficulties": ["easy", "medium", "hard", "expert"] },
-    { "id": "binary-arithmetic", "prerequisite": "binary", "title": "Binary arithmetic", "difficulties": ["easy", "medium", "hard", "expert"] }
+    { "id": "binary-arithmetic", "prerequisite": "binary", "title": "Binary arithmetic", "difficulties": ["easy", "medium", "hard", "expert"] },
+    { "id": "equivalent-values", "title": "Equivalent representations", "prerequisite": "binary", "difficulties": ["easy", "medium", "hard", "expert"] }
   ]
 }

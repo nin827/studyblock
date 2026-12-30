@@ -9,8 +9,8 @@
   "calculator": false,
   "subtopics": [
     { "id": "simplify", "title": "Simplifying", "difficulties": ["easy", "medium", "hard"] },
-    { "id": "add-subtract", "title": "Adding and subtracting", "difficulties": ["easy", "medium", "hard"] },
-    { "id": "multiply-divide", "title": "Multiplying and dividing", "difficulties": ["easy", "medium", "hard"] },
+    { "id": "add-subtract", "prerequisite": "simplify", "title": "Adding and subtracting", "difficulties": ["easy", "medium", "hard"] },
+    { "id": "multiply-divide", "prerequisite": "simplify", "title": "Multiplying and dividing", "difficulties": ["easy", "medium", "hard"] },
     { "id": "compare-convert", "title": "Comparing and converting", "difficulties": ["easy", "medium", "hard"] }
   ]
 }

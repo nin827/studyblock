@@ -564,6 +564,17 @@ async function sweepOne(rep, gen, j, seed) {
     if (shapeOk) {
       try {
         const g = gradeAnswer(q, typedAnswer(q));
+        if (q.selectAll) {
+          const key = q.answer.split(', ');
+          for (const option of q.selectAll) {
+            const toggled = q.selectAll.filter(x => key.includes(x) !== (x === option));
+            const result = gradeAnswer(q, toggled.join(', '));
+            if (result.correct || result.credit > 0) {
+              addIssue(rep, 'selfGrade', { seed, option, why:'checklist accepted a changed selection' });
+              pass = false;
+            }
+          }
+        }
         if (!g?.correct) { addIssue(rep, 'selfGrade', { seed, answer: excerpt(canon(typedAnswer(q)), 120), parts: g?.parts?.filter(p => !p.correct).map(p => p.id) }); pass = false; }
         if (q.blocks) {
           const gb = gradeAnswer(q, String(q.answer ?? ''), 'blocks');

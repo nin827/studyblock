@@ -10,7 +10,7 @@
     { "id": "moments", "title": "Moments", "difficulties": ["easy", "medium", "hard", "expert"] },
     { "id": "stress-strain", "title": "Stress and strain", "difficulties": ["easy", "medium", "hard", "expert"] },
     { "id": "load-chart", "title": "Reading beam load charts", "prerequisite": "moments", "difficulties": ["easy", "medium", "hard", "expert"] },
-    { "id": "beams", "title": "Beams and reactions", "difficulties": ["easy", "medium", "hard", "expert"] },
+    { "id": "beams", "prerequisite": "moments", "title": "Beams and reactions", "difficulties": ["easy", "medium", "hard", "expert"] },
     { "id": "factor-of-safety", "title": "Factor of safety", "difficulties": ["easy", "medium", "hard", "expert"] }
   ]
 }

@@ -11,6 +11,7 @@
     { "id": "ip-binary", "title": "IP addresses and binary", "difficulties": ["easy", "medium", "hard", "expert"] },
     { "id": "masks-cidr", "prerequisite": "ip-binary", "title": "Subnet masks and CIDR", "difficulties": ["easy", "medium", "hard", "expert"] },
     { "id": "network-broadcast", "prerequisite": "masks-cidr", "title": "Network and broadcast", "difficulties": ["easy", "medium", "hard", "expert"] },
-    { "id": "data-transfer", "title": "Data transfer", "difficulties": ["easy", "medium", "hard", "expert"] }
+    { "id": "data-transfer", "title": "Data transfer", "difficulties": ["easy", "medium", "hard", "expert"] },
+    { "id": "capacity", "title": "Which subnet sizes fit?", "prerequisite": "masks-cidr", "difficulties": ["easy", "medium", "hard", "expert"] }
   ]
 }

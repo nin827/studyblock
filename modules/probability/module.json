@@ -8,8 +8,8 @@
   "questionsPerQuiz": 10,
   "subtopics": [
     { "id": "basic", "title": "Basic probability", "difficulties": ["easy", "medium", "hard", "expert"] },
-    { "id": "combined", "title": "Combined events", "difficulties": ["easy", "medium", "hard", "expert"] },
+    { "id": "combined", "prerequisite": "basic", "title": "Combined events", "difficulties": ["easy", "medium", "hard", "expert"] },
     { "id": "counting", "title": "Counting", "difficulties": ["easy", "medium", "hard", "expert"] },
-    { "id": "expected-value", "title": "Expected value", "difficulties": ["easy", "medium", "hard", "expert"] }
+    { "id": "expected-value", "prerequisite": "basic", "title": "Expected value", "difficulties": ["easy", "medium", "hard", "expert"] }
   ]
 }

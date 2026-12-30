@@ -1371,6 +1371,18 @@ export function tilesReachable(tiles, joiner, answer, useAll) {
 
 const JOURNAL_ROWS_DEFAULT = 2;
 
+// Checklists store a canonical, display-ready answer in option order. Labels
+// must be distinct and cannot contain the separator used in history.
+export function checklistOptions(q) {
+  const list = q?.selectAll;
+  if (q?.answerType !== 'text' || !Array.isArray(list) || list.length < 3 || list.length > 8 ||
+      !list.every(x => typeof x === 'string' && x.trim() === x && x && x.length <= 100 && !/[,\r\n]/.test(x)) ||
+      new Set(list).size !== list.length || typeof q.answer !== 'string') return null;
+  const selected = q.answer.split(', ');
+  if (selected.length >= list.length || list.filter(x => selected.includes(x)).join(', ') !== q.answer || !q.answer) return null;
+  return list.slice();
+}
+
 function normalizeGenerated(q, seed, warnKey, lang = null) {
   const given = sanitizeGiven(q?.given, warnKey);
   const graph = sanitizeGraphFns(q?.graphFns, q?.graphView, warnKey);
@@ -1465,6 +1477,7 @@ function normalizeGenerated(q, seed, warnKey, lang = null) {
     ...closeExtras(q, answerType),
     ...(answerType === 'date' ? { answer: String(q.answer ?? '').trim(), precision: datePrecisionFor(q) } : {}),
     ...(blocks !== undefined ? { blocks } : {}),
+    ...(q.selectAll ? { selectAll: checklistOptions(q), fuzzy: false } : {}),
     ...(blocks === undefined ? answerExtras(q, answerType, warnKey) : {}),
     ...extra,
   };
@@ -1495,6 +1508,7 @@ function generateVerified(gen, subtopic, difficulty, seed, lang = null, maxTries
         own = raw.answer;
       } else {
         shapeOk = q.answerType !== 'choice' || (q.choices && q.choices.includes(String(q.answer)));
+        if (raw.selectAll !== undefined && !q.selectAll) shapeOk = false;
         // A date answer is canonical text matching its precision ("July 1969"; BC at year precision only).
         if (shapeOk && q.answerType === 'date') {
           shapeOk = typeof raw.answer === 'string' && dateAnswerOk(raw.answer.trim(), raw.precision)
@@ -2852,6 +2866,7 @@ export function checkDate(question, userAnswer) {
 }
 
 function checkSingle(question, userAnswer, owner = question) {
+  if (question.selectAll) return userAnswer === question.answer;
   switch (question.answerType) {
     case 'date':
       return checkDate(question, userAnswer);

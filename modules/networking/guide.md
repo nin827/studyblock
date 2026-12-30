@@ -66,3 +66,7 @@ Example: 100 MB over 50 Mbps is 100 × 8 = 800 Mb, and 800 ÷ 50 = 16 s.
 **Watch out:** MiB and GiB use 1024, but link speeds always use 1000.
 
 **Expert: planning transfers.** Needed link speed = bits ÷ seconds ÷ efficiency; then pick the slowest plan that is not below it. Store-and-forward links take turns, so their times add up. A courier's speed is all the bits ÷ the trip time in seconds.
+
+## Which subnet sizes fit?
+
+Count devices and growth first. A /26 has six host bits, so it holds 64 addresses and 62 usable ones under the two-address rule. A /24 contains four such blocks. If five groups need 40 devices each, /26 fails the group count, while /27 fails the device count. Include future groups in the count when the prompt asks for spare subnets.
