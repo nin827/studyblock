@@ -1208,6 +1208,10 @@ body.tiles-dragging, body.tiles-dragging * { cursor: grabbing !important; user-s
 .example [role=status] { background: var(--accent-soft); color: var(--accent-ink); border-radius: var(--r-control); padding: 10px; overflow-wrap: anywhere; }
 .example .btn { margin: 2px 0; }
 .example svg { display: block; margin: auto; width: min(100%,280px); }
+.example label[hidden] { display: none; }
+.example .lab-figure svg { width: 100%; max-width: 420px; }
+.example .lab-play { display: flex; flex-wrap: wrap; gap: 6px; }
+.example .lab-inputs { font-size: .9rem; color: var(--text-2); }
 .example caption { text-align: left; font-weight: bold; padding-bottom: 4px; }
 .example .table-wrap { margin: 0; overflow-x: auto; }
 .review-output { margin-top: 6px; }

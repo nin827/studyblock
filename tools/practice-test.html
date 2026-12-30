@@ -425,6 +425,26 @@ try {
     probe.dispatchEvent(new Event('input',{bubbles:true}));
     check(topic+' probe',d.querySelector('circle').getAttribute('cy')===(topic==='linear'?'-80':'-40'));
   }
+  const act = (d,id) => d.querySelector('[data-act='+id+']').click();
+  const readLab = d => d.querySelector('[role=status]').textContent;
+  function adjust(d,id,n) {
+    const range = d.querySelector('[data-var='+id+']');
+    range.value = n;
+    range.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  const tri=loadLab('geometry','angles');
+  adjust(tri,'w',3);
+  check('3-4-5 triangle',readLab(tri).includes('= 5 · Area 6'));
+  check('Box volume',readLab(loadLab('geometry','volume')).includes('= 72'));
+  const force=loadLab('forces-energy','forces');
+  act(force,'end');
+  check('Constant acceleration',readLab(force).includes('displacement 13.5 m'));
+  adjust(force,'l',10);
+  act(force,'end');
+  check('Balanced forces',readLab(force).includes('displacement 0 m'));
+  const flight=loadLab('kinematics','motion-equations');
+  act(flight,'end');
+  check('Projectile landing',readLab(flight).includes('40.77 m · height = 0 m'));
   log.textContent+='DONE';
 } catch(e) { log.textContent+='FAIL '+e.stack; }
 finally { Date.now=now; cleanup.forEach(f=>f()); document.querySelector('main').replaceChildren(); }

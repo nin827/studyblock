@@ -1,16 +1,15 @@
 // These experiments receive only the topic and language. Never use a quiz answer or its data.
+import { button, slider, val } from './lab-controls.js';
+import { geometryLab, motionLab } from './lab-motion.js';
 import { esc } from './ui.js';
 import { E, S, program, render, run } from '../lib/codelang.js';
 import { runQuery } from '../lib/sql.js';
 
-const button = (id, text) => `<button type="button" class="btn btn-small" data-act="${id}">${text}</button>`;
-const slider = (id, label, min, max, value) => `<label>${label}
-  <input type="range" data-var="${id}" min="${min}" max="${max}" value="${value}">
-  <output>${value}</output></label>`;
-const val = (el, id) => Number(el.querySelector('[data-var="'+id+'"]').value);
-
 export function mountExample(slot, module, topic, lang) {
   const lab = {
+    geometry: ['Drag a shape', geometryLab],
+    'forces-energy': ['Explore motion', motionLab],
+    kinematics: ['Explore motion', motionLab],
     'sql-queries': ['Try a query', sqlLab],
     'code-writing': ['Trace a program', codeLab],
     'code-reviewing': ['Trace a program', codeLab],
