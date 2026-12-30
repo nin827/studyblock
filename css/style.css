@@ -822,6 +822,7 @@ a.chip-main { text-decoration: none; }
   justify-content: flex-start; text-align: left; font-weight: 600; min-height: 52px; padding: 10px 16px;
   gap: 12px; border-radius: var(--r-control);
 }
+.case-cue { font-size: .85em; font-weight: 500; color: inherit; white-space: nowrap; }
 .choice-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .choice-key {
   display: inline-flex; align-items: center; justify-content: center;

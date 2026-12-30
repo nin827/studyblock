@@ -13,7 +13,7 @@
 // - Dial: an SVG compass (role="slider"): drag or tap, arrows ±1, PgUp/PgDn ±10, Home = 0, with
 //   −/+ buttons and a visible bearing. Whole degrees 0-359 (0 written as 360 when `north` is 360).
 // - Choice: option buttons that select (aria-pressed); Check submits.
-import { esc, icon, icons } from './ui.js';
+import { caseCueHtml, esc, icon, icons } from './ui.js';
 import { renderInline } from '../lib/markdown.js';
 import {
   maskForFormat, maskForPattern, maskTemplate, applyMask, caretAfterSlots, slotsBefore, parseFormat,
@@ -128,7 +128,7 @@ export function fieldHtml(spec, o) {
     return `<div class="field-pane" data-pane="choice" hidden>
         ${o.label ? `<p class="${o.labelClass || 'field-label'}" id="${id}-choice-label">${o.label}</p>` : ''}
         <div class="choices mode-choices" role="group"${o.label ? ` aria-labelledby="${id}-choice-label"` : ' aria-label="Options"'}>${cs.map((c, i) =>
-          `<button type="button" class="btn choice mode-choice" data-mi="${i}" aria-pressed="false"><span class="choice-key" aria-hidden="true">${i + 1}</span><span class="choice-text">${renderInline(c)}</span><span class="choice-mark"></span></button>`).join('')}</div>
+          `<button type="button" class="btn choice mode-choice" data-mi="${i}" aria-pressed="false"><span class="choice-key" aria-hidden="true">${i + 1}</span><span class="choice-text">${renderInline(c)}${caseCueHtml(c, cs)}</span><span class="choice-mark"></span></button>`).join('')}</div>
       </div>`;
   }).join('');
   return `<div class="answer-field" data-field="${id}">${switchHtml}${notes}${typePane}${panes}</div>`;

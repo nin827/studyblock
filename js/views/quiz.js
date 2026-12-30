@@ -6,7 +6,7 @@ import { loadJSON, loadModule as loadSourceModule } from '../lib/source.js';
 import { saveAttempt, cellReadiness, getAttempts, setCookie, getCookie, cleanWork, cleanGraph, creditOf, weightOf, roundScore, cleanChoiceCols, cleanPartCols, splitSegs, SEG_SEP } from '../lib/storage.js';
 import { renderMarkdown, renderInline } from '../lib/markdown.js';
 import { formatValue } from '../lib/calc.js';
-import { esc, icon, icons, cap, errorBox, hashPart, scoreClass, domClass, tag, fmtScore, difficultyLabel, difficultyHtml, difficultyTag, subtopicLabel, isFlameLevel } from './ui.js';
+import { caseCue, caseCueHtml, esc, icon, icons, cap, errorBox, hashPart, scoreClass, domClass, tag, fmtScore, difficultyLabel, difficultyHtml, difficultyTag, subtopicLabel, isFlameLevel } from './ui.js';
 import { mountCalculator } from './calculator.js';
 import { visualHtml } from './visual.js';
 import { compileGraph } from './staticgraph.js'; // also defines <sb-graph> (static plots in the review)
@@ -224,6 +224,8 @@ const SHORTCUTS = [
   ['Answering', [
     [['Enter'], 'Check your answer, or go to the next question once checked'],
     [['1', '…', '9'], 'Select that option on a multiple-choice question (Enter or Check submits)'],
+    [['Space'], 'Toggle the focused checkbox on a select-all question'],
+    [['Alt', 'T'], 'Announce the remaining test time to a screen reader'],
     [['Ctrl/⌘', 'Enter'], 'Run your answer, on questions with a Run button'],
     [['H'], 'Show the next hint (guided mode)'],
   ]],
@@ -252,19 +254,28 @@ export async function runQuiz(root, ctx, opts) {
   let results = [];
   let deadline, limit, elapsed, timer, expired, warned;
   const stopTimer = () => clearInterval(timer);
+  const secondsLeft = () => Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+  function announceClock(left, warning = false) {
+    const live = root.querySelector('#clock-warning');
+    if (!live) return;
+    const minutes = Math.floor(left / 60), seconds = left % 60;
+    const time = [minutes && minutes + (minutes === 1 ? ' minute' : ' minutes'),
+      seconds && seconds + (seconds === 1 ? ' second' : ' seconds')].filter(Boolean).join(' ');
+    live.textContent = time + ' left.' + (warning ? ' Check your answer before time runs out.' : '');
+  }
   ctx.onCleanup(stopTimer);
 
   function tick() {
     if (!ctx.alive() || guided || phase === 'done' || phase === 'loading') return;
-    const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+    const left = secondsLeft();
     const clock = root.querySelector('#test-clock');
     if (clock && clock.textContent !== clockText(left) + ' left') {
       clock.textContent = clockText(left) + ' left';
-      clock.classList.toggle('urgent', left <= 60);
-      if (left <= 60 && left > 0 && !warned) {
-        warned = true;
-        root.querySelector('#clock-warning').textContent = 'One minute or less remains. Check your answer before time runs out.';
-      }
+    }
+    if (clock) clock.classList.toggle('urgent', left <= 60);
+    if (left > 0 && left <= 60 && (!warned || (left <= 15 && warned > 15))) {
+      warned = left;
+      announceClock(left, true);
     }
     if (left) return;
     expired = true;
@@ -411,6 +422,7 @@ export async function runQuiz(root, ctx, opts) {
   function mountShell(restore) {
     const key = isMac() ? '⌘K' : 'Ctrl K';
     root.innerHTML = `<div class="quiz-shell" id="quiz-shell">
+      ${guided ? '' : '<span class="sr-only" role="status" aria-atomic="true" id="clock-warning"></span>'}
       <div class="quiz-main page-narrow quiz-page" id="quiz-main"></div>
       <aside class="calc-panel" id="calc-panel" aria-labelledby="calc-title" hidden>
         <div class="calc-panel-head">
@@ -564,7 +576,7 @@ export async function runQuiz(root, ctx, opts) {
           <div class="quiz-heading">
             <h1 class="quiz-title">${opts.title}</h1>
             <p class="quiz-meta">Question <strong>${Math.min(idx + 1, n)}</strong> of ${n}
-            ${guided ? '' : ` · <strong id="test-clock" role="timer" title="One shared limit of ${limit / 60} minutes. Check answers before time runs out.">${clockText(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)))} left</strong><span class="sr-only" role="status" id="clock-warning"></span>`}</p>
+            ${guided ? '' : ` · <strong id="test-clock" role="timer" aria-keyshortcuts="Alt+t" class="${secondsLeft() <= 60 ? 'urgent' : ''}" title="One shared limit of ${limit / 60} minutes. Alt+T announces the time left.">${clockText(secondsLeft())} left</strong>`}</p>
           </div>
           ${pill}
         </div>
@@ -651,7 +663,7 @@ export async function runQuiz(root, ctx, opts) {
   function partHintHtml(p) {
     if (!guided || typeof p.hint !== 'string' || !p.hint) return '';
     return `<div class="part-hint-row">
-        <button type="button" class="btn btn-soft part-hint-btn" data-part-hint="${esc(p.id)}" aria-controls="part-${esc(p.id)}-hint">${icon('lightbulb')}<span>Hint for this part</span></button>
+        <button type="button" class="btn btn-soft part-hint-btn" aria-label="Hint for this part · ${esc(p.label || p.id)}" data-part-hint="${esc(p.id)}" aria-controls="part-${esc(p.id)}-hint">${icon('lightbulb')}<span>Hint for this part</span></button>
       </div>
       <div class="part-hint-box" id="part-${esc(p.id)}-hint" aria-live="polite"></div>`;
   }
@@ -667,7 +679,7 @@ export async function runQuiz(root, ctx, opts) {
           ? `<div class="choices part-choices ${segClass(p)}" role="group" aria-labelledby="part-${esc(p.id)}-ask" data-part="${esc(p.id)}">${segHeadHtml(p)}${(p.choices || []).map((c, j) =>
             `<button type="button" class="btn choice part-choice seg-choice" data-part="${esc(p.id)}" data-i="${j}" aria-pressed="false"><span class="choice-key seg-tick" aria-hidden="true"></span>${segCellsHtml(p, j)}<span class="choice-mark"></span></button>`).join('')}</div>`
           : `<div class="choices part-choices" role="group" aria-labelledby="part-${esc(p.id)}-ask" data-part="${esc(p.id)}">${(p.choices || []).map((c, j) =>
-            `<button type="button" class="btn choice part-choice" data-part="${esc(p.id)}" data-i="${j}" aria-pressed="false"><span class="choice-text">${renderInline(c)}</span><span class="choice-mark"></span></button>`).join('')}</div>`}
+            `<button type="button" class="btn choice part-choice" data-part="${esc(p.id)}" data-i="${j}" aria-pressed="false"><span class="choice-text">${renderInline(c)}${caseCueHtml(c, p.choices)}</span><span class="choice-mark"></span></button>`).join('')}</div>`}
         ${partHintHtml(p)}
       </div>`;
     }
@@ -1452,7 +1464,7 @@ export async function runQuiz(root, ctx, opts) {
           <p class="sr-only" id="segb-status" aria-live="polite"></p>
         </div>
         <div class="seg-choose" id="seg-choose" hidden>
-          <div class="choices ${segClass(q)}">${segHeadHtml(q)}${(q.choices || []).map((c, i) =>
+          <div class="choices ${segClass(q)}" role="group" aria-labelledby="question-prompt">${segHeadHtml(q)}${(q.choices || []).map((c, i) =>
             `<button type="button" class="btn choice seg-choice" data-i="${i}" aria-pressed="false"><span class="choice-key" aria-hidden="true">${i + 1}</span>${segCellsHtml(q, i)}<span class="choice-mark"></span></button>`).join('')}</div>
         </div>
       </form>`;
@@ -1461,14 +1473,18 @@ export async function runQuiz(root, ctx, opts) {
   const segReady = () => !!sb && !sb.locked && phase === 'answer' && sb.placed.every(k => k !== null);
   const segValue = () => sb.placed.map(k => sb.bank[k].value).join(SEG_SEP);
   const segCanAct = () => !!sb && !sb.locked && phase === 'answer';
-  const segName = k => `${sb.bank[k].value} (${sb.cols[sb.bank[k].col]})`;
+  const columnValues = b => sb.bank.filter(x => x.col === b.col).map(x => x.value);
+  const segName = k => {
+    const b = sb.bank[k];
+    return [b.value, caseCue(b.value, columnValues(b)), sb.cols[b.col]].filter(Boolean).join(', ');
+  };
   function segAnnounce(msg) { const s = root.querySelector('#segb-status'); if (s) s.textContent = msg; }
 
   // A block button. In a slot, the column caption is the slot's own label (screen-reader text only).
   function segTileHtml(k, inSlot) {
     const b = sb.bank[k];
     const cap = inSlot ? `<span class="sr-only">${esc(sb.cols[b.col])}: </span>` : `<span class="segb-cap">${esc(sb.cols[b.col])}<span class="sr-only">: </span></span>`;
-    return `<button type="button" class="tile segb-tile" data-b="${k}"${sb.locked ? ' disabled' : ''}>${cap}<span class="tile-label">${renderInline(b.value)}</span>${inSlot ? '<span class="sr-only">, placed</span>' : ''}</button>`;
+    return `<button type="button" class="tile segb-tile" data-b="${k}"${sb.locked ? ' disabled' : ''}>${cap}<span class="tile-label">${renderInline(b.value)}${caseCueHtml(b.value, columnValues(b))}</span>${inSlot ? '<span class="sr-only">, placed</span>' : ''}</button>`;
   }
 
   // Redraw the column slots and the bank. `focus`: { k, where: 'slots'|'bank' } or { where, slot } fallback.
@@ -1533,7 +1549,7 @@ export async function runQuiz(root, ctx, opts) {
     segChanged();
     const more = sb.placed.some(x => x === null);
     renderSeg(focusWhere === 'bank' && more ? { where: 'bank', slot: bankSlot } : focusWhere ? { k, where: 'slots' } : null);
-    segAnnounce(`Placed ${segName(k)}${prev !== null ? `; ${sb.bank[prev].value} went back to the blocks` : ''}`);
+    segAnnounce(`Placed ${segName(k)}${prev !== null ? `; ${segName(prev)} went back to the blocks` : ''}`);
   }
 
   function segReturn(k, focusWhere = null) {
@@ -1816,12 +1832,12 @@ export async function runQuiz(root, ctx, opts) {
     if (isDual(q)) return dualHtml(q);
     if (isSegQ(q)) return segDualHtml(q);
     if (q.answerType === 'choice' && isSeg(q)) {
-      return `<div class="choices ${segClass(q)}">${segHeadHtml(q)}${(q.choices || []).map((c, i) =>
+      return `<div class="choices ${segClass(q)}" role="group" aria-labelledby="question-prompt">${segHeadHtml(q)}${(q.choices || []).map((c, i) =>
         `<button type="button" class="btn choice seg-choice" data-i="${i}" aria-pressed="false"><span class="choice-key" aria-hidden="true">${i + 1}</span>${segCellsHtml(q, i)}<span class="choice-mark"></span></button>`).join('')}</div>`;
     }
     if (q.answerType === 'choice') {
-      return `<div class="choices">${(q.choices || []).map((c, i) =>
-        `<button type="button" class="btn choice" data-i="${i}" aria-pressed="false"><span class="choice-key" aria-hidden="true">${i + 1}</span><span class="choice-text">${renderInline(c)}</span><span class="choice-mark"></span></button>`).join('')}</div>`;
+      return `<div class="choices" role="group" aria-labelledby="question-prompt">${(q.choices || []).map((c, i) =>
+        `<button type="button" class="btn choice" data-i="${i}" aria-pressed="false"><span class="choice-key" aria-hidden="true">${i + 1}</span><span class="choice-text">${renderInline(c)}${caseCueHtml(c, q.choices)}</span><span class="choice-mark"></span></button>`).join('')}</div>`;
     }
     const num = q.answerType === 'number';
     if (needsField(q)) {
@@ -2027,7 +2043,7 @@ export async function runQuiz(root, ctx, opts) {
       ${guided ? guideCardHtml(q) : ''}
       <section class="card question${guided ? ' is-guided' : ''}${isCodeQuestion(q) ? ' is-code' : ''}">
         ${opts.tagsFor ? opts.tagsFor(q) : opts.showTags ? questionTag(q) : (opts.cardTags ? `<p class="q-tag tag-row">${opts.cardTags}${langTag(q)}</p>` : langRow(q))}
-        <div class="prompt prose">${renderPrompt(q.prompt)}</div>
+        <div class="prompt prose" id="question-prompt">${renderPrompt(q.prompt)}</div>
         ${visualHtml(q.visual)}
         ${guided ? '<div class="guided-hints" aria-live="polite"><ol class="hint-list" id="hint-list" aria-label="Hints"></ol></div>' : ''}
         ${inputHtml(q)}
@@ -2460,7 +2476,12 @@ export async function runQuiz(root, ctx, opts) {
       elapsed = Math.min(limit, Math.ceil(limit - (deadline - Date.now()) / 1000));
       stopTimer();
       document.removeEventListener('visibilitychange', tick);
-      root.querySelector('#test-clock').textContent = 'Completed';
+      const clock = root.querySelector('#test-clock');
+      clock.textContent = 'Completed';
+      clock.classList.remove('urgent');
+      clock.removeAttribute('aria-keyshortcuts');
+      clock.removeAttribute('title');
+      root.querySelector('#clock-warning').textContent = '';
     }
     const { correct, credit } = g;
     const state = resultState(g);
@@ -2551,7 +2572,7 @@ export async function runQuiz(root, ctx, opts) {
         ${g.note ? `<p class="grade-note">${icon('info')}<span>${esc(g.note)}</span></p>` : ''}
         ${multi ? partListHtml(q.parts, partResults, userAnswer, q.answer, 'feedback-parts', partColsOf(q))
           : isJournal(q) ? (correct ? '' : `<p>Correct entry:</p>${journalTableHtml(q.lines, { label: 'Correct entry' })}`)
-          : correct ? (unsimplifiedFraction(q, userAnswer) ? `<p>In simplest form: <strong>${renderInline(String(q.answer))}</strong></p>` : '') : `${q.answerType === 'date' ? dateReadHtml(value, q.precision) : ''}<p>Correct answer: <strong>${answerInline(q.answer, q.choiceCols)}</strong></p>${blocks && spec ? tilesOrderHtml(spec, q.answer) : ''}`}
+          : correct ? (unsimplifiedFraction(q, userAnswer) ? `<p>In simplest form: <strong>${renderInline(String(q.answer))}</strong></p>` : '') : `${q.answerType === 'date' ? dateReadHtml(value, q.precision) : ''}<p>Correct answer: <strong>${answerInline(q.answer, q.choiceCols, userAnswer)}</strong></p>${blocks && spec ? tilesOrderHtml(spec, q.answer) : ''}`}
         ${state === 'correct' ? '' : improveHtml(q, userAnswer, partResults, true)}
         ${playButtonHtml(q)}
         ${q.runnable ? '<div class="expected-output" id="expected-output"></div>' : ''}
@@ -2722,6 +2743,18 @@ export async function runQuiz(root, ctx, opts) {
 
   function onKey(e) {
     if (helpDlg?.open) return; // the dialog owns the keyboard (Esc closes it natively)
+    // The timer stays quiet between warnings. A learner can request a reading
+    // without moving focus away from the answer or the calculator.
+    if (!guided && (phase === 'answer' || phase === 'feedback') && results.length < questions.length &&
+        e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyT' && !e.isComposing) {
+      e.preventDefault();
+      if (!e.repeat) {
+        const left = secondsLeft();
+        if (left) announceClock(left);
+        else tick();
+      }
+      return;
+    }
     // ? (Shift+/) opens the shortcut list, unless the user is typing.
     if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {
       const t = e.target;
@@ -2742,8 +2775,9 @@ export async function runQuiz(root, ctx, opts) {
     // Keys typed in the calculator never answer or advance the quiz.
     if (e.target && e.target.closest && e.target.closest('.calc-panel')) return;
     if (e.key === 'Enter' && !e.repeat && !e.isComposing) {
-      // The Play button (feedback) keeps its native Enter.
-      if (e.target?.closest?.('.play-btn')) return;
+      // Links, disclosures and auxiliary buttons keep their native Enter.
+      // In particular, opening help or a solution must never check or advance.
+      if (e.target?.closest?.('a, summary, button:not(.choice):not(#check):not(#next)')) return;
       // Guided: the hint / solution buttons and the "How to solve" toggle keep their native Enter.
       if (guided && e.target?.closest?.('#guided-tools, .part-hint-row, #guide-card')) return;
       if (phase === 'answer' && isMulti(questions[idx])) {
@@ -2856,16 +2890,17 @@ function segHeadHtml(owner) {
 function segCellsHtml(owner, i) {
   const cols = cleanChoiceCols(owner.choiceCols);
   return segRow(owner, i).map((s, j) =>
-    `<span class="seg-cell"><span class="seg-cap">${esc(cols[j])}<span class="sr-only">: </span></span><span class="seg-chip">${renderInline(s)}</span></span>`).join('');
+    `<span class="seg-cell"><span class="seg-cap">${esc(cols[j])}<span class="sr-only">: </span></span><span class="seg-chip">${renderInline(s)}${caseCueHtml(s, owner.choices.map((_, k) => segRow(owner, k)[j]))}</span></span>`).join('');
 }
 // An answer value shown inline: chips when it splits into the labelled segments, else as before.
-function answerInline(value, cols) {
+function answerInline(value, cols, other) {
   const segs = segsOf(value, cols);
-  if (!segs) return renderInline(String(value ?? ''));
+  if (!segs) return renderInline(String(value ?? '')) + caseCueHtml(value, [value, other]);
+  const compare = segsOf(other, cols);
   const c = cleanChoiceCols(cols);
   // Each chip carries its column label as a small caption, so "Yes / Yes / No" reads unambiguously.
   return `<span class="seg-inline">${segs.map((s, j) =>
-    `<span class="seg-chip"><span class="seg-chip-cap">${esc(c[j])}<span class="sr-only">: </span></span><span class="seg-chip-val">${renderInline(s)}</span></span>`).join('')}</span>`;
+    `<span class="seg-chip"><span class="seg-chip-cap">${esc(c[j])}<span class="sr-only">: </span></span><span class="seg-chip-val">${renderInline(s)}${caseCueHtml(s, [s, compare?.[j]])}</span></span>`).join('')}</span>`;
 }
 // { [partId]: cols } for a multi-part question: live parts carry `choiceCols`, stored ones `partCols`.
 function partColsOf(q) {
@@ -3093,7 +3128,7 @@ export function partListHtml(defs, parts, userAnswer, answer, cls = '', partCols
       <span class="part-result-mark">${mark}</span>
       <span class="part-result-body"><span class="part-result-label">${esc(p.label || p.id)}${close || p.method ? ` <span class="part-result-close">${esc(closeText)}</span>` : ''}${pm ? ` <span class="part-result-close">${esc(pm)}</span>` : ''}</span>
         ${typeof ask === 'string' && ask && ask !== p.label ? `<span class="part-result-ask">${renderInline(ask)}</span>` : ''}
-        <span class="part-result-values">${mine === undefined ? '' : `Your answer: <strong>${segsOf(mine, cols) ? answerInline(mine, cols) : esc(String(mine) === '' ? '(blank)' : String(mine))}</strong>`}${!ok && right !== undefined ? `${mine === undefined ? '' : ' · '}Correct: <strong>${answerInline(right, cols)}</strong>` : ''}</span>
+        <span class="part-result-values">${mine === undefined ? '' : `Your answer: <strong>${segsOf(mine, cols) ? answerInline(mine, cols, right) : esc(String(mine) === '' ? '(blank)' : String(mine)) + caseCueHtml(mine, [mine, right])}</strong>`}${!ok && right !== undefined ? `${mine === undefined ? '' : ' · '}Correct: <strong>${answerInline(right, cols, mine)}</strong>` : ''}</span>
         ${typeof p.note === 'string' && p.note ? `<span class="grade-note part-grade-note">${icon('info')}<span>${esc(p.note)}</span></span>` : ''}</span>
     </li>`;
   }).join('')}</ul>`;
@@ -3124,8 +3159,8 @@ export function reviewItem(r, showTag = false) {
   const answers = multi
     ? partListHtml(q.parts, r.parts ?? q.parts, r.userAnswer, answer, 'review-parts', partColsOf(q))
     : isJournalQ(q) ? journalReviewHtml(r.userAnswer, answer, r.correct === true)
-    : `<p class="review-answers">Your answer: <strong>${segsOf(r.userAnswer, q.choiceCols) ? answerInline(r.userAnswer, q.choiceCols) : esc(r.userAnswer === '' ? '(blank)' : String(r.userAnswer ?? ''))}</strong>
-        ${r.correct ? '' : ` · Correct: <strong>${answerInline(answer ?? '', q.choiceCols)}</strong>`}</p>`;
+    : `<p class="review-answers">Your answer: <strong>${segsOf(r.userAnswer, q.choiceCols) ? answerInline(r.userAnswer, q.choiceCols, answer) : esc(r.userAnswer === '' ? '(blank)' : String(r.userAnswer ?? '')) + caseCueHtml(r.userAnswer, [r.userAnswer, answer])}</strong>
+        ${r.correct ? '' : ` · Correct: <strong>${answerInline(answer ?? '', q.choiceCols, r.userAnswer)}</strong>`}</p>`;
   const jl = r.journal && typeof r.journal.matched === 'number' ? r.journal : null;
   const partialText = closeText || (nParts ? `Partly correct · ${nRight} of ${nParts} parts right`
     : jl ? `Partly correct · ${jl.matched} of ${jl.total} lines right` : 'Partly correct');

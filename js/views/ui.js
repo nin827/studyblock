@@ -38,6 +38,29 @@ export function icons() {
 
 export const esc = escapeHtml;
 
+// A screen reader may pronounce two options identically when only case differs.
+// Describe the entire set consistently, without consulting the answer key.
+export function caseCue(value, options) {
+  if (!Array.isArray(options) || options.length < 2) return '';
+  const plain = s => String(s ?? '').replace(/[`*]/g, '').trim();
+  const forms = new Set(options.map(plain));
+  if (new Set([...forms].map(x => x.toLowerCase())).size === forms.size) return '';
+  const letters = plain(value).match(/[a-z]/gi);
+  if (!letters || letters.length > 64) return '';
+  const upper = letters.flatMap((c,i) => c === c.toUpperCase() ? [i+1] : []);
+  if (!upper.length) return 'lowercase';
+  if (upper.length === letters.length) return 'uppercase';
+  return 'uppercase ' + (upper.length === 1 ? 'letter ' : 'letters ') + upper.join(', ') + ', others lowercase';
+}
+
+export function caseCueHtml(value, options) {
+  const cue = caseCue(value, options);
+  if (!cue) return '';
+  const mixed = cue.includes(' ');
+  return `<span class="case-cue"> (${mixed ? 'mixed case' : esc(cue)})</span>` +
+    (mixed ? `<span class="sr-only">, ${esc(cue)}</span>` : '');
+}
+
 // Lucide icon names are restricted to a safe charset before going into markup.
 export function icon(name, cls = '') {
   const n = /^[a-z0-9-]+$/.test(String(name)) ? name : 'book-open';

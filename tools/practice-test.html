@@ -51,10 +51,25 @@ try {
   check('10 questions share 20 minutes',clock()==='20:00 left');
   const input=root.querySelector('#answer');
   input.value=String(qs[0].answer);
+  const enterNative=el=>el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+  check('help and quit keep Enter while answering',enterNative(root.querySelector('#kbd-help')) && enterNative(root.querySelector('.quiz-quit')) && !root.querySelector('#next'));
+  input.focus();
+  input.dispatchEvent(new KeyboardEvent('keydown',{key:'t',code:'KeyT',altKey:true,bubbles:true,cancelable:true}));
+  const liveClock=root.querySelector('#clock-warning');
+  check('time on demand leaves answer focus intact',document.activeElement===input && liveClock.textContent==='20 minutes left.');
   input.form.requestSubmit();
+  check('keyboard help keeps Enter in feedback',enterNative(root.querySelector('#kbd-help')) && root.querySelector('#next'));
   Date.now=()=>now()+90000;
   document.dispatchEvent(new Event('visibilitychange'));
   check('clock runs through feedback',clock()==='18:30 left'||clock()==='18:29 left');
+  Date.now=()=>now()+1140000;
+  document.dispatchEvent(new Event('visibilitychange'));
+  check('one-minute warning',liveClock.textContent.includes('Check your answer') && root.querySelector('#test-clock').classList.contains('urgent'));
+  root.querySelector('#next').click();
+  check('clock warning and urgent styling persist across questions',root.querySelector('#clock-warning')===liveClock && root.querySelector('#test-clock').classList.contains('urgent'));
+  Date.now=()=>now()+1185000;
+  document.dispatchEvent(new Event('visibilitychange'));
+  check('final seconds warning',/^1[45] seconds left/.test(liveClock.textContent));
   Date.now=()=>now()+1201000;
   document.dispatchEvent(new Event('visibilitychange'));
   document.dispatchEvent(new Event('visibilitychange'));
@@ -250,6 +265,91 @@ try {
     const q=await regenerate(mid,st,'hard',seed);
     check(mid+' declares tie rule before grading', (q.parts?.find(p=>p.id==='accel')?.ask || q.prompt).includes('ties away from zero') &&
       q.explanation.includes('exactly halfway') && gradeAnswer(q,q.answer).correct);
+  }
+  const {caseCue}=await import('./js/views/ui.js');
+  check('case cues distinguish capitalization without changing ordinary options',
+    caseCue('A',['A','a'])==='uppercase' && caseCue('a',['A','a'])==='lowercase' &&
+    caseCue('aB',['aB','Ab'])!==caseCue('Ab',['aB','Ab']) && !caseCue('Blue',['Red','Blue']));
+  const fixtures=[
+    ['data-representation','characters','easy','.case-cue'],
+    ['accounting-theory','journal','easy','.j-input'],
+    ['map-skills','bearings','hard','[role="slider"]'],
+    ['ratios-percentages','percentages','easy','input[type="range"]'],
+    ['role-investigator','transcript','expert-plus','.part-choice'],
+    ['role-investigator','reconcile','expert-plus','.seg-choice'],
+    ['number-bases','equivalent-values','hard','.checklist input'],
+  ];
+  for(const [mid,topic,difficulty,selector] of fixtures) {
+    let fixture;
+    for(let seed=1;seed<=50;seed++) {
+      const candidate=await regenerate(mid,topic,difficulty,seed);
+      if (topic==='characters' && !candidate.choices?.some(x=>caseCue(x,candidate.choices))) continue;
+      if (topic==='bearings' && ![candidate,...candidate.parts||[]].some(p=>p.dial)) continue;
+      if (topic==='percentages' && !candidate.slider) continue;
+      fixture=candidate;
+      break;
+    }
+    if (!fixture) throw Error('Missing control fixture '+topic);
+    cleanup.splice(0).forEach(f=>f());
+    await runQuiz(root,ctx,{title:'Accessibility',crumbs:'',backHref:'#/',backLabel:'Home',calculator:false,
+      guided:{guideFor:()=>''},build:async()=>[fixture]});
+    const panel=root.querySelector('.question');
+    check(topic+' renders expected control',panel.querySelector(selector));
+    for (const el of panel.querySelectorAll('input:not([type="hidden"]),select,textarea,button,[role="slider"],[role="group"]')) {
+      const name=el.getAttribute('aria-label') || el.getAttribute('aria-labelledby')?.split(' ').map(id=>document.getElementById(id)?.textContent).join(' ') ||
+        el.labels?.[0]?.textContent || (el.tagName==='BUTTON' && el.textContent);
+      if (!name || !name.trim()) throw Error(topic+' missing accessible name '+el.outerHTML.slice(0,160));
+    }
+    for(const el of panel.querySelectorAll('[aria-describedby],[aria-labelledby],[aria-controls]')) {
+      for(const attr of ['aria-describedby','aria-labelledby','aria-controls']) {
+        for(const id of (el.getAttribute(attr)||'').split(' ').filter(Boolean)) if (!document.getElementById(id)) throw Error(topic+' missing '+attr+' target '+id);
+      }
+    }
+    if (topic==='characters') {
+      const buttons=[...panel.querySelectorAll('.choice')];
+      check('choice controls include case and prompt',buttons.length===fixture.choices.length &&
+        buttons.every(b=>b.querySelector('.case-cue')) && panel.querySelector('.choices').getAttribute('aria-labelledby')==='question-prompt');
+      buttons[fixture.choices.indexOf(fixture.answer)].click();
+      panel.querySelector('#check').click();
+      check('case labels leave grading unchanged',panel.querySelector('#next') && panel.querySelector('.choice.is-correct'));
+    }
+    if(topic==='transcript') {
+      const hints=[...panel.querySelectorAll('.part-hint-btn')];
+      check('guided hint buttons name their specific tasks',hints.length===4 && new Set(hints.map(b=>b.getAttribute('aria-label'))).size===4);
+    }
+    check(topic+' input names and references',!clock());
+  }
+  const review=document.createElement('div');
+  review.innerHTML=reviewItem({prompt:'Choose the case',answer:'RED',userAnswer:'red',correct:false});
+  check('review distinguishes case-only errors',review.querySelectorAll('.case-cue').length===2);
+  const {buildMixQuiz,loadDomains}=await import('./js/lib/engine.js');
+  const domains=Object.fromEntries((await loadDomains()).map(d=>[d.id,{
+    weight:d.id==='math'?1:0,modules:Object.fromEntries(d.modules.map(m=>[m,['arithmetic','fractions'].includes(m)?1:0]))
+  }]));
+  const mixedReview=await buildReviewQuiz([
+    ['arithmetic','addition','easy'],['number-bases','equivalent-values','hard'],
+    ['networking','capacity','expert'],['role-investigator','transcript','expert-plus']
+  ].map(([module,subtopic,difficulty])=>({module,subtopic,difficulty,seed:9})));
+  const pooled=[
+    ['Whole subject',await buildQuiz('arithmetic','all','easy',10),20],
+    ['Mixed subjects',await buildMixQuiz({domains,difficulty:'easy',count:10},33),20],
+    ['Role case',await buildRoleQuiz('quality-engineer',null,'easy',5,5,'case'),15],
+    ['Expert role',await buildRoleQuiz('investigator',null,'expert',7,5),25],
+    ['Mistakes across four levels',mixedReview,14]
+  ];
+  check('mix draws both subjects',new Set(pooled[1][1].map(q=>q.module)).size===2);
+  for (const [title,questions,minutes] of pooled) {
+    cleanup.splice(0).forEach(f=>f());
+    let record;
+    await runQuiz(root,ctx,{title,crumbs:'',backHref:'#/',backLabel:'Home',calculator:false,
+      build:async()=>questions,toAttempt:rs=>({module:'test',subtopic:title,difficulty:'all',questions:rs.map(r=>storedQuestion(r,true))})});
+    check(title+' shared deadline',clock()===minutes+':00 left');
+    Date.now=()=>now()+(minutes*60+1)*1000;
+    document.dispatchEvent(new Event('visibilitychange'));
+    Date.now=now;
+    record=getAttempts().find(x=>x.subtopic===title);
+    check(title+' stores its pooled limit at expiry',record?.expired && record.limit===minutes*60 &&
+      record.elapsed===record.limit && record.questions.length===questions.length && record.questions.every(q=>q.unanswered));
   }
   log.textContent+='DONE';
 } catch(e) { log.textContent+='FAIL '+e.stack; }
