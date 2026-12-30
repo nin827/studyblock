@@ -445,6 +445,46 @@ try {
   const flight=loadLab('kinematics','motion-equations');
   act(flight,'end');
   check('Projectile landing',readLab(flight).includes('40.77 m · height = 0 m'));
+  function chooseLab(d,i) {
+    const sel=d.querySelector('select');
+    sel.selectedIndex=i;
+    sel.dispatchEvent(new Event('input',{bubbles:true}));
+    sel.dispatchEvent(new Event('change',{bubbles:true}));
+  }
+  const stats=loadLab('statistics','deviation');
+  const setData=s=>{
+    stats.querySelector('textarea').value=s;
+    stats.querySelector('textarea').dispatchEvent(new Event('input',{bubbles:true}));
+  };
+  setData('1 2 3 4 5');
+  check('Quartiles without center',readLab(stats).includes('Q1 1.5 · Q3 4.5 · IQR 3'));
+  act(stats,'outlier');
+  check('Outlier plotted',stats.querySelectorAll('circle').length===6 && readLab(stats).includes('Median 3.5'));
+  setData('-3 -3 -3');
+  check('Constant sample',readLab(stats).includes('Population SD 0') && !stats.innerHTML.includes('NaN'));
+  setData('1 bad');
+  check('Malformed dataset clears plot',!stats.querySelector('svg'));
+  const net=loadLab('networking','masks-cidr');
+  act(net,'end');
+  check('Routed delivery',readLab(net).includes('Delivered to .80'));
+  adjust(net,'prefix',24);
+  act(net,'end');
+  check('Direct delivery',readLab(net).includes('without a router'));
+  adjust(net,'dst',63);
+  adjust(net,'prefix',26);
+  check('Reserved address',readLab(net).includes('broadcast') && net.querySelector('.lab-play').hidden);
+  const ledger=loadLab('accounting-theory','journal');
+  act(ledger,'post');
+  chooseLab(ledger,1);
+  act(ledger,'post');
+  chooseLab(ledger,4);
+  adjust(ledger,'amount',30);
+  act(ledger,'post');
+  check('Posting balances accounts',readLab(ledger).includes('Assets 170 = Liabilities 100 + Equity 70'));
+  act(ledger,'undo');
+  check('Undo ledger posting',readLab(ledger).includes('Assets 200 = Liabilities 100 + Equity 100'));
+  adjust(ledger,'amount',300);
+  check('Prevent cash overdraft',ledger.querySelector('[data-act=post]').disabled);
   log.textContent+='DONE';
 } catch(e) { log.textContent+='FAIL '+e.stack; }
 finally { Date.now=now; cleanup.forEach(f=>f()); document.querySelector('main').replaceChildren(); }

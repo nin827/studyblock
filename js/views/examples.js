@@ -1,12 +1,19 @@
 // These experiments receive only the topic and language. Never use a quiz answer or its data.
 import { button, slider, val } from './lab-controls.js';
 import { geometryLab, motionLab } from './lab-motion.js';
+import { statsLab, networkLab, ledgerLab } from './lab-data.js';
 import { esc } from './ui.js';
 import { E, S, program, render, run } from '../lib/codelang.js';
 import { runQuery } from '../lib/sql.js';
 
 export function mountExample(slot, module, topic, lang) {
   const lab = {
+    statistics: ['Plot a dataset', statsLab],
+    networking: ['Follow a packet', networkLab],
+    'role-network-engineer': ['Follow a packet', networkLab],
+    'accounting-theory': ['Post to a ledger', ledgerLab],
+    'accounting-terms': ['Post to a ledger', ledgerLab],
+    'role-accountant': ['Post to a ledger', ledgerLab],
     geometry: ['Drag a shape', geometryLab],
     'forces-energy': ['Explore motion', motionLab],
     kinematics: ['Explore motion', motionLab],

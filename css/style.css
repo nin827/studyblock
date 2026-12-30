@@ -1212,6 +1212,8 @@ body.tiles-dragging, body.tiles-dragging * { cursor: grabbing !important; user-s
 .example .lab-figure svg { width: 100%; max-width: 420px; }
 .example .lab-play { display: flex; flex-wrap: wrap; gap: 6px; }
 .example .lab-inputs { font-size: .9rem; color: var(--text-2); }
+.example meter { display: block; width: 100%; max-width: 9rem; }
+.example .net-info { font-size: .9rem; overflow-wrap: anywhere; }
 .example caption { text-align: left; font-weight: bold; padding-bottom: 4px; }
 .example .table-wrap { margin: 0; overflow-x: auto; }
 .review-output { margin-top: 6px; }
