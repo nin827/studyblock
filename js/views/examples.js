@@ -2,12 +2,14 @@
 import { button, slider, val } from './lab-controls.js';
 import { geometryLab, motionLab } from './lab-motion.js';
 import { statsLab, networkLab, ledgerLab } from './lab-data.js';
+import { algorithmLab } from './lab-algorithms.js';
 import { esc } from './ui.js';
 import { E, S, program, render, run } from '../lib/codelang.js';
 import { runQuery } from '../lib/sql.js';
 
 export function mountExample(slot, module, topic, lang) {
   const lab = {
+    algorithms: ['Visualize an algorithm', algorithmLab],
     statistics: ['Plot a dataset', statsLab],
     networking: ['Follow a packet', networkLab],
     'role-network-engineer': ['Follow a packet', networkLab],
@@ -24,9 +26,17 @@ export function mountExample(slot, module, topic, lang) {
   }[module];
   if (!slot || !Array.isArray(lab)) return;
   slot.hidden = false;
-  slot.innerHTML = `<details class="example"><summary>${lab[0]} <span>Separate example</span></summary>
-    <div class="example-body"></div></details>`;
-  const details = slot.firstElementChild;
+  slot.replaceChildren();
+  addPanel(slot,lab,topic,lang);
+  if (lab[1] === codeLab) addPanel(slot,['Visualize an algorithm',algorithmLab],topic,lang);
+}
+
+function addPanel(slot,lab,topic,lang) {
+  const details = document.createElement('details');
+  details.className = 'example';
+  details.innerHTML = `<summary>${lab[0]} <span>Separate example</span></summary>
+    <div class="example-body"></div>`;
+  slot.append(details);
   const el = details.lastElementChild;
   function reset() {
     lab[1](el, topic, lang || 'python');

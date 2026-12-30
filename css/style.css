@@ -1201,7 +1201,8 @@ body.tiles-dragging, body.tiles-dragging * { cursor: grabbing !important; user-s
 .example label:has(input) { margin: 10px 0; }
 .example input[type=range] { flex: 1; min-width: 70px; width: 100px; accent-color: var(--accent); }
 .example output { min-width: 2em; text-align: right; font-variant-numeric: tabular-nums; }
-.example textarea, .example select, .example pre { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-control); color: var(--ink); padding: 8px; }
+.example input[type=text] { width: 100%; min-width: 0; font-size: 1rem; }
+.example input[type=text], .example textarea, .example select, .example pre { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-control); color: var(--ink); padding: 8px; }
 .example textarea { width: 100%; resize: vertical; font: 1rem/1.5 monospace; }
 .example pre { margin: 0; overflow: auto; font: .9rem/1.65 monospace; font-variant-ligatures: none; }
 .example mark { background: var(--accent-soft); color: var(--accent-ink); display: inline-block; min-width: 100%; font-weight: bold; }

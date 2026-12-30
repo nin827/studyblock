@@ -14,11 +14,14 @@ export function playback(el, count, draw, interval = 650) {
   const bar = el.querySelector('.lab-play');
   bar.innerHTML = button('prev','Back')+button('play','Play')+button('step','Step')+button('end','End');
   const [back, play, step, end] = bar.querySelectorAll('button');
+  const status = el.querySelector('[role=status]');
+  status.setAttribute('aria-live','polite');
   let i = 0, timer;
   function stop() {
     clearInterval(timer);
     timer = null;
     play.textContent = 'Play';
+    if (play.isConnected) status.setAttribute('aria-live','polite');
   }
   function show(k) {
     i = Math.max(0,Math.min(count-1,k));
@@ -34,6 +37,8 @@ export function playback(el, count, draw, interval = 650) {
     if (timer) return stop();
     if (i === count-1) show(0);
     play.textContent = 'Pause';
+    // A fast motion simulation can update ten times per second. Announce manual steps and the final state.
+    status.setAttribute('aria-live','off');
     timer = setInterval(() => {
       if (!bar.isConnected || !play.isConnected || !bar.closest('details')?.open) return stop();
       show(i+1);

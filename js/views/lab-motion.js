@@ -14,13 +14,15 @@ export function geometryLab(el, topic) {
     const triangle = !select.selectedIndex, box = select.selectedIndex === 2;
     el.querySelector('[data-var=d]').parentElement.hidden = !box;
     const angle = Math.atan2(h,w)*180/Math.PI;
+    const radius = Math.min(24,10*w);
+    const theta = angle*Math.PI/180;
     const result = triangle
       ? `Angles 90°, ${num(angle)}°, ${num(90-angle)}° · Hypotenuse √(${w}² + ${h}²) = ${num(Math.hypot(w,h))} · Area ${num(w*h/2)}`
       : box ? `Volume ${w} × ${h} × ${d} = ${w*h*d} · Surface area ${2*(w*h+w*d+h*d)}`
       : `Area ${w} × ${h} = ${w*h} · Perimeter 2 × (${w} + ${h}) = ${2*(w+h)}`;
     const sides = box ? `<path d="M44 ${y} l${z} -${z/2} H${x+z} V${164-z/2} L${x} 164 M${x} ${y} l${z} -${z/2}" fill="none" stroke="currentColor"/>${note(x+z+16,y,d)}` : '';
     fig.innerHTML = plot(result,`${sides}<path d="M44 164 H${x} V${y} ${triangle?'':'H44'} Z" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="2"/>
-      ${triangle ? `<path d="M${x-9} 164v-9h9" stroke="currentColor" fill="none"/>${note(44+8*w,148-8*h,num(angle)+'°')}` : ''}
+      ${triangle ? `<path d="M${x-9} 164v-9h9 M${44+radius} 164 A${radius} ${radius} 0 0 0 ${44+radius*Math.cos(theta)} ${164-radius*Math.sin(theta)}" stroke="currentColor" fill="none"/>${note(44+8*w,148-8*h,num(angle)+'°')}` : ''}
       ${note(44+8*w,182,w)}${note(x+14,164-8*h,h)}
       <circle cx="${x}" cy="${y}" r="7" fill="var(--accent)"/>`);
     el.querySelector('[role=status]').textContent = result;
