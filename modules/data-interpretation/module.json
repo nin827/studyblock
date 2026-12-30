@@ -1,0 +1,32 @@
+{
+  "id": "data-interpretation",
+  "title": "Data interpretation",
+  "icon": "chart-column",
+  "description": "Read grouped charts and complete tables. Check totals, rates and claims against the supplied data.",
+  "type": "generator",
+  "calculator": true,
+  "fuzzy": false,
+  "questionsPerQuiz": 10,
+  "subtopics": [
+    {
+      "id": "comparisons",
+      "title": "Comparing groups",
+      "difficulties": [
+        "easy",
+        "medium",
+        "hard",
+        "expert"
+      ]
+    },
+    {
+      "id": "missing-cells",
+      "title": "Missing table values",
+      "difficulties": [
+        "easy",
+        "medium",
+        "hard",
+        "expert"
+      ]
+    }
+  ]
+}

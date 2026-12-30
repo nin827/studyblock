@@ -11,6 +11,7 @@
         "fractions",
         "geometry",
         "statistics",
+        "data-interpretation",
         "ratios-percentages",
         "sequences",
         "probability",
@@ -59,6 +60,7 @@
           "title": "Data & chance",
           "modules": [
             "statistics",
+            "data-interpretation",
             "probability"
           ]
         },
@@ -196,11 +198,12 @@
       "id": "history",
       "title": "History",
       "icon": "landmark",
-      "description": "Key events, dates, inventions and timelines.",
+      "description": "Key events, timelines, inventions and the evidence behind historical claims.",
       "modules": [
         "world-history",
         "inventions",
-        "timelines"
+        "timelines",
+        "source-analysis"
       ]
     },
     {

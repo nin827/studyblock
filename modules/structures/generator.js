@@ -975,8 +975,44 @@ function verifyFos(q, ans) {
 
 // =====================================================================
 
-const SUBTOPICS = { moments: genMoments, "stress-strain": genStress, beams: genBeams, "factor-of-safety": genFos };
-const VERIFIERS = { moments: verifyMoments, "stress-strain": verifyStress, beams: verifyBeams, "factor-of-safety": verifyFos };
+function genLoadChart(level, rng) {
+  const span = rng.int(6,10), x = rng.int(1,Math.floor(span/2)-1), y = rng.int(Math.floor(span/2)+1,span-1);
+  const p = span*rng.int(1,5), q = span*rng.int(1,5);
+  const moment = p*x+q*y, right = moment/span, left = p+q-right;
+  const visual = {kind:"bar",caption:"Downward point loads measured from support A",yLabel:"Load (kN)",
+    categories:[x+" m",y+" m"],series:[{name:"Load",values:[p,q]}],showValues:true};
+  const stem = `A light horizontal beam spans **${span} m** from support A on the left to B on the right. The chart shows the only two loads. Distances are from A. The beam is in equilibrium.`;
+  const params = {span,x,y,p,q,level};
+  const base = {visual,params,hints:["Read the force and the distance for each load separately."]};
+  const work = `Moment about A = ${p} × ${x} + ${q} × ${y} = ${moment} kN·m.`;
+  if (level==="easy") return {...base,prompt:stem+" What is the total downward force in kN?",
+    answerType:"number",answer:p+q,tolerance:0,explanation:steps("Both forces act downwards.",`Add their magnitudes. ${p} + ${q} = **${p+q} kN**.`)};
+  if (level==="medium") return {...base,prompt:stem+" What is the combined clockwise moment about A in kN·m?",
+    answerType:"number",answer:moment,tolerance:0,explanation:steps("Multiply each force by its distance from A.",work)};
+  const parts = [
+    {id:"right",label:"Support B",ask:"What is the upward reaction at B in kN?",answerType:"number",answer:right,tolerance:0,hint:"Balance the moments about A."},
+    {id:"left",label:"Support A",ask:"What is the upward reaction at A in kN?",answerType:"number",answer:left,tolerance:0,hint:"The reactions sum to the downward force."}
+  ];
+  const lines = [work,`Reaction at B = ${moment} ÷ ${span} = **${right} kN**.`,`Reaction at A = ${p+q} − ${right} = **${left} kN**.`];
+  if (level==="expert") {
+    parts.push({id:"shift",label:"Moved load",ask:"If only the load nearer A moves 1 m towards B, what is the new reaction at B in kN?",
+      answerType:"number",answer:right+p/span,tolerance:0,hint:"Only the nearer force changes its lever arm."});
+    lines.push(`Moving the nearer load adds ${p} kN·m. The new reaction at B is **${right+p/span} kN**.`);
+  }
+  return {...base,prompt:stem,answerType:"multi",parts,explanation:steps(...lines)};
+}
+function verifyLoadChart(question, answer) {
+  const { span, x, y, level } = question.params;
+  const [p,q] = question.visual.series[0].values;
+  const aboutB = p*(span-x)+q*(span-y);
+  if (level==="easy") return +answer-q===p;
+  if (level==="medium") return +answer+aboutB===(p+q)*span;
+  return +answer.left*span===aboutB && +answer.right + +answer.left===p+q &&
+    (level!=="expert" || +answer.shift*span+aboutB-p===(p+q)*span);
+}
+
+const SUBTOPICS = { "load-chart": genLoadChart, moments: genMoments, "stress-strain": genStress, beams: genBeams, "factor-of-safety": genFos };
+const VERIFIERS = { "load-chart": verifyLoadChart, moments: verifyMoments, "stress-strain": verifyStress, beams: verifyBeams, "factor-of-safety": verifyFos };
 
 export function generate({ subtopic, difficulty, rng }) {
   if (!["easy", "medium", "hard", "expert"].includes(difficulty)) throw new Error(`Unknown difficulty: ${difficulty}`);

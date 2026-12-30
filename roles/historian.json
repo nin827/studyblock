@@ -8,6 +8,7 @@
   "description": "Dating sources, counting years across BC and AD, and laying out timelines, all worked out from the facts in front of you.",
   "exclusive": "role-historian",
   "mix": {
+    "source-analysis": { "weight": 3 },
     "world-history": { "weight": 3 },
     "timelines": { "weight": 3 },
     "inventions": { "weight": 1 },

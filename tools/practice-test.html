@@ -20,6 +20,25 @@ Object.defineProperty(window, 'sessionStorage', {value: {getItem:()=>null, setIt
 const cleanup = [];
 const now = Date.now;
 try {
+  const { loadText } = await import('./js/lib/source.js');
+  const realFetch = window.fetch;
+  try {
+    let calls = 0;
+    window.fetch = async () => {
+      if (++calls === 1) throw new TypeError('Interrupted');
+      return new Response('Recovered');
+    };
+    const pair = await Promise.all([loadText('test/retry'),loadText('test/retry')]);
+    check('interrupted reads share a single retry',calls===2 && pair.every(v=>v==='Recovered'));
+    calls = 0;
+    window.fetch = async () => { calls++; return new Response('',{status:404}); };
+    const missing = await loadText('test/missing').catch(e=>e.status);
+    check('missing files are not retried',calls===1 && missing===404);
+    calls = 0;
+    window.fetch = async () => { calls++; throw new TypeError('Interrupted'); };
+    const failure = await loadText('test/offline').catch(e=>e.message);
+    check('persistent failure stops after two reads',failure==='Interrupted' && calls===2);
+  } finally { window.fetch = realFetch; }
   const { runQuiz, storedQuestion, questionSeconds } = await import('./js/views/quiz.js');
   const { buildRoleQuiz, buildQuiz, gradeAnswer, regenerate, buildReviewQuiz } = await import('./js/lib/engine.js');
   const { getAttempts, dueSkills } = await import('./js/lib/storage.js');
@@ -100,6 +119,15 @@ try {
   const { render } = await import('./js/views/module.js');
   const { saveAttempt } = await import('./js/lib/storage.js');
   saveAttempt({module:'statistics',subtopic:'deviation',difficulty:'medium',score:1,total:5,questions:[]});
+  const { visualHtml } = await import('./js/views/visual.js');
+  for (const [mid,topic] of [['structures','load-chart'],['data-interpretation','comparisons']]) {
+    const chart = (await regenerate(mid,topic,'expert',7)).visual;
+    const figure = document.createElement('div');
+    figure.innerHTML = visualHtml(chart);
+    const alt = figure.querySelector('[role="img"]')?.getAttribute('aria-label') || '';
+    check(mid+' chart names and data exposed',chart.categories.every(c=>alt.includes(c)) &&
+      chart.series.every(s=>s.values.every(v=>alt.includes(String(v)))));
+  }
   const modules = await loadIndex();
   let links=0;
   for (const moduleId of modules) {

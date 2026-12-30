@@ -30,7 +30,7 @@ The initial difficulty audit flagged 75 of 1,336 adjacent pairs, including 39 ro
 1. Review remaining flagged families against the reasoning required. Start with binary and hexadecimal conversions, networking, and the Expert to Expert+ scenario transitions. Compare examples with the same seed before changing difficulty.
 2. Continue adding prerequisite links beyond the first five subjects and feedback beyond Code Reviewing.
 3. Expand interaction types beyond ordering and matching.
-4. Continue the wider catalog proposals, including more specializations, data interpretation, history source analysis and visual engineering problems. Retain the prior archive decisions unless explicitly revisited.
+4. Continue the wider catalog proposals and retain the prior archive decisions unless explicitly revisited.
 5. Extend accessibility checks to quiz input controls and review distractor plausibility. Keep the current audit separate from factual content review.
 
 ## Second iteration
@@ -42,3 +42,7 @@ The isolated regression page checked 315 recommendation links across 79 subjects
 ## Third iteration
 
 Retail Manager and Quality Assurance Engineer each offer a five-question case with ten scored parts. The runs share facts across stages, use a 15-minute pooled deadline or untimed Guided practice, and keep each stage independently replayable. The role sweep passed 46 cells at 200 seeds each. The regression page checks replay, fresh variants and exclusion from regular simulations.
+
+## Fourth iteration
+
+Historical source analysis uses fictional archive extracts. Data interpretation introduces grouped completion charts, missing table cells and corrections. Structures now includes beam load charts. The Historian and Data Analyst role mixes incorporate the new subjects. All 320 skill links across 81 subjects passed, as did 696 role combinations at two seeds. A 300-seed sweep across 36 cells flagged 13 possible rounding cases in pre-existing factor-of-safety levels. The medium cable-count rule explicitly rounds up and the hard whole-mass rule explicitly rounds down. All new cells passed. Both chart families expose the series values through SVG labels. Interrupted catalog reads retry once, with separate tests for 404, recovery and persistent failure.

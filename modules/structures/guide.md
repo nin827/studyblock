@@ -1,5 +1,12 @@
 # Structures: how to solve
 
+## Reading beam load charts
+
+1. Read each force from its bar and its distance from the category label.
+2. To find the reaction at B, add the clockwise moments about A and divide by the span.
+3. Subtract the reaction at B from the total load to get the reaction at A.
+4. When a load moves, recalculate its moment using the new distance.
+
 ## General
 
 - Write every quantity with its unit, and convert before you calculate: 1 kN = 1000 N, 1 m = 1000 mm, 1 m² = 10⁶ mm², 1 GPa = 1000 MPa.

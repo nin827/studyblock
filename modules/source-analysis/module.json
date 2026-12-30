@@ -1,0 +1,32 @@
+{
+  "id": "source-analysis",
+  "title": "Historical source analysis",
+  "icon": "scroll",
+  "description": "Read fictional archive records, trace how accounts depend on one another and test historical claims against the evidence.",
+  "type": "generator",
+  "calculator": false,
+  "fuzzy": false,
+  "questionsPerQuiz": 10,
+  "subtopics": [
+    {
+      "id": "witness",
+      "title": "First-hand accounts",
+      "difficulties": [
+        "easy",
+        "medium",
+        "hard",
+        "expert"
+      ]
+    },
+    {
+      "id": "corroboration",
+      "title": "Independent evidence",
+      "difficulties": [
+        "easy",
+        "medium",
+        "hard",
+        "expert"
+      ]
+    }
+  ]
+}

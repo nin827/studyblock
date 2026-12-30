@@ -47,13 +47,23 @@ async function readText(path) {
     if (!Object.prototype.hasOwnProperty.call(b.files, path) || typeof b.files[path] !== 'string') throw notFound(path);
     return b.files[path];
   }
-  const res = await fetch(new URL(path, document.baseURI).href);
-  if (!res.ok) {
-    const err = new Error(`HTTP ${res.status} loading ${path}`);
-    err.status = res.status;
-    throw err;
+  const url = new URL(path, document.baseURI).href;
+  // A cold start loads many small manifests. Retry an interrupted transfer
+  // once inside the shared promise. HTTP and parsing errors remain visible.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) {
+        const err = new Error(`HTTP ${res.status} loading ${path}`);
+        err.status = res.status;
+        throw err;
+      }
+      return await res.text();
+    } catch (error) {
+      if (attempt || !(error instanceof TypeError)) throw error;
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
   }
-  return res.text();
 }
 
 export function loadText(path) {
